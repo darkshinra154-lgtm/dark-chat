@@ -264,7 +264,7 @@ class SupabaseClient(context: Context) {
 
     private suspend fun requireAuthHeaders(): Pair<String, String> {
         if (!SupabaseConfig.isConfigured) {
-            throw SupabaseException(0, "Supabase is not configured. Add SUPABASE_URL and SUPABASE_ANON_KEY in AI Studio Secrets.")
+            throw SupabaseException(0, "Supabase is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY in SupabaseConfig.kt.")
         }
         val token = refreshSessionIfNeeded()
             ?: throw SupabaseException(401, "Session expired. Please sign in again.")

@@ -16,12 +16,13 @@
    - دالة RPC الذرّية `public.increment_channel_post_reaction(p_post_id uuid)`
    - تفعيل **Realtime** للجداول: `conversations`, `messages`, `channels`, `channel_posts`, `statuses`.
 
-## 2. إضافة المفاتيح في AI Studio Secrets
-لا تضع المفاتيح داخل الكود أو `local.properties`. أضف المفتاحين التاليين في **لوحة Secrets داخل AI Studio**:
-- `SUPABASE_URL` — مثال: `https://xxxxxxxxxxxx.supabase.co`
-- `SUPABASE_ANON_KEY` — المفتاح العام (`anon` / `publishable`) من **Project Settings → API**
+## 2. إعدادات الاتصال بـ Supabase
+تم نقل إعدادات الاتصال العامة مباشرةً داخل الملف:
+`app/src/main/java/com/example/core/SupabaseConfig.kt`
+- `SUPABASE_URL` — رابط مشروع Supabase.
+- `SUPABASE_ANON_KEY` — المفتاح العام القابل للنشر (`sb_publishable_...`).
 
-يُحقَن المفتاحان تلقائياً وقت البناء عبر `Secrets Gradle Plugin` داخل `BuildConfig.SUPABASE_URL` و `BuildConfig.SUPABASE_ANON_KEY`.
+> **تنبيه أمني**: لا تضع أبداً مفتاح `service_role` أو `sb_secret_` داخل تطبيق Android. الحماية تتم بالكامل عبر سياسات **Row Level Security (RLS)** في `supabase/schema.sql`.
 
 ## 3. إعداد المصادقة (Auth)
 - التطبيق يدعم الآن **البريد الإلكتروني وكلمة المرور** (`Sign In` / `Sign Up`) عبر Supabase GoTrue REST مع تجديد تلقائي للـ JWT وحفظ الجلسة في DataStore.

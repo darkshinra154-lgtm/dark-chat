@@ -12,4 +12,4 @@
 - **الخصوصية والإدارة**: إعدادات الخصوصية، المستخدمون المحظورون، الأجهزة المرتبطة، البلاغات، ومركز إدارة مقفول بصلاحية RLS (`public.is_admin()`).
 
 ## خطوات التشغيل
-راجع [SUPABASE_SETUP.md](./SUPABASE_SETUP.md) لتنفيذ `supabase/schema.sql` وإضافة `SUPABASE_URL` و `SUPABASE_ANON_KEY` في **Secrets panel in AI Studio**.
+تم ضبط `SUPABASE_URL` و `SUPABASE_ANON_KEY` (المفتاح العام القابل للنشر) مباشرةً داخل `app/src/main/java/com/example/core/SupabaseConfig.kt`. راجع [SUPABASE_SETUP.md](./SUPABASE_SETUP.md) لتنفيذ `supabase/schema.sql` في Supabase SQL Editor.

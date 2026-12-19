@@ -1,6 +1,5 @@
 package com.example.core
 
-import com.example.BuildConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -12,12 +11,20 @@ fun currentIsoTimestamp(): String {
     return sdf.format(Date())
 }
 
+/**
+ * Direct Supabase client configuration (public URL + publishable client key).
+ * Never place a service_role / sb_secret_ key in the Android app.
+ * All data access is enforced server-side via PostgreSQL Row Level Security (supabase/schema.sql).
+ */
 object SupabaseConfig {
+    const val SUPABASE_URL: String = "https://ohkhvnygwqsezlljamao.supabase.co"
+    const val SUPABASE_ANON_KEY: String = "sb_publishable_b7aeKtJYF_veXisHDVlqUQ_CObhZA6V"
+
     val url: String
-        get() = runCatching { BuildConfig.SUPABASE_URL.trim().trimEnd('/') }.getOrDefault("")
+        get() = SUPABASE_URL.trim().trimEnd('/')
 
     val anonKey: String
-        get() = runCatching { BuildConfig.SUPABASE_ANON_KEY.trim() }.getOrDefault("")
+        get() = SUPABASE_ANON_KEY.trim()
 
     val isConfigured: Boolean
         get() = url.startsWith("http") &&
