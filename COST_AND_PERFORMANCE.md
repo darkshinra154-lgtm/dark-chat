@@ -1,16 +1,12 @@
-# دليل الأداء والتكلفة — Dark Chat (Firebase Quotas)
+# التكلفة والأداء — Dark Chat (Supabase Edition)
 
-> **تنبيه**: خدمة Firebase ليست مجانية بلا حدود. راجع تسعير Cloud Firestore Enterprise وFirebase Blaze Plan قبل الإطلاق التجاري.
-
-## العمليات التي تولّد قراءات وكتابات
-- **قائمة المحادثات**: استعلام واحد بحد أقصى `limit(50)` ومستمع لحظي يُغلق تلقائياً عند مغادرة الشاشة (`SharingStarted.WhileSubscribed(5000)`).
-- **الرسائل**: لكل محادثة Subcollection مستقل (`conversations/{id}/messages`) مع `limit(60)` و`memberUids` مكررة لتجنب `get()` داخل `allow list`.
-- **الحالات والقنوات والمجتمعات**: استعلامات مقيدة بالفهارس (`firestore.indexes.json`) وبحدود `limit(30–50)`.
-- **مركز الإدارة**: لا تُفعّل مستمعات البلاغات أو المستخدمين أو السجلات إلا إذا تحقق `isAdmin == true`.
-
-## تحسينات مطبّقة لحماية الحصص (Quotas)
-1. **عدم تضخيم المستندات**: كل رسالة مستند مستقل بدل تخزين مصفوفة ضخمة داخل مستند المحادثة.
-2. **منع القراءات العشوائية**: لا توجد `get()`/`exists()` داخل قواعد `allow list`.
-3. **عدم تحديث Presence داخل Firestore كل ثانية**: استخدم Firebase Realtime Database مع `onDisconnect()` عند التفعيل.
-4. **إلغاء المستمعات عند تسجيل الخروج**: عزل الجلسة داخل `key(uid)` مع `NonCancellable` أثناء `signOut()`.
-5. **لا Base64 في Firestore**: الوسائط الكبيرة يجب أن تُرفع إلى Firebase Storage بعد تفعيله.
+- **طبقة الاتصال**: يستخدم `:app` مكتبة **OkHttp + `org.json`** مباشرةً بدون إضافة SDK ثقيل، ما يحافظ على حجم APK صغير وبناء سريع متوافق مع Kotlin الحديثة وCodeAssist (Java 17).
+- **المزامنة اللحظية**: اتصال WebSocket واحد مشترك (`Phoenix Channels v1.0.0`) يستمع لتغييرات `postgres_changes` مع آلية Fallback poll لطيفة عند انقطاع الشبكة.
+- **تحسين الاستعلامات**:
+  - فهرس `GIN` على `conversations.member_uids`.
+  - فهرس مركّب على `messages(conversation_id, created_at asc)`.
+  - حدود `limit` واضحة على جميع استعلامات PostgREST.
+- **تحسين التكلفة في Supabase**:
+  - الخطة المجانية تكفي للنموذج الأولي والمختبرات (500MB PostgreSQL، 50k MAU).
+  - يُنصح بإبقاء سياسات RLS محصورة على `auth.uid()` واستخدام `increment_channel_post_reaction` RPC لتفادي تضارب التحديثات.
+  - المكالمات الجماعية والوسائط الكبيرة تحتاج خدمات متخصصة (Cloudflare Calls / LiveKit + Supabase Storage CDN).

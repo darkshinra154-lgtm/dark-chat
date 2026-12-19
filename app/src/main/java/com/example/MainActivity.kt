@@ -55,12 +55,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.core.signOutFromFirebase
+import com.example.core.SupabaseClient
+import com.example.core.SupabaseConfig
 import com.example.data.AuthProfileRepository
 import com.example.data.CommunityChannelRepository
 import com.example.data.MessagingRepository
@@ -88,10 +88,9 @@ import com.example.ui.screens.UpdatesTab
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.DarkChatTheme
 import com.example.ui.theme.ThemeMode
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
+import androidx.compose.foundation.layout.Box as LoadingBox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -130,19 +129,30 @@ private fun DarkChatAppRoot() {
     val themeMode by prefs.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.DARK)
     val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.AR)
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    val supabaseClient = remember { SupabaseClient(context.applicationContext) }
+    val session by supabaseClient.session.collectAsStateWithLifecycle()
+    val isReady by supabaseClient.isReady.collectAsStateWithLifecycle()
+
+    LaunchedEffect(session?.userId) {
+        if (session != null && SupabaseConfig.isConfigured) {
+            supabaseClient.realtime.start()
+        } else {
+            supabaseClient.realtime.stop()
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     DarkChatTheme(themeMode = themeMode, language = language) {
         CompositionLocalProvider(LocalStrings provides stringsFor(language)) {
-            if (currentUser == null) {
+            if (!isReady) {
+                LoadingBox(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+            } else if (session == null || !SupabaseConfig.isConfigured) {
                 AuthScreen(
+                    supabaseClient = supabaseClient,
                     language = language,
                     themeMode = themeMode,
                     onToggleLanguage = {
@@ -155,19 +165,18 @@ private fun DarkChatAppRoot() {
                             val next = if (themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
                             prefs.setThemeMode(next)
                         }
-                    },
-                    onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+                    }
                 )
             } else {
-                val uid = currentUser!!.uid
+                val uid = session!!.userId
                 key(uid) {
                     AuthenticatedAppShell(
                         currentUserId = uid,
+                        supabaseClient = supabaseClient,
                         themeMode = themeMode,
                         language = language,
                         onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
-                        onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
-                        onSignedOut = { currentUser = null }
+                        onSetLanguage = { scope.launch { prefs.setLanguage(it) } }
                     )
                 }
             }
@@ -179,20 +188,14 @@ private fun DarkChatAppRoot() {
 @Composable
 private fun AuthenticatedAppShell(
     currentUserId: String,
+    supabaseClient: SupabaseClient,
     themeMode: ThemeMode,
     language: AppLanguage,
     onSetThemeMode: (ThemeMode) -> Unit,
-    onSetLanguage: (AppLanguage) -> Unit,
-    onSignedOut: () -> Unit
+    onSetLanguage: (AppLanguage) -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val strings = LocalStrings.current
-    val credentialManager = remember { CredentialManager.create(context) }
-
-    val db = remember {
-        FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
-    }
 
     val vm: DarkChatViewModel = viewModel(
         key = currentUserId,
@@ -200,10 +203,10 @@ private fun AuthenticatedAppShell(
             initializer {
                 DarkChatViewModel(
                     currentUserId = currentUserId,
-                    profileRepo = AuthProfileRepository(db),
-                    messagingRepo = MessagingRepository(db),
-                    communityRepo = CommunityChannelRepository(db),
-                    moderationRepo = ModerationRepository(db)
+                    profileRepo = AuthProfileRepository(supabaseClient),
+                    messagingRepo = MessagingRepository(supabaseClient),
+                    communityRepo = CommunityChannelRepository(supabaseClient),
+                    moderationRepo = ModerationRepository(supabaseClient)
                 )
             }
         }
@@ -404,7 +407,7 @@ private fun AuthenticatedAppShell(
                             onReportConversation = {
                                 pendingReport = PendingReport("group", it.id, it.title, it.lastMessageText)
                             },
-                            onRetry = {}
+                            onRetry = { supabaseClient.realtime.notifyLocalChange("conversations") }
                         )
                         HomeTab.UPDATES -> UpdatesTab(
                             statusesState = statusesState,
@@ -425,12 +428,12 @@ private fun AuthenticatedAppShell(
                         )
                         HomeTab.COMMUNITIES -> CommunitiesTab(
                             communitiesState = communitiesState,
-                            onRetry = {}
+                            onRetry = { supabaseClient.realtime.notifyLocalChange("communities") }
                         )
                         HomeTab.CALLS -> CallsTab(
                             callLogsState = callLogsState,
                             onLogCall = { peer, type -> vm.logCallAttempt(peer, type) },
-                            onRetry = {}
+                            onRetry = { supabaseClient.realtime.notifyLocalChange("calls") }
                         )
                         HomeTab.SETTINGS -> SettingsTab(
                             profileState = profileState,
@@ -456,9 +459,7 @@ private fun AuthenticatedAppShell(
                                 pendingReport = PendingReport("user", "general_issue", "Dark Chat User", null)
                             },
                             onSignOut = {
-                                signOutFromFirebase(credentialManager, scope) {
-                                    onSignedOut()
-                                }
+                                scope.launch { supabaseClient.signOut() }
                             }
                         )
                     }

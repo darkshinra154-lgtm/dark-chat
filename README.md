@@ -1,19 +1,15 @@
-# Dark Chat — Firebase Android Edition
+# Dark Chat — Supabase Edition
 
-تطبيق مراسلة فورية أصلي لنظام Android يعتمد بالكامل على خدمات **Firebase** دون أي خادم Node.js محلي أو موقع ويب.
+تطبيق مراسلة فورية متكامل لنظام Android بمسارين:
+1. **التطبيق الحي القابل للتشغيل (`:app`)**: Kotlin + Jetpack Compose + Material 3 + **Supabase (PostgreSQL + Auth + PostgREST + Realtime WebSockets)** مع دعم العربية RTL افتراضياً والإنجليزية LTR، وسمات Obsidian Signal (داكن/فاتح/نظام).
+2. **نسخة CodeAssist (`codeassist-android/`)**: هيكلة Java 17 + XML + Gradle Groovy + `OkHttp` متوافقة مع CodeAssist.
 
-## المساران المعماريان داخل هذا المستودع
+## الميزات الرئيسية
+- **المصادقة**: تسجيل الدخول وإنشاء الحساب عبر البريد الإلكتروني وكلمة المرور (Supabase Auth + تجديد JWT تلقائي).
+- **المحادثات**: محادثات فردية ومجموعات، ردود، تعديل، حذف للجميع، تثبيت، تفاعلات JSONB، استطلاعات، تنسيق نصوص، فلاتر وبحث، وتحديثات Realtime.
+- **التحديثات**: حالات 24 ساعة وقنوات عامة مع متابعة ومنشورات وتفاعل ذرّي عبر RPC.
+- **المجتمعات والمكالمات**: إنشاء المجتمعات وأكواد الدعوة، وسجل مكالمات محفوظ في PostgreSQL (مع إشعار صريح بأن البث المباشر يتطلب خادم WebRTC TURN).
+- **الخصوصية والإدارة**: إعدادات الخصوصية، المستخدمون المحظورون، الأجهزة المرتبطة، البلاغات، ومركز إدارة مقفول بصلاحية RLS (`public.is_admin()`).
 
-1. **التطبيق الفعلي القابل للتشغيل والمعاينة المباشرة (`app/`)**:
-   - مبني بـ **Kotlin + Jetpack Compose + Material 3** ليعمل مباشرة في Streaming Emulator داخل AI Studio.
-   - مربوط فعلياً بـ **Cloud Firestore** (قاعدة بيانات مسماة مخصصة) و**تسجيل الدخول عبر Google (Jetpack Credential Manager)**.
-   - يدعم العربية (**RTL**) كلغة افتراضية مع مبدّل فوري للإنجليزية (**LTR**)، والوضعين الداكن والفاتح (Obsidian Signal Minimal).
-
-2. **حزمة القوالب المتوافقة مع CodeAssist (`codeassist-android/`)**:
-   - مشروع **Java 17 + XML Layouts + ViewBinding + Gradle Groovy** مستقل وجاهز كنقطة انطلاق للاستيراد داخل CodeAssist على الهاتف.
-
-## الملفات المرجعية
-- `FIREBASE_SETUP.md` — دليل ربط Firebase الكامل (Phone OTP, Storage, RTDB, FCM, App Check, Cloud Functions, WebRTC STUN/TURN).
-- `FEATURE_MATRIX.md` — جدول شفاف يوضح حالة كل ميزة دون مبالغة أو وظائف وهمية.
-- `COST_AND_PERFORMANCE.md` — إرشادات الأداء وترشيد قراءات/كتابات Firestore.
-- `firestore.rules` / `firestore.indexes.json` / `storage.rules` / `database.rules.json` / `firebase-blueprint.json`.
+## خطوات التشغيل
+راجع [SUPABASE_SETUP.md](./SUPABASE_SETUP.md) لتنفيذ `supabase/schema.sql` وإضافة `SUPABASE_URL` و `SUPABASE_ANON_KEY` في **Secrets panel in AI Studio**.

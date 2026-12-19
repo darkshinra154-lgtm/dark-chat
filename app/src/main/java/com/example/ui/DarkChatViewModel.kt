@@ -2,7 +2,7 @@ package com.example.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.core.extractFirestoreRootError
+import com.example.core.extractSupabaseError
 import com.example.data.AdminLog
 import com.example.data.AuthProfileRepository
 import com.example.data.BlockedUser
@@ -68,28 +68,28 @@ class DarkChatViewModel(
     val myProfile: StateFlow<UiState<UserProfile?>> = profileRepo.observeMyProfile()
         .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
         .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
+            val root = extractSupabaseError(error) ?: throw error
             emit(UiState.Error(root.localizedMessage ?: "Failed to load profile"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     val publicDirectory: StateFlow<List<PublicProfile>> = profileRepo.observePublicDirectory()
         .catch { error ->
-            extractFirestoreRootError(error) ?: throw error
+            extractSupabaseError(error) ?: throw error
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val blockedUsers: StateFlow<List<BlockedUser>> = profileRepo.observeBlockedUsers()
         .catch { error ->
-            extractFirestoreRootError(error) ?: throw error
+            extractSupabaseError(error) ?: throw error
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val devices: StateFlow<List<LinkedDevice>> = profileRepo.observeDevices()
         .catch { error ->
-            extractFirestoreRootError(error) ?: throw error
+            extractSupabaseError(error) ?: throw error
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -97,7 +97,7 @@ class DarkChatViewModel(
     val conversations: StateFlow<UiState<List<Conversation>>> = messagingRepo.observeConversations()
         .map<List<Conversation>, UiState<List<Conversation>>> { UiState.Success(it) }
         .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
+            val root = extractSupabaseError(error) ?: throw error
             emit(UiState.Error(root.localizedMessage ?: "Failed to load chats"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
@@ -110,7 +110,7 @@ class DarkChatViewModel(
                 messagingRepo.observeMessages(convId)
                     .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
                     .catch { error ->
-                        val root = extractFirestoreRootError(error) ?: throw error
+                        val root = extractSupabaseError(error) ?: throw error
                         emit(UiState.Error(root.localizedMessage ?: "Failed to load messages"))
                     }
             }
@@ -120,7 +120,7 @@ class DarkChatViewModel(
     val communities: StateFlow<UiState<List<Community>>> = communityRepo.observeCommunities()
         .map<List<Community>, UiState<List<Community>>> { UiState.Success(it) }
         .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
+            val root = extractSupabaseError(error) ?: throw error
             emit(UiState.Error(root.localizedMessage ?: "Failed to load communities"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
@@ -128,7 +128,7 @@ class DarkChatViewModel(
     val channels: StateFlow<UiState<List<Channel>>> = communityRepo.observeChannels()
         .map<List<Channel>, UiState<List<Channel>>> { UiState.Success(it) }
         .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
+            val root = extractSupabaseError(error) ?: throw error
             emit(UiState.Error(root.localizedMessage ?: "Failed to load channels"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
@@ -141,7 +141,7 @@ class DarkChatViewModel(
                 communityRepo.observeChannelPosts(chId)
                     .map<List<ChannelPost>, UiState<List<ChannelPost>>> { UiState.Success(it) }
                     .catch { error ->
-                        val root = extractFirestoreRootError(error) ?: throw error
+                        val root = extractSupabaseError(error) ?: throw error
                         emit(UiState.Error(root.localizedMessage ?: "Failed to load posts"))
                     }
             }
@@ -151,7 +151,7 @@ class DarkChatViewModel(
     val statuses: StateFlow<UiState<List<StatusUpdate>>> = communityRepo.observeStatuses()
         .map<List<StatusUpdate>, UiState<List<StatusUpdate>>> { UiState.Success(it) }
         .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
+            val root = extractSupabaseError(error) ?: throw error
             emit(UiState.Error(root.localizedMessage ?: "Failed to load statuses"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
@@ -159,14 +159,14 @@ class DarkChatViewModel(
     val callLogs: StateFlow<UiState<List<CallLog>>> = communityRepo.observeCallLogs()
         .map<List<CallLog>, UiState<List<CallLog>>> { UiState.Success(it) }
         .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
+            val root = extractSupabaseError(error) ?: throw error
             emit(UiState.Error(root.localizedMessage ?: "Failed to load call logs"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     val myReports: StateFlow<List<ModerationReport>> = moderationRepo.observeMyReports()
         .catch { error ->
-            extractFirestoreRootError(error) ?: throw error
+            extractSupabaseError(error) ?: throw error
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -179,7 +179,7 @@ class DarkChatViewModel(
                 moderationRepo.observeAllReportsAdmin()
                     .map<List<ModerationReport>, UiState<List<ModerationReport>>> { UiState.Success(it) }
                     .catch { error ->
-                        val root = extractFirestoreRootError(error) ?: throw error
+                        val root = extractSupabaseError(error) ?: throw error
                         emit(UiState.Error(root.localizedMessage ?: "Failed to load reports"))
                     }
             }
@@ -194,7 +194,7 @@ class DarkChatViewModel(
                 moderationRepo.observeAllUsersAdmin()
                     .map<List<UserProfile>, UiState<List<UserProfile>>> { UiState.Success(it) }
                     .catch { error ->
-                        val root = extractFirestoreRootError(error) ?: throw error
+                        val root = extractSupabaseError(error) ?: throw error
                         emit(UiState.Error(root.localizedMessage ?: "Failed to load users"))
                     }
             }
@@ -209,7 +209,7 @@ class DarkChatViewModel(
                 moderationRepo.observeAdminLogs()
                     .map<List<AdminLog>, UiState<List<AdminLog>>> { UiState.Success(it) }
                     .catch { error ->
-                        val root = extractFirestoreRootError(error) ?: throw error
+                        val root = extractSupabaseError(error) ?: throw error
                         emit(UiState.Error(root.localizedMessage ?: "Failed to load audit logs"))
                     }
             }

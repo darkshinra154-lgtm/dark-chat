@@ -89,7 +89,7 @@ fun SettingsTab(
     var showBlockedDialog by remember { mutableStateOf(false) }
     var showDevicesDialog by remember { mutableStateOf(false) }
     var showReportsDialog by remember { mutableStateOf(false) }
-    var showFirebaseInfo by remember { mutableStateOf(false) }
+    var showSupabaseInfo by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -210,7 +210,7 @@ fun SettingsTab(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(Icons.Outlined.Flag, "${strings.myReports} (${myReports.size})") { showReportsDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.CloudDone, strings.firebaseStatus) { showFirebaseInfo = true }
+                    SettingsRow(Icons.Outlined.CloudDone, strings.supabaseStatus) { showSupabaseInfo = true }
                 }
             }
         }
@@ -402,21 +402,22 @@ fun SettingsTab(
         )
     }
 
-    if (showFirebaseInfo) {
+    if (showSupabaseInfo) {
         AlertDialog(
-            onDismissRequest = { showFirebaseInfo = false },
-            title = { Text(strings.firebaseStatus) },
+            onDismissRequest = { showSupabaseInfo = false },
+            title = { Text(strings.supabaseStatus) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("• Cloud Firestore: Connected (Named DB)", style = MaterialTheme.typography.bodySmall)
-                    Text("• Google Sign-In (Credential Manager): Active", style = MaterialTheme.typography.bodySmall)
-                    Text("• Security Rules & Indexes: Hardened Zero-Trust", style = MaterialTheme.typography.bodySmall)
-                    Text("• Phone OTP / Storage / RTDB / FCM / Cloud Functions: Documented in FIREBASE_SETUP.md", style = MaterialTheme.typography.bodySmall)
+                    Text("• Supabase PostgreSQL (PostgREST): Active", style = MaterialTheme.typography.bodySmall)
+                    Text("• Supabase Auth (Email/Password + JWT Refresh): Active", style = MaterialTheme.typography.bodySmall)
+                    Text("• Supabase Realtime (Phoenix WebSockets): Active", style = MaterialTheme.typography.bodySmall)
+                    Text("• Zero-Trust RLS Policies: Defined in supabase/schema.sql", style = MaterialTheme.typography.bodySmall)
+                    Text("• Storage / Edge Functions / Push FCM: Documented in SUPABASE_SETUP.md", style = MaterialTheme.typography.bodySmall)
                     Text("• CodeAssist Java 17 + XML Blueprint: Included in /codeassist-android", style = MaterialTheme.typography.bodySmall)
                     Text("• WebRTC Live Calls: TURN/SFU Server Required", style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton(onClick = { showFirebaseInfo = false }) { Text(strings.close) } }
+            confirmButton = { TextButton(onClick = { showSupabaseInfo = false }) { Text(strings.close) } }
         )
     }
 }
