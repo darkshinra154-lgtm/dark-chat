@@ -1,0 +1,485 @@
+package com.example.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.extractFirestoreRootError
+import com.example.data.AdminLog
+import com.example.data.AuthProfileRepository
+import com.example.data.BlockedUser
+import com.example.data.CallLog
+import com.example.data.Channel
+import com.example.data.ChannelPost
+import com.example.data.ChatMessage
+import com.example.data.Community
+import com.example.data.CommunityChannelRepository
+import com.example.data.Conversation
+import com.example.data.LinkedDevice
+import com.example.data.MessagingRepository
+import com.example.data.ModerationReport
+import com.example.data.ModerationRepository
+import com.example.data.PublicProfile
+import com.example.data.StatusUpdate
+import com.example.data.UiState
+import com.example.data.UserProfile
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DarkChatViewModel(
+    val currentUserId: String,
+    private val profileRepo: AuthProfileRepository,
+    private val messagingRepo: MessagingRepository,
+    private val communityRepo: CommunityChannelRepository,
+    private val moderationRepo: ModerationRepository
+) : ViewModel() {
+
+    private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
+
+    private val _isAdmin = MutableStateFlow(profileRepo.isVerifiedOwnerAdmin())
+    val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
+
+    private val _activeConversationId = MutableStateFlow<String?>(null)
+    val activeConversationId: StateFlow<String?> = _activeConversationId.asStateFlow()
+
+    private val _activeChannelId = MutableStateFlow<String?>(null)
+    val activeChannelId: StateFlow<String?> = _activeChannelId.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            profileRepo.ensureUserProfileExists()
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Profile sync failed") }
+            _isAdmin.value = profileRepo.checkIsAdmin()
+        }
+    }
+
+    val myProfile: StateFlow<UiState<UserProfile?>> = profileRepo.observeMyProfile()
+        .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
+        .catch { error ->
+            val root = extractFirestoreRootError(error) ?: throw error
+            emit(UiState.Error(root.localizedMessage ?: "Failed to load profile"))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val publicDirectory: StateFlow<List<PublicProfile>> = profileRepo.observePublicDirectory()
+        .catch { error ->
+            extractFirestoreRootError(error) ?: throw error
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val blockedUsers: StateFlow<List<BlockedUser>> = profileRepo.observeBlockedUsers()
+        .catch { error ->
+            extractFirestoreRootError(error) ?: throw error
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val devices: StateFlow<List<LinkedDevice>> = profileRepo.observeDevices()
+        .catch { error ->
+            extractFirestoreRootError(error) ?: throw error
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val conversations: StateFlow<UiState<List<Conversation>>> = messagingRepo.observeConversations()
+        .map<List<Conversation>, UiState<List<Conversation>>> { UiState.Success(it) }
+        .catch { error ->
+            val root = extractFirestoreRootError(error) ?: throw error
+            emit(UiState.Error(root.localizedMessage ?: "Failed to load chats"))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val activeMessages: StateFlow<UiState<List<ChatMessage>>> = _activeConversationId
+        .flatMapLatest { convId ->
+            if (convId.isNullOrBlank()) {
+                flowOf<UiState<List<ChatMessage>>>(UiState.Success(emptyList()))
+            } else {
+                messagingRepo.observeMessages(convId)
+                    .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val root = extractFirestoreRootError(error) ?: throw error
+                        emit(UiState.Error(root.localizedMessage ?: "Failed to load messages"))
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
+
+    val communities: StateFlow<UiState<List<Community>>> = communityRepo.observeCommunities()
+        .map<List<Community>, UiState<List<Community>>> { UiState.Success(it) }
+        .catch { error ->
+            val root = extractFirestoreRootError(error) ?: throw error
+            emit(UiState.Error(root.localizedMessage ?: "Failed to load communities"))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val channels: StateFlow<UiState<List<Channel>>> = communityRepo.observeChannels()
+        .map<List<Channel>, UiState<List<Channel>>> { UiState.Success(it) }
+        .catch { error ->
+            val root = extractFirestoreRootError(error) ?: throw error
+            emit(UiState.Error(root.localizedMessage ?: "Failed to load channels"))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val activeChannelPosts: StateFlow<UiState<List<ChannelPost>>> = _activeChannelId
+        .flatMapLatest { chId ->
+            if (chId.isNullOrBlank()) {
+                flowOf<UiState<List<ChannelPost>>>(UiState.Success(emptyList()))
+            } else {
+                communityRepo.observeChannelPosts(chId)
+                    .map<List<ChannelPost>, UiState<List<ChannelPost>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val root = extractFirestoreRootError(error) ?: throw error
+                        emit(UiState.Error(root.localizedMessage ?: "Failed to load posts"))
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
+
+    val statuses: StateFlow<UiState<List<StatusUpdate>>> = communityRepo.observeStatuses()
+        .map<List<StatusUpdate>, UiState<List<StatusUpdate>>> { UiState.Success(it) }
+        .catch { error ->
+            val root = extractFirestoreRootError(error) ?: throw error
+            emit(UiState.Error(root.localizedMessage ?: "Failed to load statuses"))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val callLogs: StateFlow<UiState<List<CallLog>>> = communityRepo.observeCallLogs()
+        .map<List<CallLog>, UiState<List<CallLog>>> { UiState.Success(it) }
+        .catch { error ->
+            val root = extractFirestoreRootError(error) ?: throw error
+            emit(UiState.Error(root.localizedMessage ?: "Failed to load call logs"))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val myReports: StateFlow<List<ModerationReport>> = moderationRepo.observeMyReports()
+        .catch { error ->
+            extractFirestoreRootError(error) ?: throw error
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val adminReports: StateFlow<UiState<List<ModerationReport>>> = _isAdmin
+        .flatMapLatest { admin ->
+            if (!admin) {
+                flowOf<UiState<List<ModerationReport>>>(UiState.Success(emptyList()))
+            } else {
+                moderationRepo.observeAllReportsAdmin()
+                    .map<List<ModerationReport>, UiState<List<ModerationReport>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val root = extractFirestoreRootError(error) ?: throw error
+                        emit(UiState.Error(root.localizedMessage ?: "Failed to load reports"))
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
+
+    val adminUsers: StateFlow<UiState<List<UserProfile>>> = _isAdmin
+        .flatMapLatest { admin ->
+            if (!admin) {
+                flowOf<UiState<List<UserProfile>>>(UiState.Success(emptyList()))
+            } else {
+                moderationRepo.observeAllUsersAdmin()
+                    .map<List<UserProfile>, UiState<List<UserProfile>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val root = extractFirestoreRootError(error) ?: throw error
+                        emit(UiState.Error(root.localizedMessage ?: "Failed to load users"))
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
+
+    val adminLogs: StateFlow<UiState<List<AdminLog>>> = _isAdmin
+        .flatMapLatest { admin ->
+            if (!admin) {
+                flowOf<UiState<List<AdminLog>>>(UiState.Success(emptyList()))
+            } else {
+                moderationRepo.observeAdminLogs()
+                    .map<List<AdminLog>, UiState<List<AdminLog>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val root = extractFirestoreRootError(error) ?: throw error
+                        emit(UiState.Error(root.localizedMessage ?: "Failed to load audit logs"))
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
+
+    private fun currentDisplayName(): String {
+        val state = myProfile.value
+        return if (state is UiState.Success) {
+            state.data?.displayName?.ifBlank { "Dark Chat User" } ?: "Dark Chat User"
+        } else "Dark Chat User"
+    }
+
+    fun openConversation(conversationId: String?) {
+        _activeConversationId.value = conversationId
+    }
+
+    fun openChannel(channelId: String?) {
+        _activeChannelId.value = channelId
+    }
+
+    fun createConversation(
+        title: String,
+        type: String,
+        peerUid: String?,
+        description: String,
+        colorHex: String,
+        onCreated: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val members = if (!peerUid.isNullOrBlank()) listOf(peerUid) else emptyList()
+            messagingRepo.createConversation(
+                title = title,
+                type = type,
+                memberUids = members,
+                description = description,
+                avatarColorHex = colorHex
+            ).onSuccess { id -> onCreated(id) }
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Create failed") }
+        }
+    }
+
+    fun sendMessage(
+        conversation: Conversation,
+        body: String,
+        kind: String = "text",
+        replyToId: String? = null,
+        replyToPreview: String? = null,
+        pollQuestion: String? = null,
+        pollOptions: List<String>? = null
+    ) {
+        viewModelScope.launch {
+            messagingRepo.sendMessage(
+                conversation = conversation,
+                senderName = currentDisplayName(),
+                body = body,
+                kind = kind,
+                replyToId = replyToId,
+                replyToPreview = replyToPreview,
+                pollQuestion = pollQuestion,
+                pollOptions = pollOptions
+            ).onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Send failed") }
+        }
+    }
+
+    fun editMessage(conversationId: String, messageId: String, newBody: String) {
+        viewModelScope.launch {
+            messagingRepo.editMessage(conversationId, messageId, newBody)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Edit failed") }
+        }
+    }
+
+    fun deleteMessageForAll(conversationId: String, messageId: String) {
+        viewModelScope.launch {
+            messagingRepo.deleteMessageForAll(conversationId, messageId)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Delete failed") }
+        }
+    }
+
+    fun togglePinMessage(conversationId: String, messageId: String, pinned: Boolean) {
+        viewModelScope.launch {
+            messagingRepo.togglePinMessage(conversationId, messageId, pinned)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Pin failed") }
+        }
+    }
+
+    fun reactToMessage(conversationId: String, message: ChatMessage, emoji: String) {
+        viewModelScope.launch {
+            messagingRepo.reactToMessage(conversationId, message, emoji)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Reaction failed") }
+        }
+    }
+
+    fun updateConversationFlags(
+        conversationId: String,
+        pinned: Boolean? = null,
+        muted: Boolean? = null,
+        archived: Boolean? = null,
+        favorite: Boolean? = null
+    ) {
+        viewModelScope.launch {
+            messagingRepo.updateConversationFlags(conversationId, pinned, muted, archived, favorite)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Update failed") }
+        }
+    }
+
+    fun deleteConversation(conversationId: String) {
+        viewModelScope.launch {
+            messagingRepo.deleteConversation(conversationId)
+                .onSuccess { if (_activeConversationId.value == conversationId) _activeConversationId.value = null }
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Delete failed") }
+        }
+    }
+
+    fun createCommunity(name: String, description: String, announcement: String, colorHex: String) {
+        viewModelScope.launch {
+            communityRepo.createCommunity(name, description, announcement, colorHex)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Create community failed") }
+        }
+    }
+
+    fun createChannel(name: String, description: String, category: String, colorHex: String) {
+        viewModelScope.launch {
+            communityRepo.createChannel(name, description, category, colorHex)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Create channel failed") }
+        }
+    }
+
+    fun toggleFollowChannel(channel: Channel) {
+        viewModelScope.launch {
+            communityRepo.toggleFollowChannel(channel)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Follow update failed") }
+        }
+    }
+
+    fun publishChannelPost(channelId: String, body: String) {
+        viewModelScope.launch {
+            communityRepo.publishChannelPost(channelId, currentDisplayName(), body)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Publish failed") }
+        }
+    }
+
+    fun reactToChannelPost(channelId: String, postId: String) {
+        viewModelScope.launch {
+            communityRepo.reactToChannelPost(channelId, postId)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Reaction failed") }
+        }
+    }
+
+    fun postStatus(caption: String, bgColorHex: String, privacy: String) {
+        viewModelScope.launch {
+            communityRepo.postStatus(currentDisplayName(), caption, bgColorHex, privacy)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Status post failed") }
+        }
+    }
+
+    fun markStatusViewed(status: StatusUpdate, addReaction: Boolean) {
+        viewModelScope.launch {
+            communityRepo.markStatusViewedAndReact(status, addReaction)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Status update failed") }
+        }
+    }
+
+    fun deleteStatus(statusId: String) {
+        viewModelScope.launch {
+            communityRepo.deleteStatus(statusId)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Delete failed") }
+        }
+    }
+
+    fun logCallAttempt(peerName: String, callType: String) {
+        viewModelScope.launch {
+            communityRepo.logCallAttempt(peerName, callType)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Log call failed") }
+        }
+    }
+
+    fun updateProfile(displayName: String, username: String, bio: String, colorHex: String, successMsg: String) {
+        viewModelScope.launch {
+            profileRepo.updateProfile(displayName, username, bio, colorHex)
+                .onSuccess { _toastMessage.tryEmit(successMsg) }
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Profile update failed") }
+        }
+    }
+
+    fun updatePrivacy(
+        lastSeen: String,
+        photo: String,
+        about: String,
+        readReceipts: Boolean,
+        groups: String,
+        silenceUnknownCalls: Boolean,
+        successMsg: String
+    ) {
+        viewModelScope.launch {
+            profileRepo.updatePrivacy(lastSeen, photo, about, readReceipts, groups, silenceUnknownCalls)
+                .onSuccess { _toastMessage.tryEmit(successMsg) }
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Privacy update failed") }
+        }
+    }
+
+    fun blockUser(targetUid: String, displayName: String) {
+        viewModelScope.launch {
+            profileRepo.blockUser(targetUid, displayName)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Block failed") }
+        }
+    }
+
+    fun unblockUser(blockedUid: String) {
+        viewModelScope.launch {
+            profileRepo.unblockUser(blockedUid)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Unblock failed") }
+        }
+    }
+
+    fun linkNewDevice(deviceName: String) {
+        viewModelScope.launch {
+            profileRepo.linkNewDeviceSession(deviceName)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Device link failed") }
+        }
+    }
+
+    fun revokeDevice(deviceId: String) {
+        viewModelScope.launch {
+            profileRepo.revokeDevice(deviceId)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Revoke failed") }
+        }
+    }
+
+    fun submitReport(
+        targetType: String,
+        targetId: String,
+        targetLabel: String,
+        reason: String,
+        details: String,
+        attachedSnippet: String?,
+        successMsg: String
+    ) {
+        viewModelScope.launch {
+            moderationRepo.submitReport(
+                reporterName = currentDisplayName(),
+                targetType = targetType,
+                targetId = targetId,
+                targetLabel = targetLabel,
+                reason = reason,
+                details = details,
+                attachedSnippet = attachedSnippet
+            ).onSuccess { _toastMessage.tryEmit(successMsg) }
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Report failed") }
+        }
+    }
+
+    fun resolveReportAdmin(reportId: String, newStatus: String, decisionNote: String) {
+        viewModelScope.launch {
+            moderationRepo.resolveReportAdmin(reportId, newStatus, decisionNote)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Action failed") }
+        }
+    }
+
+    fun updateUserStatusAdmin(targetUid: String, newStatus: String, reasonNote: String) {
+        viewModelScope.launch {
+            moderationRepo.updateUserAccountStatusAdmin(targetUid, newStatus, reasonNote)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Action failed") }
+        }
+    }
+
+    fun toggleChannelVerifiedAdmin(channelId: String, verified: Boolean) {
+        viewModelScope.launch {
+            moderationRepo.toggleChannelVerifiedAdmin(channelId, verified)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Action failed") }
+        }
+    }
+}

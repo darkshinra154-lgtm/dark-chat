@@ -1,0 +1,6 @@
+{
+  "name": "Dark Chat",
+  "description": "Advanced Firebase messaging app with Arabic RTL & English LTR, chats, groups, communities, channels, statuses, privacy, reports, in-app admin center, and CodeAssist Java/XML blueprint.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

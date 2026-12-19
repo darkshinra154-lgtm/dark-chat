@@ -1,0 +1,541 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Diversity3
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Diversity3
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.signOutFromFirebase
+import com.example.data.AuthProfileRepository
+import com.example.data.CommunityChannelRepository
+import com.example.data.MessagingRepository
+import com.example.data.ModerationRepository
+import com.example.data.PreferencesRepository
+import com.example.data.UiState
+import com.example.ui.DarkChatViewModel
+import com.example.ui.components.CreateChannelDialog
+import com.example.ui.components.CreateCommunityDialog
+import com.example.ui.components.CreateConversationDialog
+import com.example.ui.components.CreateStatusDialog
+import com.example.ui.components.QuickCreateSheet
+import com.example.ui.components.QuickCreateType
+import com.example.ui.components.SubmitReportDialog
+import com.example.ui.i18n.LocalStrings
+import com.example.ui.i18n.stringsFor
+import com.example.ui.screens.AdminCenterScreen
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.CallsTab
+import com.example.ui.screens.ChatDetailScreen
+import com.example.ui.screens.ChatsTab
+import com.example.ui.screens.CommunitiesTab
+import com.example.ui.screens.SettingsTab
+import com.example.ui.screens.UpdatesTab
+import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.DarkChatTheme
+import com.example.ui.theme.ThemeMode
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            DarkChatAppRoot()
+        }
+    }
+}
+
+private enum class HomeTab(
+    val activeIcon: ImageVector,
+    val inactiveIcon: ImageVector
+) {
+    CHATS(Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline),
+    UPDATES(Icons.Rounded.AutoStories, Icons.Outlined.AutoStories),
+    COMMUNITIES(Icons.Rounded.Diversity3, Icons.Outlined.Diversity3),
+    CALLS(Icons.Rounded.Call, Icons.Outlined.Call),
+    SETTINGS(Icons.Rounded.Settings, Icons.Outlined.Settings)
+}
+
+private data class PendingReport(
+    val targetType: String,
+    val targetId: String,
+    val targetLabel: String,
+    val snippet: String? = null
+)
+
+@Composable
+private fun DarkChatAppRoot() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { PreferencesRepository(context.applicationContext) }
+    val themeMode by prefs.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.DARK)
+    val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.AR)
+
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    DarkChatTheme(themeMode = themeMode, language = language) {
+        CompositionLocalProvider(LocalStrings provides stringsFor(language)) {
+            if (currentUser == null) {
+                AuthScreen(
+                    language = language,
+                    themeMode = themeMode,
+                    onToggleLanguage = {
+                        scope.launch {
+                            prefs.setLanguage(if (language == AppLanguage.AR) AppLanguage.EN else AppLanguage.AR)
+                        }
+                    },
+                    onToggleTheme = {
+                        scope.launch {
+                            val next = if (themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
+                            prefs.setThemeMode(next)
+                        }
+                    },
+                    onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+                )
+            } else {
+                val uid = currentUser!!.uid
+                key(uid) {
+                    AuthenticatedAppShell(
+                        currentUserId = uid,
+                        themeMode = themeMode,
+                        language = language,
+                        onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
+                        onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
+                        onSignedOut = { currentUser = null }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AuthenticatedAppShell(
+    currentUserId: String,
+    themeMode: ThemeMode,
+    language: AppLanguage,
+    onSetThemeMode: (ThemeMode) -> Unit,
+    onSetLanguage: (AppLanguage) -> Unit,
+    onSignedOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val strings = LocalStrings.current
+    val credentialManager = remember { CredentialManager.create(context) }
+
+    val db = remember {
+        FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
+    }
+
+    val vm: DarkChatViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                DarkChatViewModel(
+                    currentUserId = currentUserId,
+                    profileRepo = AuthProfileRepository(db),
+                    messagingRepo = MessagingRepository(db),
+                    communityRepo = CommunityChannelRepository(db),
+                    moderationRepo = ModerationRepository(db)
+                )
+            }
+        }
+    )
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(vm) {
+        vm.toastMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val profileState by vm.myProfile.collectAsStateWithLifecycle()
+    val publicDirectory by vm.publicDirectory.collectAsStateWithLifecycle()
+    val blockedUsers by vm.blockedUsers.collectAsStateWithLifecycle()
+    val devices by vm.devices.collectAsStateWithLifecycle()
+    val conversationsState by vm.conversations.collectAsStateWithLifecycle()
+    val activeConversationId by vm.activeConversationId.collectAsStateWithLifecycle()
+    val activeMessagesState by vm.activeMessages.collectAsStateWithLifecycle()
+    val communitiesState by vm.communities.collectAsStateWithLifecycle()
+    val channelsState by vm.channels.collectAsStateWithLifecycle()
+    val activeChannelId by vm.activeChannelId.collectAsStateWithLifecycle()
+    val activeChannelPostsState by vm.activeChannelPosts.collectAsStateWithLifecycle()
+    val statusesState by vm.statuses.collectAsStateWithLifecycle()
+    val callLogsState by vm.callLogs.collectAsStateWithLifecycle()
+    val myReports by vm.myReports.collectAsStateWithLifecycle()
+    val isAdmin by vm.isAdmin.collectAsStateWithLifecycle()
+    val adminUsersState by vm.adminUsers.collectAsStateWithLifecycle()
+    val adminReportsState by vm.adminReports.collectAsStateWithLifecycle()
+    val adminLogsState by vm.adminLogs.collectAsStateWithLifecycle()
+
+    var currentTab by remember { mutableStateOf(HomeTab.CHATS) }
+    var showAdminCenter by remember { mutableStateOf(false) }
+    var showQuickCreateSheet by remember { mutableStateOf(false) }
+    var activeDialogType by remember { mutableStateOf<QuickCreateType?>(null) }
+    var pendingReport by remember { mutableStateOf<PendingReport?>(null) }
+
+    val activeConversation = (conversationsState as? UiState.Success)?.data
+        ?.firstOrNull { it.id == activeConversationId }
+
+    // Full-screen sub-views with BackHandler
+    if (showAdminCenter && isAdmin) {
+        Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            AdminCenterScreen(
+                usersState = adminUsersState,
+                reportsState = adminReportsState,
+                channelsState = channelsState,
+                logsState = adminLogsState,
+                onBack = { showAdminCenter = false },
+                onUpdateUserStatus = { uid, status, note -> vm.updateUserStatusAdmin(uid, status, note) },
+                onResolveReport = { id, status, note -> vm.resolveReportAdmin(id, status, note) },
+                onToggleChannelVerified = { id, verified -> vm.toggleChannelVerifiedAdmin(id, verified) }
+            )
+        }
+        return
+    }
+
+    if (activeConversation != null) {
+        Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            ChatDetailScreen(
+                conversation = activeConversation,
+                messagesState = activeMessagesState,
+                currentUserId = currentUserId,
+                onBack = { vm.openConversation(null) },
+                onSendMessage = { body, replyId, replyPreview ->
+                    vm.sendMessage(activeConversation, body, "text", replyId, replyPreview)
+                },
+                onSendPoll = { q, opts ->
+                    vm.sendMessage(activeConversation, q, "poll", pollQuestion = q, pollOptions = opts)
+                },
+                onEditMessage = { msgId, newBody -> vm.editMessage(activeConversation.id, msgId, newBody) },
+                onDeleteMessageForAll = { msgId -> vm.deleteMessageForAll(activeConversation.id, msgId) },
+                onTogglePinMessage = { msgId, pinned -> vm.togglePinMessage(activeConversation.id, msgId, pinned) },
+                onReact = { msg, emoji -> vm.reactToMessage(activeConversation.id, msg, emoji) },
+                onReportMessage = { msg ->
+                    pendingReport = PendingReport(
+                        targetType = "message",
+                        targetId = msg.id,
+                        targetLabel = msg.senderName,
+                        snippet = msg.body
+                    )
+                }
+            )
+        }
+        pendingReport?.let { rep ->
+            SubmitReportDialog(
+                targetType = rep.targetType,
+                targetId = rep.targetId,
+                targetLabel = rep.targetLabel,
+                snippet = rep.snippet,
+                onDismiss = { pendingReport = null },
+                onSubmit = { reason, details ->
+                    vm.submitReport(rep.targetType, rep.targetId, rep.targetLabel, reason, details, rep.snippet, strings.reportSentSuccess)
+                }
+            )
+        }
+        return
+    }
+
+    val tabTitle = when (currentTab) {
+        HomeTab.CHATS -> strings.appName
+        HomeTab.UPDATES -> strings.tabUpdates
+        HomeTab.COMMUNITIES -> strings.tabCommunities
+        HomeTab.CALLS -> strings.tabCalls
+        HomeTab.SETTINGS -> strings.tabSettings
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    ),
+                    title = {
+                        Text(
+                            text = tabTitle,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (currentTab == HomeTab.CHATS) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                )
+            },
+            floatingActionButton = {
+                if (currentTab != HomeTab.SETTINGS && currentTab != HomeTab.CALLS) {
+                    FloatingActionButton(
+                        onClick = { showQuickCreateSheet = true },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.testTag("quick_create_fab")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = strings.quickCreateTitle)
+                    }
+                }
+            },
+            bottomBar = {
+                if (!useRail) {
+                    NavigationBar(
+                        modifier = Modifier.navigationBarsPadding(),
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        HomeTab.entries.forEach { tab ->
+                            val label = tabLabel(tab)
+                            NavigationBarItem(
+                                selected = currentTab == tab,
+                                onClick = { currentTab = tab },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (currentTab == tab) tab.activeIcon else tab.inactiveIcon,
+                                        contentDescription = label
+                                    )
+                                },
+                                label = { Text(label, maxLines = 1) },
+                                modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                if (useRail) {
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                        HomeTab.entries.forEach { tab ->
+                            val label = tabLabel(tab)
+                            NavigationRailItem(
+                                selected = currentTab == tab,
+                                onClick = { currentTab = tab },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (currentTab == tab) tab.activeIcon else tab.inactiveIcon,
+                                        contentDescription = label
+                                    )
+                                },
+                                label = { Text(label, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    when (currentTab) {
+                        HomeTab.CHATS -> ChatsTab(
+                            conversationsState = conversationsState,
+                            currentUserId = currentUserId,
+                            onOpenConversation = { vm.openConversation(it.id) },
+                            onTogglePin = { vm.updateConversationFlags(it.id, pinned = !it.pinnedFlag) },
+                            onToggleMute = { vm.updateConversationFlags(it.id, muted = !it.mutedFlag) },
+                            onToggleFavorite = { vm.updateConversationFlags(it.id, favorite = !it.favoriteFlag) },
+                            onToggleArchive = { vm.updateConversationFlags(it.id, archived = !it.archivedFlag) },
+                            onDeleteConversation = { vm.deleteConversation(it.id) },
+                            onReportConversation = {
+                                pendingReport = PendingReport("group", it.id, it.title, it.lastMessageText)
+                            },
+                            onRetry = {}
+                        )
+                        HomeTab.UPDATES -> UpdatesTab(
+                            statusesState = statusesState,
+                            channelsState = channelsState,
+                            selectedChannelId = activeChannelId,
+                            channelPostsState = activeChannelPostsState,
+                            currentUserId = currentUserId,
+                            onAddStatus = { activeDialogType = QuickCreateType.STATUS },
+                            onViewStatus = { status, react -> vm.markStatusViewed(status, react) },
+                            onDeleteStatus = { vm.deleteStatus(it) },
+                            onOpenChannel = { vm.openChannel(it) },
+                            onToggleFollow = { vm.toggleFollowChannel(it) },
+                            onPublishPost = { chId, body -> vm.publishChannelPost(chId, body) },
+                            onReactPost = { chId, postId -> vm.reactToChannelPost(chId, postId) },
+                            onReportChannel = {
+                                pendingReport = PendingReport("channel", it.id, it.name, it.description)
+                            }
+                        )
+                        HomeTab.COMMUNITIES -> CommunitiesTab(
+                            communitiesState = communitiesState,
+                            onRetry = {}
+                        )
+                        HomeTab.CALLS -> CallsTab(
+                            callLogsState = callLogsState,
+                            onLogCall = { peer, type -> vm.logCallAttempt(peer, type) },
+                            onRetry = {}
+                        )
+                        HomeTab.SETTINGS -> SettingsTab(
+                            profileState = profileState,
+                            blockedUsers = blockedUsers,
+                            devices = devices,
+                            myReports = myReports,
+                            isAdmin = isAdmin,
+                            themeMode = themeMode,
+                            language = language,
+                            onSetThemeMode = onSetThemeMode,
+                            onSetLanguage = onSetLanguage,
+                            onUpdateProfile = { name, username, bio, color ->
+                                vm.updateProfile(name, username, bio, color, strings.savedSuccess)
+                            },
+                            onUpdatePrivacy = { ls, ph, ab, rr, gr, su ->
+                                vm.updatePrivacy(ls, ph, ab, rr, gr, su, strings.savedSuccess)
+                            },
+                            onUnblockUser = { vm.unblockUser(it) },
+                            onAddDevice = { vm.linkNewDevice(it) },
+                            onRevokeDevice = { vm.revokeDevice(it) },
+                            onOpenAdminCenter = { showAdminCenter = true },
+                            onOpenReportDialog = {
+                                pendingReport = PendingReport("user", "general_issue", "Dark Chat User", null)
+                            },
+                            onSignOut = {
+                                signOutFromFirebase(credentialManager, scope) {
+                                    onSignedOut()
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showQuickCreateSheet) {
+        QuickCreateSheet(
+            onDismiss = { showQuickCreateSheet = false },
+            onSelect = { type ->
+                showQuickCreateSheet = false
+                activeDialogType = type
+            }
+        )
+    }
+
+    when (activeDialogType) {
+        QuickCreateType.CHAT, QuickCreateType.GROUP -> CreateConversationDialog(
+            isGroup = activeDialogType == QuickCreateType.GROUP,
+            directory = publicDirectory,
+            onDismiss = { activeDialogType = null },
+            onCreate = { title, peerUid, desc, color ->
+                val type = if (activeDialogType == QuickCreateType.GROUP) "group" else "direct"
+                vm.createConversation(title, type, peerUid, desc, color) { newId ->
+                    currentTab = HomeTab.CHATS
+                    vm.openConversation(newId)
+                }
+            }
+        )
+        QuickCreateType.COMMUNITY -> CreateCommunityDialog(
+            onDismiss = { activeDialogType = null },
+            onCreate = { name, desc, ann, color ->
+                vm.createCommunity(name, desc, ann, color)
+                currentTab = HomeTab.COMMUNITIES
+            }
+        )
+        QuickCreateType.CHANNEL -> CreateChannelDialog(
+            onDismiss = { activeDialogType = null },
+            onCreate = { name, desc, cat, color ->
+                vm.createChannel(name, desc, cat, color)
+                currentTab = HomeTab.UPDATES
+            }
+        )
+        QuickCreateType.STATUS -> CreateStatusDialog(
+            onDismiss = { activeDialogType = null },
+            onCreate = { caption, bgHex, privacy ->
+                vm.postStatus(caption, bgHex, privacy)
+                currentTab = HomeTab.UPDATES
+            }
+        )
+        null -> Unit
+    }
+
+    pendingReport?.let { rep ->
+        SubmitReportDialog(
+            targetType = rep.targetType,
+            targetId = rep.targetId,
+            targetLabel = rep.targetLabel,
+            snippet = rep.snippet,
+            onDismiss = { pendingReport = null },
+            onSubmit = { reason, details ->
+                vm.submitReport(rep.targetType, rep.targetId, rep.targetLabel, reason, details, rep.snippet, strings.reportSentSuccess)
+            }
+        )
+    }
+}
+
+@Composable
+private fun tabLabel(tab: HomeTab): String {
+    val strings = LocalStrings.current
+    return when (tab) {
+        HomeTab.CHATS -> strings.tabChats
+        HomeTab.UPDATES -> strings.tabUpdates
+        HomeTab.COMMUNITIES -> strings.tabCommunities
+        HomeTab.CALLS -> strings.tabCalls
+        HomeTab.SETTINGS -> strings.tabSettings
+    }
+}

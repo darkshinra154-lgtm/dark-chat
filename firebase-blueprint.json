@@ -1,0 +1,270 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user private profile and privacy settings",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Display name" },
+        "username": { "type": "string", "description": "Unique handle" },
+        "bio": { "type": "string", "description": "About text" },
+        "email": { "type": "string", "description": "Private email address" },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL or content URI" },
+        "avatarColorHex": { "type": "string", "description": "Fallback avatar hex color" },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended", "banned"] },
+        "privacyLastSeen": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "privacyPhoto": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "privacyAbout": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "privacyReadReceipts": { "type": "boolean" },
+        "privacyGroups": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "silenceUnknownCalls": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "username", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII public user directory entry for contact discovery",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "username": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarColorHex": { "type": "string" },
+        "onlineState": { "type": "string", "enum": ["online", "away", "offline"] },
+        "discoverable": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "username", "onlineState", "discoverable", "createdAt", "updatedAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "User blocked entry under users/{uid}/blockedUsers",
+      "type": "object",
+      "properties": {
+        "blockedUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockedUid", "displayName", "createdAt"]
+    },
+    "LinkedDevice": {
+      "title": "LinkedDevice",
+      "description": "Linked device metadata under users/{uid}/devices",
+      "type": "object",
+      "properties": {
+        "deviceName": { "type": "string" },
+        "platform": { "type": "string" },
+        "appVersion": { "type": "string" },
+        "activeSession": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastActiveAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceName", "platform", "appVersion", "activeSession", "createdAt", "lastActiveAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Direct chat, group chat, or community announcement room",
+      "type": "object",
+      "properties": {
+        "conversationType": { "type": "string", "enum": ["direct", "group", "announcement"] },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "adminUids": { "type": "array" },
+        "creatorUid": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "communityId": { "type": "string" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageSenderUid": { "type": "string" },
+        "lastMessageKind": { "type": "string" },
+        "pinnedFlag": { "type": "boolean" },
+        "mutedFlag": { "type": "boolean" },
+        "archivedFlag": { "type": "boolean" },
+        "favoriteFlag": { "type": "boolean" },
+        "unreadCount": { "type": "integer" },
+        "onlyAdminsPost": { "type": "boolean" },
+        "disappearingHours": { "type": "integer" },
+        "avatarColorHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationType", "title", "memberUids", "adminUids", "creatorUid", "lastMessageText", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Individual message inside a conversation subcollection",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "body": { "type": "string" },
+        "kind": { "type": "string", "enum": ["text", "image", "poll", "link", "contact", "system"] },
+        "mediaUri": { "type": "string" },
+        "replyToMessageId": { "type": "string" },
+        "replyToPreview": { "type": "string" },
+        "deliveryState": { "type": "string", "enum": ["sending", "sent", "delivered", "read"] },
+        "editedFlag": { "type": "boolean" },
+        "deletedForAll": { "type": "boolean" },
+        "pinnedFlag": { "type": "boolean" },
+        "reactions": { "type": "object" },
+        "pollQuestion": { "type": "string" },
+        "pollOptions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "senderUid", "senderName", "memberUids", "body", "kind", "deliveryState", "createdAt", "updatedAt"]
+    },
+    "Community": {
+      "title": "Community",
+      "description": "Community hub containing sub-groups and announcements",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "creatorUid": { "type": "string" },
+        "adminUids": { "type": "array" },
+        "memberUids": { "type": "array" },
+        "subGroupIds": { "type": "array" },
+        "inviteCode": { "type": "string" },
+        "avatarColorHex": { "type": "string" },
+        "announcementText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "creatorUid", "adminUids", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Channel": {
+      "title": "Channel",
+      "description": "Public broadcast channel with posts and follower counts",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "creatorUid": { "type": "string" },
+        "adminUids": { "type": "array" },
+        "followerUids": { "type": "array" },
+        "followerCount": { "type": "integer" },
+        "publicFlag": { "type": "boolean" },
+        "verifiedFlag": { "type": "boolean" },
+        "category": { "type": "string" },
+        "avatarColorHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "creatorUid", "adminUids", "followerUids", "followerCount", "publicFlag", "verifiedFlag", "createdAt", "updatedAt"]
+    },
+    "ChannelPost": {
+      "title": "ChannelPost",
+      "description": "Broadcast post inside a public channel",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "body": { "type": "string" },
+        "kind": { "type": "string", "enum": ["text", "poll", "image"] },
+        "mediaUri": { "type": "string" },
+        "pinnedFlag": { "type": "boolean" },
+        "reactionCount": { "type": "integer" },
+        "publicFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channelId", "authorUid", "authorName", "body", "kind", "publicFlag", "createdAt", "updatedAt"]
+    },
+    "StatusUpdate": {
+      "title": "StatusUpdate",
+      "description": "24-hour expiring status update",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "caption": { "type": "string" },
+        "bgColorHex": { "type": "string" },
+        "privacy": { "type": "string", "enum": ["everyone", "contacts", "selected"] },
+        "viewerUids": { "type": "array" },
+        "reactionCount": { "type": "integer" },
+        "activeFlag": { "type": "boolean" },
+        "expiresAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "authorName", "caption", "bgColorHex", "privacy", "activeFlag", "expiresAtMillis", "createdAt", "updatedAt"]
+    },
+    "CallLog": {
+      "title": "CallLog",
+      "description": "User call log metadata record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "peerName": { "type": "string" },
+        "peerUid": { "type": "string" },
+        "callType": { "type": "string", "enum": ["voice", "video"] },
+        "direction": { "type": "string", "enum": ["outgoing", "incoming", "missed"] },
+        "durationSeconds": { "type": "integer" },
+        "statusLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "peerName", "callType", "direction", "durationSeconds", "statusLabel", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Abuse/content report submitted by users for moderation",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "reporterName": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["user", "message", "group", "channel"] },
+        "targetId": { "type": "string" },
+        "targetLabel": { "type": "string" },
+        "reason": { "type": "string", "enum": ["spam", "fraud", "impersonation", "abuse", "illegal", "harassment", "fake"] },
+        "details": { "type": "string" },
+        "attachedSnippet": { "type": "string" },
+        "reviewStatus": { "type": "string", "enum": ["open", "reviewing", "resolved", "dismissed"] },
+        "decisionNote": { "type": "string" },
+        "reviewerUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "reporterName", "targetType", "targetId", "targetLabel", "reason", "reviewStatus", "createdAt", "updatedAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Immutable admin audit log entry",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "targetType", "targetId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": { "schema": "UserProfile", "description": "Privileged admin UID registry" },
+    "/users/{uid}": { "schema": "UserProfile", "description": "Private user profile and privacy settings" },
+    "/users/{uid}/blockedUsers/{blockedUid}": { "schema": "BlockedUser", "description": "Per-user block list" },
+    "/users/{uid}/devices/{deviceId}": { "schema": "LinkedDevice", "description": "Per-user linked devices" },
+    "/publicProfiles/{uid}": { "schema": "PublicProfile", "description": "Non-PII searchable directory" },
+    "/conversations/{conversationId}": { "schema": "Conversation", "description": "Direct and group chats" },
+    "/conversations/{conversationId}/messages/{messageId}": { "schema": "Message", "description": "Chat messages subcollection" },
+    "/communities/{communityId}": { "schema": "Community", "description": "Communities grouping sub-groups" },
+    "/channels/{channelId}": { "schema": "Channel", "description": "Public broadcast channels" },
+    "/channels/{channelId}/posts/{postId}": { "schema": "ChannelPost", "description": "Channel broadcast posts" },
+    "/statuses/{statusId}": { "schema": "StatusUpdate", "description": "24-hour status updates" },
+    "/calls/{callId}": { "schema": "CallLog", "description": "Call history metadata records" },
+    "/reports/{reportId}": { "schema": "Report", "description": "Moderation reports queue" },
+    "/adminLogs/{logId}": { "schema": "AdminLog", "description": "Immutable admin audit log" }
+  }
+}
