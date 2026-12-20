@@ -31,15 +31,18 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -56,9 +59,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,12 +72,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.outlined.Email
-import androidx.compose.runtime.rememberCoroutineScope
-import com.example.core.ResendEmailService
-import com.example.core.readFirestoreDatabaseIdOrNull
-import com.example.core.readWebClientIdOrNull
+import com.example.core.ServerApiClient
+import com.example.core.ServerHealth
 import com.example.data.BlockedUser
 import com.example.data.LinkedDevice
 import com.example.data.ModerationReport
@@ -89,6 +92,10 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsTab(
+    serverUrl: String,
+    streamConnected: Boolean,
+    onCheckServerHealth: suspend (String) -> ServerHealth,
+    onChangeServerUrl: (String) -> Unit,
     profileState: UiState<UserProfile?>,
     blockedUsers: List<BlockedUser>,
     devices: List<LinkedDevice>,
@@ -104,6 +111,8 @@ fun SettingsTab(
     onUnblockUser: (String) -> Unit,
     onAddDevice: (String) -> Unit,
     onRevokeDevice: (String) -> Unit,
+    onSendEmailInvite: (toEmail: String, inviteCode: String, onResult: (Result<String>) -> Unit) -> Unit,
+    onChangePassword: (current: String, next: String, onDone: (Boolean) -> Unit) -> Unit,
     onOpenAdminCenter: () -> Unit,
     onOpenReportDialog: () -> Unit,
     onSignOut: () -> Unit
@@ -113,13 +122,15 @@ fun SettingsTab(
     val profile = (profileState as? UiState.Success)?.data
     val isAr = language == AppLanguage.AR
     val uiScope = rememberCoroutineScope()
+
     var showEditProfile by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showBlockedDialog by remember { mutableStateOf(false) }
     var showDevicesDialog by remember { mutableStateOf(false) }
     var showReportsDialog by remember { mutableStateOf(false) }
-    var showFirebaseInfo by remember { mutableStateOf(false) }
+    var showServerInfo by remember { mutableStateOf(false) }
     var showInviteEmailDialog by remember { mutableStateOf(false) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -142,7 +153,7 @@ fun SettingsTab(
                         name = profile?.displayName ?: "Dark Chat",
                         colorHex = profile?.avatarColorHex ?: "#00A884",
                         size = 60.dp,
-                        onlineDot = true
+                        onlineDot = streamConnected
                     )
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -250,7 +261,7 @@ fun SettingsTab(
             }
         }
 
-        // Security, Privacy, Devices, Reports
+        // Security, Privacy, Devices, Reports, Server
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -260,20 +271,25 @@ fun SettingsTab(
                 Column {
                     SettingsRow(Icons.Outlined.Lock, strings.privacySection) { showPrivacyDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsRow(Icons.Outlined.Key, if (isAr) "تغيير كلمة المرور" else "Change Password") { showPasswordDialog = true }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(Icons.Outlined.Block, strings.blockedUsers, badge = blockedUsers.size.takeIf { it > 0 }?.toString()) { showBlockedDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(Icons.Outlined.Devices, strings.linkedDevices, badge = devices.size.takeIf { it > 0 }?.toString()) { showDevicesDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(Icons.Outlined.Flag, strings.myReports, badge = myReports.size.takeIf { it > 0 }?.toString()) { showReportsDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Email, if (isAr) "إرسال دعوة بريدية (Resend)" else "Send Email Invite (Resend)") { showInviteEmailDialog = true }
+                    SettingsRow(Icons.Outlined.Email, if (isAr) "إرسال دعوة بريدية (عبر الخادم)" else "Send Email Invite (Server)") { showInviteEmailDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.CloudDone, strings.firebaseStatus) { showFirebaseInfo = true }
+                    SettingsRow(
+                        icon = Icons.Outlined.Dns,
+                        label = if (isAr) "خادم Node.js وحالة المطور" else "Node.js Server & Dev Status",
+                        badge = if (streamConnected) "Live" else "Off"
+                    ) { showServerInfo = true }
                 }
             }
         }
 
-        // Role-Gated Admin Center
         if (isAdmin) {
             item {
                 Surface(
@@ -413,6 +429,49 @@ fun SettingsTab(
         )
     }
 
+    if (showPasswordDialog) {
+        var currentPass by remember { mutableStateOf("") }
+        var newPass by remember { mutableStateOf("") }
+        var saving by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showPasswordDialog = false },
+            title = { Text(if (isAr) "تغيير كلمة المرور" else "Change Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = currentPass,
+                        onValueChange = { currentPass = it },
+                        label = { Text(if (isAr) "كلمة المرور الحالية" else "Current Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPass,
+                        onValueChange = { newPass = it },
+                        label = { Text(if (isAr) "كلمة المرور الجديدة (6+)" else "New Password (6+)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !saving && newPass.length >= 6,
+                    onClick = {
+                        saving = true
+                        onChangePassword(currentPass, newPass) { ok ->
+                            saving = false
+                            if (ok) showPasswordDialog = false
+                        }
+                    }
+                ) { Text(if (saving) "..." else strings.save) }
+            },
+            dismissButton = { TextButton(onClick = { showPasswordDialog = false }) { Text(strings.cancel) } }
+        )
+    }
+
     if (showBlockedDialog) {
         AlertDialog(
             onDismissRequest = { showBlockedDialog = false },
@@ -499,9 +558,15 @@ fun SettingsTab(
         var statusMsg by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showInviteEmailDialog = false },
-            title = { Text(if (isAr) "دعوة صديق عبر Resend" else "Invite Friend via Resend") },
+            title = { Text(if (isAr) "دعوة صديق عبر البريد" else "Invite Friend via Email") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isAr) "تُرسل الدعوة من خادم Node.js باستخدام RESEND_API_KEY المحفوظ في server/.env."
+                        else "Sent from your Node.js server using RESEND_API_KEY inside server/.env.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     OutlinedTextField(
                         value = recipientEmail,
                         onValueChange = { recipientEmail = it },
@@ -521,22 +586,16 @@ fun SettingsTab(
             },
             confirmButton = {
                 Button(
-                    enabled = !sending,
+                    enabled = !sending && recipientEmail.isNotBlank(),
                     onClick = {
                         sending = true
                         statusMsg = null
-                        uiScope.launch {
-                            ResendEmailService.sendInviteEmail(
-                                toEmail = recipientEmail,
-                                senderName = profile?.displayName ?: "Dark Chat User",
-                                inviteCode = inviteCode,
-                                isAr = isAr
-                            ).onSuccess { msg ->
-                                sending = false
+                        onSendEmailInvite(recipientEmail, inviteCode) { res ->
+                            sending = false
+                            res.onSuccess { msg ->
                                 statusMsg = msg
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
-                                sending = false
                                 statusMsg = "${strings.errorPrefix} ${err.localizedMessage}"
                             }
                         }
@@ -547,36 +606,86 @@ fun SettingsTab(
         )
     }
 
-    if (showFirebaseInfo) {
-        val dbId = remember(context) { readFirestoreDatabaseIdOrNull(context) ?: "-" }
-        val clientIdOk = remember(context) { readWebClientIdOrNull(context) != null }
+    if (showServerInfo) {
+        var urlDraft by remember(serverUrl) { mutableStateOf(serverUrl) }
+        var health by remember { mutableStateOf<ServerHealth?>(null) }
+        var checking by remember { mutableStateOf(false) }
+
+        LaunchedEffect(Unit) {
+            checking = true
+            health = onCheckServerHealth(serverUrl)
+            checking = false
+        }
+
         AlertDialog(
-            onDismissRequest = { showFirebaseInfo = false },
-            title = { Text(strings.firebaseStatus) },
+            onDismissRequest = { showServerInfo = false },
+            title = { Text(if (isAr) "خادم Node.js وإعدادات المطور" else "Node.js Server & Dev Config") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("• Database: $dbId", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    Text("• UID: ${profile?.userId ?: "-"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    Text("• Google Client: ${if (clientIdOk) "OK" else "MISSING"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = urlDraft,
+                        onValueChange = { urlDraft = it },
+                        label = { Text("Server URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = urlDraft.trimEnd('/') == ServerApiClient.DEFAULT_SERVER_URL,
+                            onClick = { urlDraft = ServerApiClient.DEFAULT_SERVER_URL },
+                            label = { Text("Termux", style = MaterialTheme.typography.labelSmall) }
+                        )
+                        FilterChip(
+                            selected = urlDraft.trimEnd('/') == ServerApiClient.EMULATOR_SERVER_URL,
+                            onClick = { urlDraft = ServerApiClient.EMULATOR_SERVER_URL },
+                            label = { Text("Emulator", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            uiScope.launch {
+                                checking = true
+                                health = onCheckServerHealth(urlDraft)
+                                checking = false
+                            }
+                        },
+                        enabled = !checking,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (checking) "..." else if (isAr) "فحص الاتصال" else "Test Health")
+                    }
                     HorizontalDivider()
-                    Text("• Resend API: ${ResendEmailService.maskedKeyStatus()}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    Text("• Resend From: ${ResendEmailService.fromEmail()}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• Live SSE: ${if (streamConnected) "CONNECTED" else "DISCONNECTED"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• UID: ${profile?.userId ?: "-"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    health?.let { st ->
+                        Text(
+                            text = if (st.ok) "• API: OK v${st.version} (${st.storage}, ${st.latencyMs}ms)\n• Server Resend: ${if (st.resendConfigured) "Active" else "Off"}"
+                            else "• API: Offline (${st.errorMessage})",
+                            fontFamily = JetBrainsMonoFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (st.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val report = "DB: $dbId\nUID: ${profile?.userId ?: "-"}\nGoogle: ${if (clientIdOk) "OK" else "MISSING"}\nResend: ${ResendEmailService.maskedKeyStatus()}"
+                    val clean = ServerApiClient.normalizeServerUrl(urlDraft)
+                    onChangeServerUrl(clean)
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("Firebase Status", report))
-                    Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
+                    cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Server", clean))
+                    Toast.makeText(context, strings.savedSuccess, Toast.LENGTH_SHORT).show()
+                    showServerInfo = false
                 }) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(strings.copyBtn)
+                    Text(strings.save)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showFirebaseInfo = false }) { Text(strings.close) }
+                TextButton(onClick = { showServerInfo = false }) { Text(strings.close) }
             }
         )
     }

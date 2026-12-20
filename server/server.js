@@ -1,0 +1,267 @@
+"use strict";
+
+const http = require("http");
+const os = require("os");
+const path = require("path");
+const { loadEnvFile } = require("./lib/env");
+loadEnvFile();
+
+const { JsonStore } = require("./lib/store");
+const { isResendConfigured, getResendFromEmail } = require("./lib/resend");
+const {
+  authenticateRequest,
+  handleAuthRoutes,
+  seedEnvAdminIfConfigured,
+  hasAnyAdmin,
+  isUserAdmin,
+} = require("./lib/authRoutes");
+const { handleAppRoutes } = require("./lib/appRoutes");
+const { renderDashboardHtml } = require("./lib/dashboard");
+
+const HOST = process.env.HOST || "0.0.0.0";
+const PORT = Number(process.env.PORT || 3000);
+const DATA_DIR = path.resolve(__dirname, process.env.DATA_DIR || "./data");
+const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
+
+const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+function applyCors(req, res) {
+  const origin = req.headers.origin;
+  if (!origin) return;
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+  }
+}
+
+function sendJson(res, status, payload) {
+  if (res.writableEnded) return;
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(body);
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        req.destroy();
+        const err = new Error("حجم الطلب أكبر من الحد المسموح (1MB).");
+        err.status = 413;
+        return reject(err);
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8").trim();
+      if (!raw) return resolve({});
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return resolve(parsed);
+        }
+        return resolve({});
+      } catch {
+        const err = new Error("تنسيق JSON غير صالح.");
+        err.status = 400;
+        return reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function createDarkChatServer(dataDir = DATA_DIR) {
+  const store = new JsonStore(dataDir);
+  const sseClients = new Set();
+
+  store.on("change", (evt) => {
+    const payload = `data: ${JSON.stringify({
+      topic: evt.topic,
+      conversationId: evt.conversationId || "",
+      channelId: evt.channelId || "",
+      ts: evt.ts,
+    })}\n\n`;
+
+    for (const client of sseClients) {
+      if (evt.adminOnly && !client.isAdmin) continue;
+      if (evt.targetUids && !evt.targetUids.includes(client.userId)) continue;
+      try {
+        client.res.write(payload);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  });
+
+  const heartbeat = setInterval(() => {
+    for (const client of sseClients) {
+      try {
+        client.res.write(": ping\n\n");
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  }, 20000);
+  if (typeof heartbeat.unref === "function") heartbeat.unref();
+
+  const server = http.createServer(async (req, res) => {
+    applyCors(req, res);
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      return res.end();
+    }
+
+    let urlObj;
+    try {
+      urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+    } catch {
+      return sendJson(res, 400, { error: "Invalid URL" });
+    }
+    req._url = urlObj;
+    const pathname = urlObj.pathname;
+
+    try {
+      // Built-in developer dashboard (no secrets / no PII)
+      if ((pathname === "/" || pathname === "/status") && req.method === "GET") {
+        const html = renderDashboardHtml({
+          port: server.address() ? server.address().port : PORT,
+          stats: store.stats(),
+          uptimeSec: Math.floor(process.uptime()),
+          hasAdmin: hasAnyAdmin(store),
+        });
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        });
+        return res.end(html);
+      }
+
+      if (pathname === "/api/health" && req.method === "GET") {
+        return sendJson(res, 200, {
+          ok: true,
+          service: "dark-chat-server",
+          version: "1.0.0",
+          storage: "json-files",
+          resendConfigured: isResendConfigured(),
+          resendFrom: getResendFromEmail(),
+          hasAdmin: hasAnyAdmin(store),
+          uptimeSec: Math.floor(process.uptime()),
+          stats: store.stats(),
+          serverTime: Date.now(),
+        });
+      }
+
+      const authCtx = await authenticateRequest(store, req);
+
+      // Real-time Server-Sent Events stream
+      if (pathname === "/api/events" && req.method === "GET") {
+        if (!authCtx) return sendJson(res, 401, { error: "يجب تسجيل الدخول للاشتراك في التحديثات اللحظية." });
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+          "X-Accel-Buffering": "no",
+        });
+        res.write(`data: ${JSON.stringify({ topic: "connected", ts: Date.now() })}\n\n`);
+        const client = {
+          userId: authCtx.user.userId,
+          isAdmin: isUserAdmin(authCtx.user),
+          res,
+        };
+        sseClients.add(client);
+        req.on("close", () => sseClients.delete(client));
+        return;
+      }
+
+      if (pathname.startsWith("/api/auth/") || pathname === "/api/me") {
+        const handled = await handleAuthRoutes({
+          store,
+          req,
+          res,
+          pathname,
+          readJson,
+          sendJson,
+          authCtx,
+        });
+        if (handled !== false) return;
+      }
+
+      if (pathname.startsWith("/api/")) {
+        return await handleAppRoutes({
+          store,
+          req,
+          res,
+          pathname,
+          readJson,
+          sendJson,
+          authCtx,
+        });
+      }
+
+      return sendJson(res, 404, { error: "Not found" });
+    } catch (err) {
+      const status = err && Number.isInteger(err.status) ? err.status : 500;
+      const message = status >= 500 ? "حدث خطأ داخلي في الخادم." : err.message;
+      if (status >= 500) console.error("[server]", pathname, err);
+      return sendJson(res, status, { error: message });
+    }
+  });
+
+  return { server, store };
+}
+
+function getLanAddresses() {
+  const result = [];
+  const ifaces = os.networkInterfaces();
+  for (const name of Object.keys(ifaces)) {
+    for (const info of ifaces[name] || []) {
+      if (info.family === "IPv4" && !info.internal) {
+        result.push(info.address);
+      }
+    }
+  }
+  return result;
+}
+
+if (require.main === module) {
+  const { server, store } = createDarkChatServer(DATA_DIR);
+  seedEnvAdminIfConfigured(store)
+    .catch((err) => console.error("[admin-seed]", err.message))
+    .finally(() => {
+      server.listen(PORT, HOST, () => {
+        console.log("========================================");
+        console.log(" Dark Chat Server is running!");
+        console.log(` Data dir : ${DATA_DIR}`);
+        console.log(` Local    : http://127.0.0.1:${PORT}`);
+        for (const ip of getLanAddresses()) {
+          console.log(` LAN      : http://${ip}:${PORT}`);
+        }
+        console.log(` Resend   : ${isResendConfigured() ? `Active (${getResendFromEmail()})` : "Not configured (add RESEND_API_KEY in server/.env)"}`);
+        console.log("========================================");
+      });
+    });
+
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
+module.exports = { createDarkChatServer };

@@ -1,0 +1,861 @@
+"use strict";
+
+const { cleanString, safeColorHex, newId, newInviteCode, toSafeUser } = require("./security");
+const { sendInviteEmail } = require("./resend");
+const { ensurePublicProfile, isUserAdmin } = require("./authRoutes");
+
+async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, authCtx }) {
+  if (!authCtx) {
+    return sendJson(res, 401, { error: "يجب تسجيل الدخول للوصول إلى هذه الخدمة." });
+  }
+
+  const uid = authCtx.user.userId;
+  const userIsAdmin = isUserAdmin(authCtx.user);
+
+  // ---- Profile & Privacy ----
+  if (pathname === "/api/profile" && req.method === "PATCH") {
+    const body = await readJson(req);
+    const displayName = cleanString(body.displayName, 60, authCtx.user.displayName);
+    const username = cleanString(body.username, 30, authCtx.user.username)
+      .toLowerCase()
+      .replace(/[^a-z0-9_.]/g, "");
+    const bio = cleanString(body.bio, 180, authCtx.user.bio);
+    const avatarColorHex = safeColorHex(body.avatarColorHex, authCtx.user.avatarColorHex || "#00A884");
+    const now = Date.now();
+
+    const updated = await store.replace("users", uid, (prev) => ({
+      ...prev,
+      displayName: displayName || prev.displayName,
+      username: username || prev.username,
+      bio,
+      avatarColorHex,
+      updatedAt: now,
+    }));
+    await ensurePublicProfile(store, updated);
+    store.notify("profile", { targetUids: [uid] });
+    store.notify("directory");
+    return sendJson(res, 200, { user: { ...toSafeUser(updated), isAdmin: userIsAdmin } });
+  }
+
+  if (pathname === "/api/privacy" && req.method === "PATCH") {
+    const body = await readJson(req);
+    const allowed = new Set(["everyone", "contacts", "nobody"]);
+    const pick = (v, fb) => (allowed.has(v) ? v : fb);
+    const updated = await store.replace("users", uid, (prev) => ({
+      ...prev,
+      privacyLastSeen: pick(body.privacyLastSeen, prev.privacyLastSeen),
+      privacyPhoto: pick(body.privacyPhoto, prev.privacyPhoto),
+      privacyAbout: pick(body.privacyAbout, prev.privacyAbout),
+      privacyGroups: pick(body.privacyGroups, prev.privacyGroups),
+      privacyReadReceipts:
+        typeof body.privacyReadReceipts === "boolean" ? body.privacyReadReceipts : prev.privacyReadReceipts,
+      silenceUnknownCalls:
+        typeof body.silenceUnknownCalls === "boolean" ? body.silenceUnknownCalls : prev.silenceUnknownCalls,
+      discoverable: typeof body.discoverable === "boolean" ? body.discoverable : prev.discoverable,
+      updatedAt: Date.now(),
+    }));
+    await ensurePublicProfile(store, updated);
+    store.notify("profile", { targetUids: [uid] });
+    store.notify("directory");
+    return sendJson(res, 200, { user: { ...toSafeUser(updated), isAdmin: userIsAdmin } });
+  }
+
+  if (pathname === "/api/directory" && req.method === "GET") {
+    const list = store
+      .filter("publicProfiles", (p) => p.discoverable !== false)
+      .sort((a, b) => String(a.displayName || "").localeCompare(String(b.displayName || "")));
+    return sendJson(res, 200, { items: list });
+  }
+
+  // ---- Blocked Users ----
+  if (pathname === "/api/blocked" && req.method === "GET") {
+    const items = store
+      .filter("blocked", (b) => b.ownerUid === uid)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return sendJson(res, 200, { items });
+  }
+
+  if (pathname === "/api/blocked" && req.method === "POST") {
+    const body = await readJson(req);
+    const blockedUid = cleanString(body.blockedUid, 80, "");
+    if (!blockedUid || blockedUid === uid) {
+      return sendJson(res, 400, { error: "معرف المستخدم غير صالح." });
+    }
+    const item = await store.upsert(
+      "blocked",
+      (b) => b.ownerUid === uid && b.blockedUid === blockedUid,
+      () => ({
+        id: `${uid}__${blockedUid}`,
+        ownerUid: uid,
+        blockedUid,
+        displayName: cleanString(body.displayName, 60, "User"),
+        createdAt: Date.now(),
+      })
+    );
+    store.notify("blocked", { targetUids: [uid] });
+    return sendJson(res, 201, { item });
+  }
+
+  const blockedMatch = pathname.match(/^\/api\/blocked\/([^/]+)$/);
+  if (blockedMatch && req.method === "DELETE") {
+    const target = decodeURIComponent(blockedMatch[1]);
+    await store.removeWhere("blocked", (b) => b.ownerUid === uid && (b.blockedUid === target || b.id === target));
+    store.notify("blocked", { targetUids: [uid] });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // ---- Linked Devices ----
+  if (pathname === "/api/devices" && req.method === "GET") {
+    const items = store
+      .filter("devices", (d) => d.ownerUid === uid)
+      .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0));
+    return sendJson(res, 200, { items });
+  }
+
+  if (pathname === "/api/devices" && req.method === "POST") {
+    const body = await readJson(req);
+    const deviceName = cleanString(body.deviceName, 60, "");
+    if (!deviceName) return sendJson(res, 400, { error: "أدخل اسم الجهاز." });
+    const now = Date.now();
+    const item = await store.insert("devices", {
+      id: newId("dev"),
+      ownerUid: uid,
+      deviceName,
+      platform: cleanString(body.platform, 30, "Android"),
+      appVersion: cleanString(body.appVersion, 20, "2.0"),
+      activeSession: true,
+      createdAt: now,
+      lastActiveAt: now,
+    });
+    store.notify("devices", { targetUids: [uid] });
+    return sendJson(res, 201, { item });
+  }
+
+  const deviceMatch = pathname.match(/^\/api\/devices\/([^/]+)$/);
+  if (deviceMatch && req.method === "DELETE") {
+    const id = decodeURIComponent(deviceMatch[1]);
+    await store.removeWhere("devices", (d) => d.ownerUid === uid && d.id === id);
+    store.notify("devices", { targetUids: [uid] });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // ---- Conversations ----
+  if (pathname === "/api/conversations" && req.method === "GET") {
+    const items = store
+      .filter("conversations", (c) => Array.isArray(c.memberUids) && c.memberUids.includes(uid))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return sendJson(res, 200, { items });
+  }
+
+  if (pathname === "/api/conversations" && req.method === "POST") {
+    const body = await readJson(req);
+    const title = cleanString(body.title, 80, "");
+    if (!title) return sendJson(res, 400, { error: "عنوان المحادثة مطلوب." });
+    const type = ["direct", "group", "announcement"].includes(body.conversationType)
+      ? body.conversationType
+      : "direct";
+    const extraMembers = Array.isArray(body.memberUids)
+      ? body.memberUids.filter((m) => typeof m === "string" && m.trim()).map((m) => m.trim())
+      : [];
+    const memberUids = Array.from(new Set([...extraMembers, uid]));
+    const inviteCode = type === "group" || type === "announcement" ? newInviteCode("DC") : "";
+    const now = Date.now();
+    const conv = {
+      id: newId("cnv"),
+      conversationType: type,
+      title,
+      description: cleanString(body.description, 240, ""),
+      memberUids,
+      adminUids: [uid],
+      creatorUid: uid,
+      inviteCode,
+      communityId: cleanString(body.communityId, 80, ""),
+      lastMessageText: "",
+      lastMessageSenderUid: "",
+      lastMessageKind: "text",
+      pinnedFlag: false,
+      mutedFlag: false,
+      archivedFlag: false,
+      favoriteFlag: false,
+      unreadCount: 0,
+      onlyAdminsPost: false,
+      disappearingHours: 0,
+      avatarColorHex: safeColorHex(body.avatarColorHex, "#00A884"),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await store.insert("conversations", conv);
+    if (inviteCode) {
+      await store.insert("inviteCodes", {
+        id: inviteCode,
+        code: inviteCode,
+        targetType: "group",
+        targetId: conv.id,
+        creatorUid: uid,
+        activeFlag: true,
+        createdAt: now,
+      });
+    }
+    store.notify("conversations", { targetUids: memberUids });
+    return sendJson(res, 201, { item: conv });
+  }
+
+  const convFlagsMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/flags$/);
+  if (convFlagsMatch && req.method === "PATCH") {
+    const convId = decodeURIComponent(convFlagsMatch[1]);
+    const conv = store.findById("conversations", convId);
+    if (!conv || !conv.memberUids.includes(uid)) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
+    const body = await readJson(req);
+    const updated = await store.replace("conversations", convId, (prev) => ({
+      ...prev,
+      pinnedFlag: typeof body.pinnedFlag === "boolean" ? body.pinnedFlag : prev.pinnedFlag,
+      mutedFlag: typeof body.mutedFlag === "boolean" ? body.mutedFlag : prev.mutedFlag,
+      archivedFlag: typeof body.archivedFlag === "boolean" ? body.archivedFlag : prev.archivedFlag,
+      favoriteFlag: typeof body.favoriteFlag === "boolean" ? body.favoriteFlag : prev.favoriteFlag,
+    }));
+    store.notify("conversations", { targetUids: updated.memberUids });
+    return sendJson(res, 200, { item: updated });
+  }
+
+  const convSettingsMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/settings$/);
+  if (convSettingsMatch && req.method === "PATCH") {
+    const convId = decodeURIComponent(convSettingsMatch[1]);
+    const conv = store.findById("conversations", convId);
+    if (!conv || !conv.memberUids.includes(uid)) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
+    if (conv.conversationType !== "direct" && !conv.adminUids.includes(uid) && !userIsAdmin) {
+      return sendJson(res, 403, { error: "هذه الإعدادات للمشرفين فقط." });
+    }
+    const body = await readJson(req);
+    const updated = await store.replace("conversations", convId, (prev) => ({
+      ...prev,
+      disappearingHours: Number.isFinite(Number(body.disappearingHours))
+        ? Math.max(0, Number(body.disappearingHours))
+        : prev.disappearingHours,
+      onlyAdminsPost:
+        typeof body.onlyAdminsPost === "boolean" ? body.onlyAdminsPost : prev.onlyAdminsPost,
+      description:
+        typeof body.description === "string" ? cleanString(body.description, 240, "") : prev.description,
+      updatedAt: Date.now(),
+    }));
+    store.notify("conversations", { targetUids: updated.memberUids });
+    return sendJson(res, 200, { item: updated });
+  }
+
+  const convReadMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/read$/);
+  if (convReadMatch && req.method === "POST") {
+    const convId = decodeURIComponent(convReadMatch[1]);
+    const conv = store.findById("conversations", convId);
+    if (!conv || !conv.memberUids.includes(uid)) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
+    await store.replace("conversations", convId, (prev) => ({ ...prev, unreadCount: 0 }));
+    store.notify("conversations", { targetUids: [uid] });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  const convDeleteMatch = pathname.match(/^\/api\/conversations\/([^/]+)$/);
+  if (convDeleteMatch && req.method === "DELETE") {
+    const convId = decodeURIComponent(convDeleteMatch[1]);
+    const conv = store.findById("conversations", convId);
+    if (!conv || !conv.memberUids.includes(uid)) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
+    const members = conv.memberUids;
+    await store.removeWhere("conversations", (c) => c.id === convId);
+    await store.removeWhere("messages", (m) => m.conversationId === convId);
+    store.notify("conversations", { targetUids: members });
+    store.notify("messages", { conversationId: convId, targetUids: members });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // ---- Messages ----
+  const msgsMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages$/);
+  if (msgsMatch && req.method === "GET") {
+    const convId = decodeURIComponent(msgsMatch[1]);
+    const conv = store.findById("conversations", convId);
+    if (!conv || !conv.memberUids.includes(uid)) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
+    const items = store
+      .filter("messages", (m) => m.conversationId === convId)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    return sendJson(res, 200, { items });
+  }
+
+  if (msgsMatch && req.method === "POST") {
+    const convId = decodeURIComponent(msgsMatch[1]);
+    const conv = store.findById("conversations", convId);
+    if (!conv || !conv.memberUids.includes(uid)) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
+    if (conv.onlyAdminsPost && !conv.adminUids.includes(uid) && !userIsAdmin) {
+      return sendJson(res, 403, { error: "المشرفون فقط يمكنهم الإرسال في هذه المحادثة." });
+    }
+    const body = await readJson(req);
+    const kind = ["text", "poll", "image", "audio", "system"].includes(body.kind) ? body.kind : "text";
+    const textBody = cleanString(kind === "poll" ? body.pollQuestion : body.body, 2000, "");
+    if (!textBody) return sendJson(res, 400, { error: "الرسالة فارغة." });
+    const pollOptions =
+      kind === "poll" && Array.isArray(body.pollOptions)
+        ? body.pollOptions.map((o) => cleanString(o, 120, "")).filter(Boolean).slice(0, 10)
+        : [];
+    if (kind === "poll" && pollOptions.length < 2) {
+      return sendJson(res, 400, { error: "أضف خيارين على الأقل للاستطلاع." });
+    }
+
+    const now = Date.now();
+    const msg = {
+      id: newId("msg"),
+      conversationId: convId,
+      senderUid: uid,
+      senderName: cleanString(body.senderName, 60, authCtx.user.displayName || "Dark Chat User"),
+      memberUids: conv.memberUids,
+      body: textBody,
+      kind,
+      mediaUri: cleanString(body.mediaUri, 500, ""),
+      replyToMessageId: cleanString(body.replyToMessageId, 80, ""),
+      replyToPreview: cleanString(body.replyToPreview, 140, ""),
+      deliveryState: "sent",
+      editedFlag: false,
+      deletedForAll: false,
+      pinnedFlag: false,
+      reactions: {},
+      pollQuestion: kind === "poll" ? textBody : "",
+      pollOptions,
+      pollVoterMap: {},
+      createdAt: now,
+      updatedAt: now,
+    };
+    await store.insert("messages", msg);
+    await store.replace("conversations", convId, (prev) => ({
+      ...prev,
+      lastMessageText: textBody.slice(0, 120),
+      lastMessageSenderUid: uid,
+      lastMessageKind: kind,
+      unreadCount: (prev.unreadCount || 0) + 1,
+      updatedAt: now,
+    }));
+    store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
+    store.notify("conversations", { targetUids: conv.memberUids });
+    return sendJson(res, 201, { item: msg });
+  }
+
+  const msgPatchMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages\/([^/]+)$/);
+  if (msgPatchMatch && req.method === "PATCH") {
+    const convId = decodeURIComponent(msgPatchMatch[1]);
+    const msgId = decodeURIComponent(msgPatchMatch[2]);
+    const conv = store.findById("conversations", convId);
+    const msg = store.findById("messages", msgId);
+    if (!conv || !msg || msg.conversationId !== convId || !conv.memberUids.includes(uid)) {
+      return sendJson(res, 404, { error: "الرسالة غير موجودة." });
+    }
+    const body = await readJson(req);
+    const isOwnerOrAdmin = msg.senderUid === uid || conv.adminUids.includes(uid) || userIsAdmin;
+
+    if (body.deletedForAll === true && !isOwnerOrAdmin) {
+      return sendJson(res, 403, { error: "غير مسموح بحذف هذه الرسالة للجميع." });
+    }
+    if (typeof body.body === "string" && msg.senderUid !== uid) {
+      return sendJson(res, 403, { error: "يمكنك تعديل رسائلك فقط." });
+    }
+
+    const updated = await store.replace("messages", msgId, (prev) => {
+      const next = { ...prev, updatedAt: Date.now() };
+      if (typeof body.pinnedFlag === "boolean") {
+        next.pinnedFlag = body.pinnedFlag;
+      }
+      if (body.deletedForAll === true) {
+        next.deletedForAll = true;
+        next.body = "";
+      }
+      if (typeof body.body === "string") {
+        next.body = cleanString(body.body, 2000, prev.body);
+        next.editedFlag = true;
+      }
+      return next;
+    });
+    store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
+    return sendJson(res, 200, { item: updated });
+  }
+
+  const msgReactMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages\/([^/]+)\/react$/);
+  if (msgReactMatch && req.method === "POST") {
+    const convId = decodeURIComponent(msgReactMatch[1]);
+    const msgId = decodeURIComponent(msgReactMatch[2]);
+    const conv = store.findById("conversations", convId);
+    const msg = store.findById("messages", msgId);
+    if (!conv || !msg || msg.conversationId !== convId || !conv.memberUids.includes(uid)) {
+      return sendJson(res, 404, { error: "الرسالة غير موجودة." });
+    }
+    const body = await readJson(req);
+    const emoji = cleanString(body.emoji, 12, "");
+    const updated = await store.replace("messages", msgId, (prev) => {
+      const reactions = { ...(prev.reactions || {}) };
+      if (!emoji || reactions[uid] === emoji) delete reactions[uid];
+      else reactions[uid] = emoji;
+      return { ...prev, reactions, updatedAt: Date.now() };
+    });
+    store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
+    return sendJson(res, 200, { item: updated });
+  }
+
+  const msgVoteMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages\/([^/]+)\/vote$/);
+  if (msgVoteMatch && req.method === "POST") {
+    const convId = decodeURIComponent(msgVoteMatch[1]);
+    const msgId = decodeURIComponent(msgVoteMatch[2]);
+    const conv = store.findById("conversations", convId);
+    const msg = store.findById("messages", msgId);
+    if (!conv || !msg || msg.conversationId !== convId || !conv.memberUids.includes(uid)) {
+      return sendJson(res, 404, { error: "الاستطلاع غير موجود." });
+    }
+    const body = await readJson(req);
+    const optionIndex = Number(body.optionIndex);
+    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= (msg.pollOptions || []).length) {
+      return sendJson(res, 400, { error: "خيار غير صالح." });
+    }
+    const updated = await store.replace("messages", msgId, (prev) => ({
+      ...prev,
+      pollVoterMap: { ...(prev.pollVoterMap || {}), [uid]: String(optionIndex) },
+      updatedAt: Date.now(),
+    }));
+    store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
+    return sendJson(res, 200, { item: updated });
+  }
+
+  // ---- Invites ----
+  if (pathname === "/api/invites/join" && req.method === "POST") {
+    const body = await readJson(req);
+    const code = cleanString(body.code, 32, "").toUpperCase();
+    const inv = store.findOne("inviteCodes", (i) => i.code === code && i.activeFlag !== false);
+    if (!inv) return sendJson(res, 404, { error: "رمز الدعوة غير صحيح أو منتهي الصلاحية." });
+
+    if (inv.targetType === "community") {
+      const comm = await store.replace("communities", inv.targetId, (prev) => ({
+        ...prev,
+        memberUids: Array.from(new Set([...(prev.memberUids || []), uid])),
+        updatedAt: Date.now(),
+      }));
+      if (!comm) return sendJson(res, 404, { error: "المجتمع غير موجود." });
+      store.notify("communities", { targetUids: comm.memberUids });
+      return sendJson(res, 200, { targetType: "community", targetId: comm.id });
+    }
+
+    const conv = await store.replace("conversations", inv.targetId, (prev) => ({
+      ...prev,
+      memberUids: Array.from(new Set([...(prev.memberUids || []), uid])),
+      updatedAt: Date.now(),
+    }));
+    if (!conv) return sendJson(res, 404, { error: "المجموعة غير موجودة." });
+    store.notify("conversations", { targetUids: conv.memberUids });
+    return sendJson(res, 200, { targetType: "group", targetId: conv.id });
+  }
+
+  if (pathname === "/api/invites/email" && req.method === "POST") {
+    const body = await readJson(req);
+    await sendInviteEmail({
+      to: body.toEmail,
+      senderName: authCtx.user.displayName,
+      inviteCode: body.inviteCode,
+    });
+    return sendJson(res, 200, { ok: true, message: "تم إرسال الدعوة البريدية بنجاح عبر Resend." });
+  }
+
+  // ---- Communities ----
+  if (pathname === "/api/communities" && req.method === "GET") {
+    const items = store
+      .filter("communities", (c) => Array.isArray(c.memberUids) && c.memberUids.includes(uid))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return sendJson(res, 200, { items });
+  }
+
+  if (pathname === "/api/communities" && req.method === "POST") {
+    const body = await readJson(req);
+    const name = cleanString(body.name, 80, "");
+    if (!name) return sendJson(res, 400, { error: "اسم المجتمع مطلوب." });
+    const inviteCode = newInviteCode("CM");
+    const now = Date.now();
+    const comm = {
+      id: newId("com"),
+      name,
+      description: cleanString(body.description, 240, ""),
+      announcementText: cleanString(body.announcementText, 300, ""),
+      creatorUid: uid,
+      adminUids: [uid],
+      memberUids: [uid],
+      subGroupIds: [],
+      inviteCode,
+      avatarColorHex: safeColorHex(body.avatarColorHex, "#2B7DE9"),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await store.insert("communities", comm);
+    await store.insert("inviteCodes", {
+      id: inviteCode,
+      code: inviteCode,
+      targetType: "community",
+      targetId: comm.id,
+      creatorUid: uid,
+      activeFlag: true,
+      createdAt: now,
+    });
+    store.notify("communities", { targetUids: [uid] });
+    return sendJson(res, 201, { item: comm });
+  }
+
+  const commAnnMatch = pathname.match(/^\/api\/communities\/([^/]+)\/announcement$/);
+  if (commAnnMatch && req.method === "PATCH") {
+    const id = decodeURIComponent(commAnnMatch[1]);
+    const comm = store.findById("communities", id);
+    if (!comm || (!comm.adminUids.includes(uid) && !userIsAdmin)) {
+      return sendJson(res, 403, { error: "غير مسموح بتعديل إعلان هذا المجتمع." });
+    }
+    const body = await readJson(req);
+    const updated = await store.replace("communities", id, (prev) => ({
+      ...prev,
+      announcementText: cleanString(body.announcementText, 300, ""),
+      updatedAt: Date.now(),
+    }));
+    store.notify("communities", { targetUids: updated.memberUids });
+    return sendJson(res, 200, { item: updated });
+  }
+
+  // ---- Channels & Posts ----
+  if (pathname === "/api/channels" && req.method === "GET") {
+    const items = store
+      .filter("channels", (ch) => ch.publicFlag !== false || (ch.adminUids || []).includes(uid))
+      .sort((a, b) => (b.followerCount || 0) - (a.followerCount || 0));
+    return sendJson(res, 200, { items });
+  }
+
+  if (pathname === "/api/channels" && req.method === "POST") {
+    const body = await readJson(req);
+    const name = cleanString(body.name, 80, "");
+    if (!name) return sendJson(res, 400, { error: "اسم القناة مطلوب." });
+    const now = Date.now();
+    const ch = {
+      id: newId("chn"),
+      name,
+      description: cleanString(body.description, 240, ""),
+      creatorUid: uid,
+      adminUids: [uid],
+      followerUids: [uid],
+      followerCount: 1,
+      publicFlag: true,
+      verifiedFlag: false,
+      category: cleanString(body.category, 40, "General"),
+      avatarColorHex: safeColorHex(body.avatarColorHex, "#8B5CF6"),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await store.insert("channels", ch);
+    store.notify("channels");
+    return sendJson(res, 201, { item: ch });
+  }
+
+  const chFollowMatch = pathname.match(/^\/api\/channels\/([^/]+)\/follow$/);
+  if (chFollowMatch && req.method === "POST") {
+    const id = decodeURIComponent(chFollowMatch[1]);
+    const updated = await store.replace("channels", id, (prev) => {
+      const followers = new Set(prev.followerUids || []);
+      if (followers.has(uid)) followers.delete(uid);
+      else followers.add(uid);
+      const list = Array.from(followers);
+      return { ...prev, followerUids: list, followerCount: list.length, updatedAt: Date.now() };
+    });
+    if (!updated) return sendJson(res, 404, { error: "القناة غير موجودة." });
+    store.notify("channels");
+    return sendJson(res, 200, { item: updated });
+  }
+
+  const chPostsMatch = pathname.match(/^\/api\/channels\/([^/]+)\/posts$/);
+  if (chPostsMatch && req.method === "GET") {
+    const chId = decodeURIComponent(chPostsMatch[1]);
+    const items = store
+      .filter("channelPosts", (p) => p.channelId === chId && p.publicFlag !== false)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return sendJson(res, 200, { items });
+  }
+
+  if (chPostsMatch && req.method === "POST") {
+    const chId = decodeURIComponent(chPostsMatch[1]);
+    const ch = store.findById("channels", chId);
+    if (!ch) return sendJson(res, 404, { error: "القناة غير موجودة." });
+    if (!(ch.adminUids || []).includes(uid) && !userIsAdmin) {
+      return sendJson(res, 403, { error: "مشرفو القناة فقط يمكنهم النشر." });
+    }
+    const body = await readJson(req);
+    const textBody = cleanString(body.body, 2000, "");
+    if (!textBody) return sendJson(res, 400, { error: "محتوى المنشور فارغ." });
+    const now = Date.now();
+    const post = {
+      id: newId("pst"),
+      channelId: chId,
+      authorUid: uid,
+      authorName: cleanString(body.authorName, 60, authCtx.user.displayName),
+      body: textBody,
+      kind: "text",
+      mediaUri: "",
+      pinnedFlag: false,
+      reactionCount: 0,
+      publicFlag: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await store.insert("channelPosts", post);
+    store.notify("channelPosts", { channelId: chId });
+    return sendJson(res, 201, { item: post });
+  }
+
+  const chPostReactMatch = pathname.match(/^\/api\/channels\/([^/]+)\/posts\/([^/]+)\/react$/);
+  if (chPostReactMatch && req.method === "POST") {
+    const chId = decodeURIComponent(chPostReactMatch[1]);
+    const postId = decodeURIComponent(chPostReactMatch[2]);
+    const updated = await store.replace("channelPosts", postId, (prev) =>
+      prev.channelId === chId ? { ...prev, reactionCount: (prev.reactionCount || 0) + 1 } : prev
+    );
+    if (!updated) return sendJson(res, 404, { error: "المنشور غير موجود." });
+    store.notify("channelPosts", { channelId: chId });
+    return sendJson(res, 200, { item: updated });
+  }
+
+  const chPostDeleteMatch = pathname.match(/^\/api\/channels\/([^/]+)\/posts\/([^/]+)$/);
+  if (chPostDeleteMatch && req.method === "DELETE") {
+    const chId = decodeURIComponent(chPostDeleteMatch[1]);
+    const postId = decodeURIComponent(chPostDeleteMatch[2]);
+    const post = store.findById("channelPosts", postId);
+    const ch = store.findById("channels", chId);
+    if (!post || !ch) return sendJson(res, 404, { error: "غير موجود." });
+    if (post.authorUid !== uid && !(ch.adminUids || []).includes(uid) && !userIsAdmin) {
+      return sendJson(res, 403, { error: "غير مسموح بحذف هذا المنشور." });
+    }
+    await store.removeWhere("channelPosts", (p) => p.id === postId);
+    store.notify("channelPosts", { channelId: chId });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // ---- Statuses ----
+  if (pathname === "/api/statuses" && req.method === "GET") {
+    const now = Date.now();
+    const items = store
+      .filter("statuses", (s) => s.activeFlag !== false && (!s.expiresAtMillis || s.expiresAtMillis > now))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return sendJson(res, 200, { items });
+  }
+
+  if (pathname === "/api/statuses" && req.method === "POST") {
+    const body = await readJson(req);
+    const caption = cleanString(body.caption, 400, "");
+    if (!caption) return sendJson(res, 400, { error: "أدخل نص الحالة." });
+    const now = Date.now();
+    const status = {
+      id: newId("sts"),
+      authorUid: uid,
+      authorName: cleanString(body.authorName, 60, authCtx.user.displayName),
+      caption,
+      bgColorHex: safeColorHex(body.bgColorHex, "#0B3F36"),
+      privacy: ["everyone", "contacts", "nobody"].includes(body.privacy) ? body.privacy : "everyone",
+      viewerUids: [uid],
+      reactionCount: 0,
+      activeFlag: true,
+      expiresAtMillis: now + 24 * 60 * 60 * 1000,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await store.insert("statuses", status);
+    store.notify("statuses");
+    return sendJson(res, 201, { item: status });
+  }
+
+  const statusViewMatch = pathname.match(/^\/api\/statuses\/([^/]+)\/view$/);
+  if (statusViewMatch && req.method === "POST") {
+    const id = decodeURIComponent(statusViewMatch[1]);
+    const body = await readJson(req);
+    const updated = await store.replace("statuses", id, (prev) => ({
+      ...prev,
+      viewerUids: Array.from(new Set([...(prev.viewerUids || []), uid])),
+      reactionCount: (prev.reactionCount || 0) + (body.addReaction ? 1 : 0),
+      updatedAt: Date.now(),
+    }));
+    if (!updated) return sendJson(res, 404, { error: "الحالة غير موجودة." });
+    store.notify("statuses");
+    return sendJson(res, 200, { item: updated });
+  }
+
+  const statusDeleteMatch = pathname.match(/^\/api\/statuses\/([^/]+)$/);
+  if (statusDeleteMatch && req.method === "DELETE") {
+    const id = decodeURIComponent(statusDeleteMatch[1]);
+    const existing = store.findById("statuses", id);
+    if (!existing) return sendJson(res, 404, { error: "غير موجود." });
+    if (existing.authorUid !== uid && !userIsAdmin) return sendJson(res, 403, { error: "غير مسموح." });
+    await store.removeWhere("statuses", (s) => s.id === id);
+    store.notify("statuses");
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // ---- Calls ----
+  if (pathname === "/api/calls" && req.method === "GET") {
+    const items = store
+      .filter("calls", (c) => c.userId === uid)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return sendJson(res, 200, { items });
+  }
+
+  if (pathname === "/api/calls" && req.method === "POST") {
+    const body = await readJson(req);
+    const now = Date.now();
+    const call = {
+      id: newId("cal"),
+      userId: uid,
+      peerName: cleanString(body.peerName, 80, "Contact"),
+      peerUid: cleanString(body.peerUid, 80, ""),
+      callType: body.callType === "video" ? "video" : "voice",
+      direction: "outgoing",
+      durationSeconds: 0,
+      statusLabel: "Logged",
+      createdAt: now,
+    };
+    await store.insert("calls", call);
+    store.notify("calls", { targetUids: [uid] });
+    return sendJson(res, 201, { item: call });
+  }
+
+  const callDeleteMatch = pathname.match(/^\/api\/calls\/([^/]+)$/);
+  if (callDeleteMatch && req.method === "DELETE") {
+    const id = decodeURIComponent(callDeleteMatch[1]);
+    await store.removeWhere("calls", (c) => c.id === id && c.userId === uid);
+    store.notify("calls", { targetUids: [uid] });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // ---- Reports ----
+  if (pathname === "/api/reports/mine" && req.method === "GET") {
+    const items = store
+      .filter("reports", (r) => r.reporterUid === uid)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return sendJson(res, 200, { items });
+  }
+
+  if (pathname === "/api/reports" && req.method === "POST") {
+    const body = await readJson(req);
+    const now = Date.now();
+    const report = {
+      id: newId("rpt"),
+      reporterUid: uid,
+      reporterName: cleanString(body.reporterName, 60, authCtx.user.displayName),
+      targetType: cleanString(body.targetType, 30, "user"),
+      targetId: cleanString(body.targetId, 100, ""),
+      targetLabel: cleanString(body.targetLabel, 80, ""),
+      reason: cleanString(body.reason, 60, "spam"),
+      details: cleanString(body.details, 500, ""),
+      attachedSnippet: cleanString(body.attachedSnippet, 200, ""),
+      reviewStatus: "open",
+      decisionNote: "",
+      reviewerUid: "",
+      createdAt: now,
+      updatedAt: now,
+    };
+    await store.insert("reports", report);
+    store.notify("reports", { targetUids: [uid] });
+    store.notify("admin", { adminOnly: true });
+    return sendJson(res, 201, { item: report });
+  }
+
+  // ---- Admin Moderation Routes ----
+  if (pathname.startsWith("/api/admin/")) {
+    if (!userIsAdmin) return sendJson(res, 403, { error: "صلاحيات المشرف مطلوبة." });
+
+    if (pathname === "/api/admin/reports" && req.method === "GET") {
+      const items = [...store.all("reports")].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      return sendJson(res, 200, { items });
+    }
+
+    if (pathname === "/api/admin/users" && req.method === "GET") {
+      const items = [...store.all("users")]
+        .map((u) => toSafeUser(u))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      return sendJson(res, 200, { items });
+    }
+
+    if (pathname === "/api/admin/logs" && req.method === "GET") {
+      const items = [...store.all("adminLogs")].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      return sendJson(res, 200, { items });
+    }
+
+    const rptPatch = pathname.match(/^\/api\/admin\/reports\/([^/]+)$/);
+    if (rptPatch && req.method === "PATCH") {
+      const id = decodeURIComponent(rptPatch[1]);
+      const body = await readJson(req);
+      const updated = await store.replace("reports", id, (prev) => ({
+        ...prev,
+        reviewStatus: cleanString(body.reviewStatus, 30, prev.reviewStatus),
+        decisionNote: cleanString(body.decisionNote, 300, ""),
+        reviewerUid: uid,
+        updatedAt: Date.now(),
+      }));
+      if (!updated) return sendJson(res, 404, { error: "البلاغ غير موجود." });
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: `report:${updated.reviewStatus}`,
+        targetType: "report",
+        targetId: id,
+        note: updated.decisionNote,
+        createdAt: Date.now(),
+      });
+      store.notify("reports", { targetUids: [updated.reporterUid] });
+      store.notify("admin", { adminOnly: true });
+      return sendJson(res, 200, { item: updated });
+    }
+
+    const usrStatusPatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/status$/);
+    if (usrStatusPatch && req.method === "PATCH") {
+      const targetUid = decodeURIComponent(usrStatusPatch[1]);
+      const body = await readJson(req);
+      const newStatus = ["active", "suspended", "banned"].includes(body.accountStatus)
+        ? body.accountStatus
+        : "active";
+      const updated = await store.replace("users", targetUid, (prev) => ({
+        ...prev,
+        accountStatus: newStatus,
+        updatedAt: Date.now(),
+      }));
+      if (!updated) return sendJson(res, 404, { error: "المستخدم غير موجود." });
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: `user:${newStatus}`,
+        targetType: "user",
+        targetId: targetUid,
+        note: cleanString(body.reasonNote, 300, ""),
+        createdAt: Date.now(),
+      });
+      store.notify("admin", { adminOnly: true });
+      store.notify("profile", { targetUids: [targetUid] });
+      return sendJson(res, 200, { item: toSafeUser(updated) });
+    }
+
+    const chVerifyPatch = pathname.match(/^\/api\/admin\/channels\/([^/]+)\/verify$/);
+    if (chVerifyPatch && req.method === "PATCH") {
+      const chId = decodeURIComponent(chVerifyPatch[1]);
+      const body = await readJson(req);
+      const verified = Boolean(body.verifiedFlag);
+      const updated = await store.replace("channels", chId, (prev) => ({
+        ...prev,
+        verifiedFlag: verified,
+        updatedAt: Date.now(),
+      }));
+      if (!updated) return sendJson(res, 404, { error: "القناة غير موجودة." });
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: `channel:verified=${verified}`,
+        targetType: "channel",
+        targetId: chId,
+        note: "",
+        createdAt: Date.now(),
+      });
+      store.notify("channels");
+      store.notify("admin", { adminOnly: true });
+      return sendJson(res, 200, { item: updated });
+    }
+  }
+
+  return sendJson(res, 404, { error: "المسار غير موجود." });
+}
+
+module.exports = { handleAppRoutes };

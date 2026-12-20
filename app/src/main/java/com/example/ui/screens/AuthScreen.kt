@@ -1,11 +1,5 @@
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
-import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,24 +30,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Pin
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,63 +73,73 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import com.example.R
-import com.example.core.ResendEmailService
-import com.example.core.onGoogleSignInClicked
-import com.example.core.readFirestoreDatabaseIdOrNull
-import com.example.core.readWebClientIdOrNull
+import com.example.core.AuthSession
+import com.example.core.ServerApiClient
+import com.example.core.ServerHealth
+import com.example.data.AuthProfileRepository
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
-import java.security.MessageDigest
 
-private enum class AuthTab { GOOGLE, RESEND_EMAIL, GUEST }
+private enum class AuthTab { PASSWORD, OTP, GUEST }
 
 @Composable
 fun AuthScreen(
-    verifiedEmail: String,
+    api: ServerApiClient,
+    authRepo: AuthProfileRepository,
+    serverUrl: String,
     language: AppLanguage,
     themeMode: ThemeMode,
+    onChangeServerUrl: (String) -> Unit,
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
-    onEmailVerifiedViaResend: (String) -> Unit,
     onContinueAsLocalGuest: (String) -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: (AuthSession) -> Unit
 ) {
     val strings = LocalStrings.current
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
     val isAr = language == AppLanguage.AR
 
-    var activeTab by remember { mutableStateOf(AuthTab.GOOGLE) }
+    var activeTab by remember { mutableStateOf(AuthTab.PASSWORD) }
+    var isRegisterMode by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var infoMsg by remember { mutableStateOf<String?>(null) }
-    var showDiagnostics by remember { mutableStateOf(false) }
 
-    // Resend email verification state
-    var emailInput by remember(verifiedEmail) { mutableStateOf(verifiedEmail) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
     var otpCode by remember { mutableStateOf("") }
     var otpSent by remember { mutableStateOf(false) }
-
-    // Guest state
     var guestName by remember { mutableStateOf("") }
 
-    val resendReady = remember { ResendEmailService.apiKeyConfigured() }
-    val webClientPresent = remember(context) { readWebClientIdOrNull(context) != null }
-    val dbId = remember(context) { readFirestoreDatabaseIdOrNull(context) ?: "-" }
+    var health by remember { mutableStateOf<ServerHealth?>(null) }
+    var checkingHealth by remember { mutableStateOf(false) }
+    var showServerDialog by remember { mutableStateOf(false) }
+    var showAdminClaimDialog by remember { mutableStateOf(false) }
+
+    fun refreshHealth(targetUrl: String = serverUrl) {
+        scope.launch {
+            checkingHealth = true
+            health = api.checkHealth(targetUrl)
+            checkingHealth = false
+        }
+    }
+
+    LaunchedEffect(serverUrl) {
+        refreshHealth(serverUrl)
+    }
 
     Box(
         modifier = Modifier
@@ -145,13 +152,13 @@ fun AuthScreen(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(300.dp)
+                .height(290.dp)
                 .align(Alignment.TopCenter)
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(320.dp)
+                .height(310.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
@@ -189,13 +196,13 @@ fun AuthScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { showDiagnostics = true },
-                        modifier = Modifier.testTag("auth_diagnostics_button")
+                        onClick = { showServerDialog = true },
+                        modifier = Modifier.testTag("auth_server_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.CloudDone,
-                            contentDescription = strings.authDiagnosticsTitle,
-                            tint = if (webClientPresent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            imageVector = Icons.Outlined.Dns,
+                            contentDescription = if (isAr) "إعدادات الخادم" else "Server settings",
+                            tint = if (health?.ok == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         )
                     }
                     IconButton(
@@ -210,7 +217,7 @@ fun AuthScreen(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
             Column(
                 modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
@@ -220,7 +227,7 @@ fun AuthScreen(
                     painter = painterResource(id = R.drawable.img_darkchat_icon_1797699721375),
                     contentDescription = strings.appName,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(78.dp).clip(RoundedCornerShape(22.dp))
+                    modifier = Modifier.size(76.dp).clip(RoundedCornerShape(22.dp))
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -231,45 +238,79 @@ fun AuthScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (isAr) "Firebase Firestore + تحقق البريد عبر Resend"
-                    else "Firebase Firestore + Resend Email Verification",
+                    text = if (isAr) "خادم Node.js خاص • قاعدة بيانات JSON • تحديثات لحظية"
+                    else "Self-hosted Node.js • JSON DB • Live SSE Sync",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
 
+                // Live server status pill
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    color = if (health?.ok == true) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+                    },
                     modifier = Modifier
-                        .clickable { showDiagnostics = true }
-                        .testTag("auth_status_badge")
+                        .clickable { showServerDialog = true }
+                        .testTag("auth_server_pill")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = if (webClientPresent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(14.dp)
-                        )
+                        if (checkingHealth) {
+                            CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                imageVector = if (health?.ok == true) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = if (health?.ok == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                         Text(
-                            text = if (isAr) {
-                                "Firestore جاهز • Resend: ${if (resendReady) "مُفعّل" else "بانتظار المفتاح"}"
-                            } else {
-                                "Firestore Ready • Resend: ${if (resendReady) "Active" else "Needs Key"}"
+                            text = when {
+                                checkingHealth -> if (isAr) "جارٍ فحص الخادم..." else "Checking server..."
+                                health?.ok == true -> if (isAr) {
+                                    "متصل (${health!!.latencyMs}ms) • $serverUrl"
+                                } else {
+                                    "Online (${health!!.latencyMs}ms) • $serverUrl"
+                                }
+                                else -> if (isAr) {
+                                    "غير متصل • اضغط لضبط رابط الخادم"
+                                } else {
+                                    "Offline • Tap to configure server"
+                                }
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                // One-time admin claim shortcut if server is online & no admin claimed yet
+                if (health?.ok == true && health?.hasAdmin == false) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = { showAdminClaimDialog = true },
+                        modifier = Modifier.testTag("claim_admin_button")
+                    ) {
+                        Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (isAr) "إعداد حساب المشرف لأول مرة" else "First-run: Claim Admin Account",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
 
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -282,18 +323,18 @@ fun AuthScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         AuthPillTab(
-                            selected = activeTab == AuthTab.GOOGLE,
-                            label = "Google",
-                            icon = Icons.Rounded.AccountCircle,
-                            modifier = Modifier.weight(1f).testTag("auth_tab_google"),
-                            onClick = { activeTab = AuthTab.GOOGLE; errorMsg = null; infoMsg = null }
+                            selected = activeTab == AuthTab.PASSWORD,
+                            label = if (isAr) "حساب" else "Account",
+                            icon = Icons.Outlined.Lock,
+                            modifier = Modifier.weight(1f).testTag("auth_tab_password"),
+                            onClick = { activeTab = AuthTab.PASSWORD; errorMsg = null; infoMsg = null }
                         )
                         AuthPillTab(
-                            selected = activeTab == AuthTab.RESEND_EMAIL,
-                            label = "Resend",
+                            selected = activeTab == AuthTab.OTP,
+                            label = if (isAr) "رمز بريد" else "OTP",
                             icon = Icons.Outlined.Email,
-                            modifier = Modifier.weight(1f).testTag("auth_tab_email"),
-                            onClick = { activeTab = AuthTab.RESEND_EMAIL; errorMsg = null; infoMsg = null }
+                            modifier = Modifier.weight(1f).testTag("auth_tab_otp"),
+                            onClick = { activeTab = AuthTab.OTP; errorMsg = null; infoMsg = null }
                         )
                         AuthPillTab(
                             selected = activeTab == AuthTab.GUEST,
@@ -318,12 +359,7 @@ fun AuthScreen(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                msg,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Text(msg, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                             IconButton(onClick = { errorMsg = null }) {
                                 Icon(Icons.Rounded.Close, contentDescription = strings.close, tint = MaterialTheme.colorScheme.onErrorContainer)
                             }
@@ -368,110 +404,106 @@ fun AuthScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             when (tab) {
-                                AuthTab.GOOGLE -> {
-                                    Text(
-                                        text = if (isAr) "تسجيل الدخول عبر Google" else "Sign in with Google",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = if (isAr) {
-                                            "يمنحك وصولاً مباشراً وآمناً لقاعدة بيانات Cloud Firestore مع المزامنة اللحظية للمحادثات والمجموعات والقنوات."
-                                        } else {
-                                            "Connects securely to Cloud Firestore with real-time sync for chats, groups, communities, and channels."
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                AuthTab.PASSWORD -> {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = !isRegisterMode,
+                                            onClick = { isRegisterMode = false; errorMsg = null },
+                                            label = { Text(if (isAr) "تسجيل الدخول" else "Sign In") }
+                                        )
+                                        FilterChip(
+                                            selected = isRegisterMode,
+                                            onClick = { isRegisterMode = true; errorMsg = null },
+                                            label = { Text(if (isAr) "إنشاء حساب" else "Create Account") }
+                                        )
+                                    }
+
+                                    if (isRegisterMode) {
+                                        OutlinedTextField(
+                                            value = displayName,
+                                            onValueChange = { displayName = it.take(40) },
+                                            label = { Text(strings.displayNameLabel) },
+                                            leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth().testTag("auth_name_input")
+                                        )
+                                    }
+
+                                    OutlinedTextField(
+                                        value = email,
+                                        onValueChange = { email = it },
+                                        label = { Text(strings.emailLabel) },
+                                        leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("auth_email_input")
                                     )
 
-                                    if (verifiedEmail.isNotBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Icon(Icons.Outlined.MarkEmailRead, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                                Text(
-                                                    text = if (isAr) "تم تأكيد بريدك عبر Resend: $verifiedEmail"
-                                                    else "Email verified via Resend: $verifiedEmail",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                                )
-                                            }
-                                        }
-                                    }
+                                    OutlinedTextField(
+                                        value = password,
+                                        onValueChange = { password = it },
+                                        label = { Text(if (isAr) "كلمة المرور" else "Password") },
+                                        leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("auth_password_input")
+                                    )
 
                                     Button(
                                         onClick = {
                                             errorMsg = null
                                             infoMsg = null
                                             isLoading = true
-                                            onGoogleSignInClicked(
-                                                context = context,
-                                                credentialManager = credentialManager,
-                                                scope = scope,
-                                                isAr = isAr,
-                                                onAuthSuccess = {
-                                                    isLoading = false
-                                                    onAuthSuccess()
-                                                },
-                                                onAuthError = { msg ->
-                                                    isLoading = false
-                                                    errorMsg = msg
-                                                },
-                                                onAuthCancelled = {
-                                                    isLoading = false
+                                            scope.launch {
+                                                val result = if (isRegisterMode) {
+                                                    authRepo.registerWithEmail(email, password, displayName)
+                                                } else {
+                                                    authRepo.loginWithEmail(email, password)
                                                 }
-                                            )
+                                                isLoading = false
+                                                result.onSuccess { session -> onAuthSuccess(session) }
+                                                    .onFailure { err -> errorMsg = err.localizedMessage }
+                                            }
                                         },
-                                        enabled = !isLoading,
+                                        enabled = !isLoading && email.isNotBlank() && password.length >= 6,
                                         shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("google_sign_in_button")
+                                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("auth_submit_button")
                                     ) {
                                         if (isLoading) {
                                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                                         } else {
-                                            Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(20.dp))
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(strings.signInWithGoogle)
+                                            Text(
+                                                if (isRegisterMode) {
+                                                    if (isAr) "إنشاء حساب والدخول" else "Create Account"
+                                                } else {
+                                                    if (isAr) "دخول إلى الخادم" else "Sign In"
+                                                }
+                                            )
                                         }
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = { activeTab = AuthTab.RESEND_EMAIL; errorMsg = null; infoMsg = null },
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            if (isAr) "تأكيد البريد عبر Resend (رمز OTP)" else "Verify Email via Resend (OTP)"
-                                        )
                                     }
                                 }
 
-                                AuthTab.RESEND_EMAIL -> {
+                                AuthTab.OTP -> {
                                     Text(
-                                        text = if (isAr) "التحقق من البريد عبر Resend" else "Email Verification via Resend",
+                                        text = if (isAr) "الدخول برمز تحقق عبر Resend (من الخادم)" else "Email OTP via Server-side Resend",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
                                         text = if (isAr) {
-                                            "يرسل رمز تحقق حقيقي من 6 أرقام عبر Resend API. بعد التحقق، أكمل ربط الجلسة بـ Google للوصول إلى Firestore."
+                                            "مفتاح Resend محفوظ بأمان داخل server/.env على الخادم فقط ولا يُضمَّن داخل التطبيق."
                                         } else {
-                                            "Sends a real 6-digit OTP email through Resend API. After verifying, finish connecting with Google for Firestore access."
+                                            "The Resend API key stays safely inside server/.env and is never packaged in the APK."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
 
-                                    if (!resendReady) {
+                                    if (health?.ok == true && health?.resendConfigured == false) {
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
                                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
@@ -479,9 +511,9 @@ fun AuthScreen(
                                         ) {
                                             Text(
                                                 text = if (isAr) {
-                                                    "لتفعيل إرسال الإيميلات: أضف مفتاح RESEND_API_KEY (يبدأ بـ re_) في لوحة Secrets في AI Studio ثم أعد البناء."
+                                                    "لتفعيل OTP: أضف RESEND_API_KEY في ملف server/.env ثم أعد تشغيل الخادم."
                                                 } else {
-                                                    "To enable email delivery: add RESEND_API_KEY (starts with re_) in AI Studio Secrets, then rebuild."
+                                                    "To enable OTP: set RESEND_API_KEY in server/.env and restart the server."
                                                 },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -491,50 +523,56 @@ fun AuthScreen(
                                     }
 
                                     OutlinedTextField(
-                                        value = emailInput,
-                                        onValueChange = { emailInput = it },
+                                        value = email,
+                                        onValueChange = { email = it },
                                         label = { Text(strings.emailLabel) },
                                         leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                         singleLine = true,
                                         shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth().testTag("resend_email_input")
+                                        modifier = Modifier.fillMaxWidth().testTag("otp_email_input")
                                     )
 
                                     if (otpSent) {
                                         OutlinedTextField(
+                                            value = displayName,
+                                            onValueChange = { displayName = it.take(40) },
+                                            label = { Text(if (isAr) "الاسم (للمستخدمين الجدد)" else "Display Name (new users)") },
+                                            leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        OutlinedTextField(
                                             value = otpCode,
                                             onValueChange = { otpCode = it.filter(Char::isDigit).take(6) },
-                                            label = { Text(if (isAr) "رمز التحقق (6 أرقام)" else "6-digit Verification Code") },
+                                            label = { Text(if (isAr) "رمز التحقق (6 أرقام)" else "6-digit Code") },
                                             leadingIcon = { Icon(Icons.Outlined.Pin, contentDescription = null) },
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             singleLine = true,
                                             shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.fillMaxWidth().testTag("resend_otp_input")
+                                            modifier = Modifier.fillMaxWidth().testTag("otp_code_input")
                                         )
                                         Button(
                                             onClick = {
                                                 errorMsg = null
                                                 infoMsg = null
-                                                ResendEmailService.verifyCode(emailInput, otpCode, isAr)
-                                                    .onSuccess { confirmedEmail ->
-                                                        otpSent = false
-                                                        otpCode = ""
-                                                        onEmailVerifiedViaResend(confirmedEmail)
-                                                        infoMsg = if (isAr) {
-                                                            "تم تأكيد البريد $confirmedEmail بنجاح! اضغط Google بالأسفل للدخول إلى Firestore."
-                                                        } else {
-                                                            "Email $confirmedEmail verified! Tap Continue with Google below to access Firestore."
+                                                isLoading = true
+                                                scope.launch {
+                                                    authRepo.verifyOtpAndLogin(email, otpCode, displayName)
+                                                        .onSuccess { session ->
+                                                            isLoading = false
+                                                            onAuthSuccess(session)
                                                         }
-                                                        activeTab = AuthTab.GOOGLE
-                                                    }
-                                                    .onFailure { e ->
-                                                        errorMsg = e.localizedMessage
-                                                    }
+                                                        .onFailure { err ->
+                                                            isLoading = false
+                                                            errorMsg = err.localizedMessage
+                                                        }
+                                                }
                                             },
                                             enabled = !isLoading && otpCode.length == 6,
                                             shape = RoundedCornerShape(16.dp),
-                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("resend_verify_button")
+                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("otp_verify_button")
                                         ) {
                                             Text(strings.verifyOtpBtn)
                                         }
@@ -551,26 +589,26 @@ fun AuthScreen(
                                                 infoMsg = null
                                                 isLoading = true
                                                 scope.launch {
-                                                    ResendEmailService.sendVerificationCode(emailInput, isAr)
+                                                    authRepo.sendOtp(email, "login")
                                                         .onSuccess { msg ->
                                                             isLoading = false
                                                             otpSent = true
                                                             infoMsg = msg
                                                         }
-                                                        .onFailure { e ->
+                                                        .onFailure { err ->
                                                             isLoading = false
-                                                            errorMsg = e.localizedMessage
+                                                            errorMsg = err.localizedMessage
                                                         }
                                                 }
                                             },
-                                            enabled = !isLoading,
+                                            enabled = !isLoading && email.isNotBlank(),
                                             shape = RoundedCornerShape(16.dp),
-                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("resend_send_button")
+                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("otp_send_button")
                                         ) {
                                             if (isLoading) {
                                                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                                             } else {
-                                                Text(if (isAr) "إرسال رمز التحقق عبر Resend" else "Send OTP via Resend")
+                                                Text(if (isAr) "إرسال رمز التحقق" else "Send Verification Code")
                                             }
                                         }
                                     }
@@ -578,7 +616,7 @@ fun AuthScreen(
 
                                 AuthTab.GUEST -> {
                                     Text(
-                                        text = if (isAr) "الدخول السريع كضيف" else "Quick Guest Access",
+                                        text = if (isAr) "الدخول السريع كضيف (بدون خادم)" else "Quick Offline Guest Mode",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -603,8 +641,8 @@ fun AuthScreen(
                                         Text(strings.guestEnterBtn)
                                     }
                                     Text(
-                                        text = if (isAr) "وضع الضيف يعمل محلياً فوراً لملاحظاتك واستطلاعاتك بدون الحاجة لتسجيل الدخول."
-                                        else "Guest mode works instantly offline for personal notes and polls with no sign-in required.",
+                                        text = if (isAr) "يعمل محلياً فوراً لملاحظاتك واستطلاعاتك حتى لو كان خادم Termux مغلقاً."
+                                        else "Works instantly offline for local notes & polls even while your Termux server is stopped.",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -616,13 +654,17 @@ fun AuthScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                TextButton(onClick = { showDiagnostics = true }) {
-                    Icon(Icons.Outlined.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.authDiagnosticsBtn, style = MaterialTheme.typography.labelMedium)
+                OutlinedButton(
+                    onClick = { showServerDialog = true },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(Icons.Outlined.Dns, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isAr) "إعداد رابط خادم Node.js (Termux / سحابة)" else "Configure Node.js Server URL")
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
 
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -644,7 +686,8 @@ fun AuthScreen(
                             }
                         }
                         Text(
-                            text = strings.authSecurityNote,
+                            text = if (isAr) "كلمات المرور مشفّرة بـ scrypt على الخادم ولا توجد أي مفاتيح سرية داخل التطبيق."
+                            else "Passwords are scrypt-hashed on your server; no private API keys live in the APK.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -655,39 +698,137 @@ fun AuthScreen(
         }
     }
 
-    if (showDiagnostics) {
-        val sha1 = remember(context) { computeAppSha1(context) }
-        val webClientPreview = remember(context) {
-            val id = readWebClientIdOrNull(context)
-            if (id.isNullOrBlank()) "MISSING" else "OK (${id.take(10)}...${id.takeLast(6)})"
-        }
+    if (showServerDialog) {
+        var urlDraft by remember(serverUrl) { mutableStateOf(serverUrl) }
+        var testStatus by remember { mutableStateOf<ServerHealth?>(health) }
+        var testing by remember { mutableStateOf(false) }
+
         AlertDialog(
-            onDismissRequest = { showDiagnostics = false },
-            title = { Text(strings.authDiagnosticsTitle) },
+            onDismissRequest = { showServerDialog = false },
+            title = { Text(if (isAr) "رابط خادم Dark Chat" else "Dark Chat Server URL") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Package: ${context.packageName}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
-                    Text("SHA-1: $sha1", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
-                    Text("DB ID: $dbId", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
-                    Text("WebClientId: $webClientPreview", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
-                    HorizontalDivider()
-                    Text("Resend API: ${ResendEmailService.maskedKeyStatus()}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
-                    Text("Resend From: ${ResendEmailService.fromEmail()}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = urlDraft,
+                        onValueChange = { urlDraft = it },
+                        label = { Text("Server URL") },
+                        placeholder = { Text("http://127.0.0.1:3000") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("server_url_input")
+                    )
+                    Text(
+                        text = if (isAr) "اختصارات سريعة:" else "Quick presets:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = urlDraft.trimEnd('/') == ServerApiClient.DEFAULT_SERVER_URL,
+                            onClick = { urlDraft = ServerApiClient.DEFAULT_SERVER_URL },
+                            label = { Text("Termux", style = MaterialTheme.typography.labelSmall) }
+                        )
+                        FilterChip(
+                            selected = urlDraft.trimEnd('/') == ServerApiClient.EMULATOR_SERVER_URL,
+                            onClick = { urlDraft = ServerApiClient.EMULATOR_SERVER_URL },
+                            label = { Text("Emulator", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            testing = true
+                            scope.launch {
+                                val res = api.checkHealth(urlDraft)
+                                testStatus = res
+                                testing = false
+                            }
+                        },
+                        enabled = !testing,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (testing) "..." else if (isAr) "اختبار الاتصال" else "Test Connection")
+                    }
+                    testStatus?.let { st ->
+                        HorizontalDivider()
+                        if (st.ok) {
+                            Text(
+                                text = "OK • v${st.version} • ${st.storage} • ${st.latencyMs}ms\nResend: ${if (st.resendConfigured) "Active (${st.resendFrom})" else "Off"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = JetBrainsMonoFamily,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Text(
+                                text = "Offline: ${st.errorMessage}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = JetBrainsMonoFamily,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val txt = "Package: ${context.packageName}\nSHA-1: $sha1\nDB: $dbId\nWebClientId: $webClientPreview\nResend: ${ResendEmailService.maskedKeyStatus()}"
-                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Diagnostics", txt))
-                    Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
-                }) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.copyBtn)
+                    val normalized = ServerApiClient.normalizeServerUrl(urlDraft)
+                    onChangeServerUrl(normalized)
+                    refreshHealth(normalized)
+                    showServerDialog = false
+                }) { Text(strings.save) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showServerDialog = false }) { Text(strings.close) }
+            }
+        )
+    }
+
+    if (showAdminClaimDialog) {
+        var adminEmail by remember { mutableStateOf("") }
+        var adminPass by remember { mutableStateOf("") }
+        var adminName by remember { mutableStateOf("Admin") }
+        var claimErr by remember { mutableStateOf<String?>(null) }
+        var claiming by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showAdminClaimDialog = false },
+            title = { Text(if (isAr) "إعداد حساب المشرف لأول مرة" else "Claim First-Run Admin Account") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isAr) "هذا الإعداد يعمل مرة واحدة فقط عند أول تشغيل للخادم قبل إضافة حساب مشرف."
+                        else "This one-time setup locks automatically once the first admin account is created.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(value = adminName, onValueChange = { adminName = it }, label = { Text(strings.displayNameLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = adminEmail, onValueChange = { adminEmail = it }, label = { Text(strings.emailLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = adminPass, onValueChange = { adminPass = it }, label = { Text(if (isAr) "كلمة المرور (8 أحرف+)" else "Password (8+ chars)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    claimErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
                 }
             },
-            dismissButton = { TextButton(onClick = { showDiagnostics = false }) { Text(strings.close) } }
+            confirmButton = {
+                Button(
+                    enabled = !claiming && adminEmail.isNotBlank() && adminPass.length >= 8,
+                    onClick = {
+                        claiming = true
+                        claimErr = null
+                        scope.launch {
+                            authRepo.bootstrapAdmin(adminEmail, adminPass, adminName)
+                                .onSuccess { session ->
+                                    claiming = false
+                                    showAdminClaimDialog = false
+                                    onAuthSuccess(session)
+                                }
+                                .onFailure { err ->
+                                    claiming = false
+                                    claimErr = err.localizedMessage
+                                }
+                        }
+                    }
+                ) { Text(if (claiming) "..." else strings.create) }
+            },
+            dismissButton = { TextButton(onClick = { showAdminClaimDialog = false }) { Text(strings.cancel) } }
         )
     }
 }
@@ -729,20 +870,3 @@ private fun AuthPillTab(
         }
     }
 }
-
-private fun computeAppSha1(context: Context): String = runCatching {
-    val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-    } else {
-        @Suppress("DEPRECATION")
-        context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-    }
-    val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        pkgInfo.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
-    } else {
-        @Suppress("DEPRECATION")
-        pkgInfo.signatures?.firstOrNull()?.toByteArray()
-    } ?: return "Unavailable"
-    val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
-    digest.joinToString(":") { "%02X".format(it) }
-}.getOrDefault("Unavailable")

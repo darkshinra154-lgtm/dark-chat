@@ -1,0 +1,14 @@
+{
+  "name": "dark-chat-server",
+  "version": "1.0.0",
+  "description": "Zero-dependency Node.js JSON-file backend for Dark Chat (Termux & cloud ready)",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test_server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

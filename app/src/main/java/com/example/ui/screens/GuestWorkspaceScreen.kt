@@ -100,8 +100,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.core.ResendEmailService
-import com.example.core.readFirestoreDatabaseIdOrNull
+import com.example.core.ServerApiClient
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
@@ -215,6 +214,7 @@ private val GuestAvatarPalette = listOf("#0EA5E9", "#10B981", "#8B5CF6", "#F59E0
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GuestWorkspaceScreen(
+    serverUrl: String = ServerApiClient.DEFAULT_SERVER_URL,
     guestName: String,
     guestAvatarColor: String,
     persistedNotesJson: String,
@@ -669,10 +669,10 @@ fun GuestWorkspaceScreen(
                             }
                         }
                         val cloudItems = listOf(
-                            Triple(Icons.Outlined.ChatBubbleOutline, strings.tabChats, if (isArabic) "محادثات فورية ومجموعات برموز دعوة وتصويت حي عبر Firestore" else "Real-time chats, invite-code groups, and polls via Firestore"),
+                            Triple(Icons.Outlined.ChatBubbleOutline, strings.tabChats, if (isArabic) "محادثات فورية ومجموعات برموز دعوة وتصويت حي عبر خادم Node.js" else "Real-time chats, invite-code groups, and polls via Node.js server"),
                             Triple(Icons.Outlined.AutoStories, strings.tabUpdates, if (isArabic) "حالات 24 ساعة وقنوات بث عامة موثّقة" else "24-hour statuses and verified public broadcast channels"),
                             Triple(Icons.Outlined.Diversity3, strings.tabCommunities, if (isArabic) "مجتمعات مترابطة وإعلانات مركزية ومجموعات مرتبطة" else "Connected communities with announcements and linked groups"),
-                            Triple(Icons.Outlined.Call, strings.tabCalls, if (isArabic) "سجل مكالمات متزامن عبر Firebase Firestore" else "Synced call history backed by Firebase Firestore")
+                            Triple(Icons.Outlined.Call, strings.tabCalls, if (isArabic) "سجل مكالمات محفوظ في ملفات JSON على الخادم" else "Synced call history stored in JSON files on your server")
                         )
                         items(cloudItems) { (icon, title, desc) ->
                             Surface(
@@ -917,21 +917,24 @@ fun GuestWorkspaceScreen(
     }
 
     if (showDiagnostics) {
-        val dbId = remember(context) { readFirestoreDatabaseIdOrNull(context) ?: "-" }
         AlertDialog(
             onDismissRequest = { showDiagnostics = false },
             title = { Text(strings.authDiagnosticsTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("DB ID: $dbId", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
+                    Text("Server: $serverUrl", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
                     Text("Package: ${context.packageName}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
                     HorizontalDivider()
-                    Text("Resend: ${ResendEmailService.maskedKeyStatus()}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = if (isArabic) "وضع الضيف محلي بالكامل ويعمل بدون اتصال بالخادم."
+                        else "Guest mode is 100% local and works offline.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val report = "DB: $dbId\nPackage: ${context.packageName}\nResend: ${ResendEmailService.maskedKeyStatus()}"
+                    val report = "Server: $serverUrl\nPackage: ${context.packageName}\nMode: Offline Guest"
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Diagnostics", report))
                     Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()

@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.AuthSession
+import com.example.core.ServerApiClient
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -21,8 +23,12 @@ class PreferencesRepository(private val context: Context) {
         val GUEST_MODE_ACTIVE = booleanPreferencesKey("guest_mode_active")
         val GUEST_DISPLAY_NAME = stringPreferencesKey("guest_display_name")
         val GUEST_AVATAR_COLOR = stringPreferencesKey("guest_avatar_color")
-        val PENDING_EMAIL_LINK = stringPreferencesKey("pending_email_link")
         val GUEST_NOTES_JSON = stringPreferencesKey("guest_notes_json")
+        val SERVER_URL = stringPreferencesKey("server_url")
+        val AUTH_TOKEN = stringPreferencesKey("auth_token")
+        val AUTH_USER_ID = stringPreferencesKey("auth_user_id")
+        val AUTH_EMAIL = stringPreferencesKey("auth_email")
+        val AUTH_IS_ADMIN = booleanPreferencesKey("auth_is_admin")
     }
 
     val themeMode: Flow<ThemeMode> = context.darkChatDataStore.data.map { prefs ->
@@ -47,12 +53,22 @@ class PreferencesRepository(private val context: Context) {
         prefs[Keys.GUEST_AVATAR_COLOR] ?: "#0EA5E9"
     }
 
-    val pendingEmailLink: Flow<String> = context.darkChatDataStore.data.map { prefs ->
-        prefs[Keys.PENDING_EMAIL_LINK] ?: ""
-    }
-
     val guestNotesJson: Flow<String> = context.darkChatDataStore.data.map { prefs ->
         prefs[Keys.GUEST_NOTES_JSON] ?: "[]"
+    }
+
+    val serverUrl: Flow<String> = context.darkChatDataStore.data.map { prefs ->
+        val raw = prefs[Keys.SERVER_URL].orEmpty()
+        ServerApiClient.normalizeServerUrl(raw.ifBlank { ServerApiClient.DEFAULT_SERVER_URL })
+    }
+
+    val savedSession: Flow<AuthSession> = context.darkChatDataStore.data.map { prefs ->
+        AuthSession(
+            token = prefs[Keys.AUTH_TOKEN].orEmpty(),
+            userId = prefs[Keys.AUTH_USER_ID].orEmpty(),
+            email = prefs[Keys.AUTH_EMAIL].orEmpty(),
+            isAdmin = prefs[Keys.AUTH_IS_ADMIN] ?: false
+        )
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -79,16 +95,34 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun setPendingEmailLink(email: String) {
-        context.darkChatDataStore.edit { prefs ->
-            if (email.isBlank()) prefs.remove(Keys.PENDING_EMAIL_LINK)
-            else prefs[Keys.PENDING_EMAIL_LINK] = email.trim()
-        }
-    }
-
     suspend fun setGuestNotesJson(json: String) {
         context.darkChatDataStore.edit { prefs ->
             prefs[Keys.GUEST_NOTES_JSON] = json
+        }
+    }
+
+    suspend fun setServerUrl(url: String) {
+        val clean = ServerApiClient.normalizeServerUrl(url)
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.SERVER_URL] = clean
+        }
+    }
+
+    suspend fun saveSession(session: AuthSession) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.AUTH_TOKEN] = session.token
+            prefs[Keys.AUTH_USER_ID] = session.userId
+            prefs[Keys.AUTH_EMAIL] = session.email
+            prefs[Keys.AUTH_IS_ADMIN] = session.isAdmin
+        }
+    }
+
+    suspend fun clearSession() {
+        context.darkChatDataStore.edit { prefs ->
+            prefs.remove(Keys.AUTH_TOKEN)
+            prefs.remove(Keys.AUTH_USER_ID)
+            prefs.remove(Keys.AUTH_EMAIL)
+            prefs.remove(Keys.AUTH_IS_ADMIN)
         }
     }
 }

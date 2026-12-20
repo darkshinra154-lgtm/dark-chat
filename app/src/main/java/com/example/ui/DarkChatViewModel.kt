@@ -2,7 +2,7 @@ package com.example.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.core.extractFirestoreRootError
+import com.example.core.extractApiRootError
 import com.example.data.AdminLog
 import com.example.data.AuthProfileRepository
 import com.example.data.BlockedUser
@@ -78,28 +78,28 @@ class DarkChatViewModel(
     val myProfile: StateFlow<UiState<UserProfile?>> = profileRepo.observeMyProfile()
         .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
         .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
+            val root = extractApiRootError(error) ?: throw error
             emit(UiState.Error(root.localizedMessage ?: "Failed to load profile"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     val publicDirectory: StateFlow<List<PublicProfile>> = profileRepo.observePublicDirectory()
         .catch { error ->
-            extractFirestoreRootError(error) ?: throw error
+            extractApiRootError(error) ?: throw error
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val blockedUsers: StateFlow<List<BlockedUser>> = profileRepo.observeBlockedUsers()
         .catch { error ->
-            extractFirestoreRootError(error) ?: throw error
+            extractApiRootError(error) ?: throw error
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val devices: StateFlow<List<LinkedDevice>> = profileRepo.observeDevices()
         .catch { error ->
-            extractFirestoreRootError(error) ?: throw error
+            extractApiRootError(error) ?: throw error
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -109,7 +109,7 @@ class DarkChatViewModel(
             messagingRepo.observeConversations()
                 .map<List<Conversation>, UiState<List<Conversation>>> { UiState.Success(it) }
                 .catch { error ->
-                    val root = extractFirestoreRootError(error) ?: throw error
+                    val root = extractApiRootError(error) ?: throw error
                     emit(UiState.Error(root.localizedMessage ?: "Failed to load chats"))
                 }
         }
@@ -124,7 +124,7 @@ class DarkChatViewModel(
                     messagingRepo.observeMessages(convId)
                         .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
                         .catch { error ->
-                            val root = extractFirestoreRootError(error) ?: throw error
+                            val root = extractApiRootError(error) ?: throw error
                             emit(UiState.Error(root.localizedMessage ?: "Failed to load messages"))
                         }
                 }
@@ -137,7 +137,7 @@ class DarkChatViewModel(
             communityRepo.observeCommunities()
                 .map<List<Community>, UiState<List<Community>>> { UiState.Success(it) }
                 .catch { error ->
-                    val root = extractFirestoreRootError(error) ?: throw error
+                    val root = extractApiRootError(error) ?: throw error
                     emit(UiState.Error(root.localizedMessage ?: "Failed to load communities"))
                 }
         }
@@ -148,7 +148,7 @@ class DarkChatViewModel(
             communityRepo.observeChannels()
                 .map<List<Channel>, UiState<List<Channel>>> { UiState.Success(it) }
                 .catch { error ->
-                    val root = extractFirestoreRootError(error) ?: throw error
+                    val root = extractApiRootError(error) ?: throw error
                     emit(UiState.Error(root.localizedMessage ?: "Failed to load channels"))
                 }
         }
@@ -162,7 +162,7 @@ class DarkChatViewModel(
                 communityRepo.observeChannelPosts(chId)
                     .map<List<ChannelPost>, UiState<List<ChannelPost>>> { UiState.Success(it) }
                     .catch { error ->
-                        val root = extractFirestoreRootError(error) ?: throw error
+                        val root = extractApiRootError(error) ?: throw error
                         emit(UiState.Error(root.localizedMessage ?: "Failed to load posts"))
                     }
             }
@@ -174,7 +174,7 @@ class DarkChatViewModel(
             communityRepo.observeStatuses()
                 .map<List<StatusUpdate>, UiState<List<StatusUpdate>>> { UiState.Success(it) }
                 .catch { error ->
-                    val root = extractFirestoreRootError(error) ?: throw error
+                    val root = extractApiRootError(error) ?: throw error
                     emit(UiState.Error(root.localizedMessage ?: "Failed to load statuses"))
                 }
         }
@@ -185,7 +185,7 @@ class DarkChatViewModel(
             communityRepo.observeCallLogs()
                 .map<List<CallLog>, UiState<List<CallLog>>> { UiState.Success(it) }
                 .catch { error ->
-                    val root = extractFirestoreRootError(error) ?: throw error
+                    val root = extractApiRootError(error) ?: throw error
                     emit(UiState.Error(root.localizedMessage ?: "Failed to load call logs"))
                 }
         }
@@ -193,7 +193,7 @@ class DarkChatViewModel(
 
     val myReports: StateFlow<List<ModerationReport>> = moderationRepo.observeMyReports()
         .catch { error ->
-            extractFirestoreRootError(error) ?: throw error
+            extractApiRootError(error) ?: throw error
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -206,7 +206,7 @@ class DarkChatViewModel(
                 moderationRepo.observeAllReportsAdmin()
                     .map<List<ModerationReport>, UiState<List<ModerationReport>>> { UiState.Success(it) }
                     .catch { error ->
-                        val root = extractFirestoreRootError(error) ?: throw error
+                        val root = extractApiRootError(error) ?: throw error
                         emit(UiState.Error(root.localizedMessage ?: "Failed to load reports"))
                     }
             }
@@ -221,7 +221,7 @@ class DarkChatViewModel(
                 moderationRepo.observeAllUsersAdmin()
                     .map<List<UserProfile>, UiState<List<UserProfile>>> { UiState.Success(it) }
                     .catch { error ->
-                        val root = extractFirestoreRootError(error) ?: throw error
+                        val root = extractApiRootError(error) ?: throw error
                         emit(UiState.Error(root.localizedMessage ?: "Failed to load users"))
                     }
             }
@@ -236,7 +236,7 @@ class DarkChatViewModel(
                 moderationRepo.observeAdminLogs()
                     .map<List<AdminLog>, UiState<List<AdminLog>>> { UiState.Success(it) }
                     .catch { error ->
-                        val root = extractFirestoreRootError(error) ?: throw error
+                        val root = extractApiRootError(error) ?: throw error
                         emit(UiState.Error(root.localizedMessage ?: "Failed to load audit logs"))
                     }
             }
@@ -576,6 +576,26 @@ class DarkChatViewModel(
         viewModelScope.launch {
             moderationRepo.toggleChannelVerifiedAdmin(channelId, verified)
                 .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Action failed") }
+        }
+    }
+
+    fun sendEmailInvite(toEmail: String, inviteCode: String, onResult: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            onResult(profileRepo.sendEmailInvite(toEmail, inviteCode))
+        }
+    }
+
+    fun changePassword(currentPassword: String, newPassword: String, successMsg: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            profileRepo.changePassword(currentPassword, newPassword)
+                .onSuccess {
+                    _toastMessage.tryEmit(successMsg)
+                    onDone(true)
+                }
+                .onFailure {
+                    _toastMessage.tryEmit(it.localizedMessage ?: "Password update failed")
+                    onDone(false)
+                }
         }
     }
 }
