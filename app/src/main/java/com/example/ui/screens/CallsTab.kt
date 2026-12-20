@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,9 +15,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.Call
@@ -25,7 +28,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -33,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.CallLog
+import com.example.data.PublicProfile
 import com.example.data.UiState
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ErrorRetryPanel
@@ -52,15 +59,31 @@ import com.example.ui.components.formatTimestamp
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.DarkChatThemeDefaults
 
+private enum class CallFilter { ALL, VOICE, VIDEO }
+
 @Composable
 fun CallsTab(
     callLogsState: UiState<List<CallLog>>,
+    directory: List<PublicProfile>,
     onLogCall: (peerName: String, callType: String) -> Unit,
+    onDeleteCall: (callId: String) -> Unit,
     onRetry: () -> Unit
 ) {
     val strings = LocalStrings.current
     val extras = DarkChatThemeDefaults.colors
     var showLogDialog by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf(CallFilter.ALL) }
+
+    val allLogs = (callLogsState as? UiState.Success)?.data ?: emptyList()
+    val filtered by remember(allLogs, filter) {
+        derivedStateOf {
+            when (filter) {
+                CallFilter.ALL -> allLogs
+                CallFilter.VOICE -> allLogs.filter { it.callType != "video" }
+                CallFilter.VIDEO -> allLogs.filter { it.callType == "video" }
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -102,11 +125,31 @@ fun CallsTab(
             }
         }
 
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = filter == CallFilter.ALL,
+                    onClick = { filter = CallFilter.ALL },
+                    label = { Text("${strings.callFilterAll} (${allLogs.size})") }
+                )
+                FilterChip(
+                    selected = filter == CallFilter.VOICE,
+                    onClick = { filter = CallFilter.VOICE },
+                    label = { Text(strings.callFilterVoice) }
+                )
+                FilterChip(
+                    selected = filter == CallFilter.VIDEO,
+                    onClick = { filter = CallFilter.VIDEO },
+                    label = { Text(strings.callFilterVideo) }
+                )
+            }
+        }
+
         when (callLogsState) {
             is UiState.Loading -> item { LoadingStatePanel() }
             is UiState.Error -> item { ErrorRetryPanel(message = callLogsState.message, onRetry = onRetry) }
             is UiState.Success -> {
-                if (callLogsState.data.isEmpty()) {
+                if (filtered.isEmpty()) {
                     item {
                         EmptyStateCard(
                             title = strings.callsTitle,
@@ -115,7 +158,7 @@ fun CallsTab(
                         )
                     }
                 } else {
-                    items(callLogsState.data, key = { it.id }) { log ->
+                    items(filtered, key = { it.id }) { log ->
                         Card(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -124,10 +167,10 @@ fun CallsTab(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
+                                    .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                InitialsAvatar(name = log.peerName, colorHex = "#0EA5E9", size = 44.dp)
+                                InitialsAvatar(name = log.peerName, colorHex = if (log.callType == "video") "#8B5CF6" else "#0EA5E9", size = 44.dp)
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(log.peerName, style = MaterialTheme.typography.titleMedium)
@@ -142,6 +185,9 @@ fun CallsTab(
                                     contentDescription = log.callType,
                                     tint = MaterialTheme.colorScheme.primary
                                 )
+                                IconButton(onClick = { onDeleteCall(log.id) }) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = strings.delete, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     }
@@ -164,30 +210,33 @@ fun CallsTab(
                         label = { Text(strings.displayNameLabel) },
                         singleLine = true
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (callType == "voice") {
-                            Button(onClick = { callType = "voice" }) {
-                                Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Voice")
-                            }
-                            OutlinedButton(onClick = { callType = "video" }) {
-                                Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Video")
-                            }
-                        } else {
-                            OutlinedButton(onClick = { callType = "voice" }) {
-                                Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Voice")
-                            }
-                            Button(onClick = { callType = "video" }) {
-                                Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Video")
+                    if (directory.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            directory.take(10).forEach { user ->
+                                FilterChip(
+                                    selected = peerName == user.displayName,
+                                    onClick = { peerName = user.displayName },
+                                    label = { Text(user.displayName) }
+                                )
                             }
                         }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = callType == "voice",
+                            onClick = { callType = "voice" },
+                            leadingIcon = { Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(strings.callFilterVoice) }
+                        )
+                        FilterChip(
+                            selected = callType == "video",
+                            onClick = { callType = "video" },
+                            leadingIcon = { Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(strings.callFilterVideo) }
+                        )
                     }
                 }
             },

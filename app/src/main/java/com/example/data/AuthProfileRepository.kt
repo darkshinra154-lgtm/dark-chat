@@ -51,11 +51,15 @@ class AuthProfileRepository(private val db: FirebaseFirestore) {
         val user = auth.currentUser ?: error("Not signed in")
         val uid = user.uid
         val profileRef = db.collection("users").document(uid)
+        val pubRef = db.collection("publicProfiles").document(uid)
         val snap = profileRef.get().await()
-        if (snap.exists()) return@runCatching
+        val pubSnap = pubRef.get().await()
+        if (snap.exists() && pubSnap.exists()) return@runCatching
 
         val rawName = user.displayName?.takeIf { it.isNotBlank() }
-            ?: user.email?.substringBefore("@").orEmpty().ifBlank { "Dark Chat User" }
+            ?: user.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+            ?: user.phoneNumber?.takeIf { it.isNotBlank() }
+            ?: "Dark Chat User"
         val baseUsername = rawName.lowercase()
             .replace(Regex("[^a-z0-9_]"), "")
             .take(16)
@@ -63,38 +67,44 @@ class AuthProfileRepository(private val db: FirebaseFirestore) {
         val username = "${baseUsername}_${uid.take(6).lowercase()}".take(30)
         val displayName = rawName.take(60)
 
-        val profileData = mapOf(
-            "userId" to uid,
-            "displayName" to displayName,
-            "username" to username,
-            "bio" to "",
-            "email" to (user.email ?: "").take(120),
-            "photoUrl" to (user.photoUrl?.toString() ?: "").take(500),
-            "avatarColorHex" to "#00A884",
-            "accountStatus" to "active",
-            "privacyLastSeen" to "everyone",
-            "privacyPhoto" to "everyone",
-            "privacyAbout" to "everyone",
-            "privacyReadReceipts" to true,
-            "privacyGroups" to "everyone",
-            "silenceUnknownCalls" to false,
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        profileRef.set(profileData).await()
+        if (!snap.exists()) {
+            val profileData = mapOf(
+                "userId" to uid,
+                "displayName" to displayName,
+                "username" to username,
+                "bio" to "",
+                "email" to (user.email ?: user.phoneNumber ?: "").take(120),
+                "photoUrl" to (user.photoUrl?.toString() ?: "").take(500),
+                "avatarColorHex" to "#00A884",
+                "accountStatus" to "active",
+                "privacyLastSeen" to "everyone",
+                "privacyPhoto" to "everyone",
+                "privacyAbout" to "everyone",
+                "privacyReadReceipts" to true,
+                "privacyGroups" to "everyone",
+                "silenceUnknownCalls" to false,
+                "discoverable" to true,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            profileRef.set(profileData).await()
+        }
 
-        val publicData = mapOf(
-            "userId" to uid,
-            "displayName" to displayName,
-            "username" to username,
-            "bio" to "",
-            "avatarColorHex" to "#00A884",
-            "onlineState" to "online",
-            "discoverable" to true,
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        db.collection("publicProfiles").document(uid).set(publicData).await()
+        if (!pubSnap.exists()) {
+            val publicData = mapOf(
+                "userId" to uid,
+                "displayName" to (snap.getString("displayName") ?: displayName),
+                "username" to (snap.getString("username") ?: username),
+                "bio" to (snap.getString("bio") ?: ""),
+                "avatarColorHex" to (snap.getString("avatarColorHex") ?: "#00A884"),
+                "onlineState" to "online",
+                "discoverable" to (snap.getBoolean("discoverable") ?: true),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            pubRef.set(publicData).await()
+        }
+        Unit
     }.onFailure { e ->
         if (e is CancellationException) throw e
         handleFirestoreError(e, OperationType.WRITE, "users/${auth.currentUser?.uid}")
@@ -213,7 +223,8 @@ class AuthProfileRepository(private val db: FirebaseFirestore) {
         about: String,
         readReceipts: Boolean,
         groups: String,
-        silenceUnknownCalls: Boolean
+        silenceUnknownCalls: Boolean,
+        discoverable: Boolean = true
     ): Result<Unit> = runCatching {
         val uid = requireUserId()
         val updates = mapOf(
@@ -223,9 +234,18 @@ class AuthProfileRepository(private val db: FirebaseFirestore) {
             "privacyReadReceipts" to readReceipts,
             "privacyGroups" to groups,
             "silenceUnknownCalls" to silenceUnknownCalls,
+            "discoverable" to discoverable,
             "updatedAt" to FieldValue.serverTimestamp()
         )
         db.collection("users").document(uid).update(updates).await()
+        db.collection("publicProfiles").document(uid).set(
+            mapOf(
+                "userId" to uid,
+                "discoverable" to discoverable,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ),
+            SetOptions.merge()
+        ).await()
         Unit
     }.onFailure { e ->
         if (e is CancellationException) throw e

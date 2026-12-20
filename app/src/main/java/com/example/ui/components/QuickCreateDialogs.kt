@@ -21,8 +21,12 @@ import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Diversity3
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -47,7 +51,7 @@ import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AvatarColors
 import com.example.ui.theme.StatusBgPresets
 
-enum class QuickCreateType { CHAT, GROUP, COMMUNITY, CHANNEL, STATUS }
+enum class QuickCreateType { CHAT, GROUP, COMMUNITY, CHANNEL, STATUS, JOIN_INVITE }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,6 +92,12 @@ fun QuickCreateSheet(
                 headlineContent = { Text(strings.quickNewStatus) },
                 leadingContent = { Icon(Icons.Outlined.AutoStories, contentDescription = null) },
                 modifier = Modifier.clickable { onSelect(QuickCreateType.STATUS) }
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            ListItem(
+                headlineContent = { Text(strings.quickJoinInvite) },
+                leadingContent = { Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                modifier = Modifier.clickable { onSelect(QuickCreateType.JOIN_INVITE) }
             )
         }
     }
@@ -243,6 +253,21 @@ fun CreateStatusDialog(
         title = { Text(strings.quickNewStatus) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    color = parseHexColor(bgHex, Color(0xFF0B3F36)),
+                    modifier = Modifier.fillMaxWidth().height(92.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = caption.ifBlank { strings.statusPreviewLabel },
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 3
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = caption,
                     onValueChange = { caption = it },
@@ -264,6 +289,45 @@ fun CreateStatusDialog(
                     onDismiss()
                 }
             }) { Text(strings.send) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
+    )
+}
+
+@Composable
+fun JoinByInviteCodeDialog(
+    onDismiss: () -> Unit,
+    onJoin: (code: String) -> Unit
+) {
+    val strings = LocalStrings.current
+    var code by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.joinByCodeTitle) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.uppercase().take(16) },
+                    label = { Text(strings.inviteCodeLabel) },
+                    placeholder = { Text(strings.joinByCodeHint) },
+                    leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val clean = code.trim().uppercase()
+                    if (clean.length >= 4) {
+                        onJoin(clean)
+                        onDismiss()
+                    }
+                }
+            ) { Text(strings.joinBtn) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
     )

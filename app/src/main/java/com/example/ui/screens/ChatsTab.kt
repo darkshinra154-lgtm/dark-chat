@@ -22,11 +22,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VolumeOff
@@ -35,6 +41,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -84,14 +91,24 @@ fun ChatsTab(
     onToggleMute: (Conversation) -> Unit,
     onToggleFavorite: (Conversation) -> Unit,
     onToggleArchive: (Conversation) -> Unit,
+    onMarkRead: (Conversation) -> Unit,
     onDeleteConversation: (Conversation) -> Unit,
     onReportConversation: (Conversation) -> Unit,
+    onOpenJoinInvite: () -> Unit,
     onRetry: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(ChatFilter.ALL) }
     var selectedForActions by remember { mutableStateOf<Conversation?>(null) }
+
+    val allData = (conversationsState as? UiState.Success)?.data ?: emptyList()
+    val countAll = allData.count { !it.archivedFlag }
+    val countUnread = allData.count { it.unreadCount > 0 && !it.archivedFlag }
+    val countFav = allData.count { it.favoriteFlag }
+    val countGroups = allData.count { it.conversationType == "group" || it.conversationType == "announcement" }
+    val countArchived = allData.count { it.archivedFlag }
 
     Column(modifier = Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -128,16 +145,17 @@ fun ChatsTab(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
-                ChatFilter.ALL to strings.filterAll,
-                ChatFilter.UNREAD to strings.filterUnread,
-                ChatFilter.FAVORITES to strings.filterFavorites,
-                ChatFilter.GROUPS to strings.filterGroups,
-                ChatFilter.ARCHIVED to strings.filterArchived
-            ).forEach { (filter, label) ->
+                Triple(ChatFilter.ALL, strings.filterAll, countAll),
+                Triple(ChatFilter.UNREAD, strings.filterUnread, countUnread),
+                Triple(ChatFilter.FAVORITES, strings.filterFavorites, countFav),
+                Triple(ChatFilter.GROUPS, strings.filterGroups, countGroups),
+                Triple(ChatFilter.ARCHIVED, strings.filterArchived, countArchived)
+            ).forEach { (filter, label, count) ->
+                val chipText = if (count > 0) "$label ($count)" else label
                 FilterChip(
                     selected = activeFilter == filter,
                     onClick = { activeFilter = filter },
-                    label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                    label = { Text(chipText, style = MaterialTheme.typography.labelMedium) },
                     shape = RoundedCornerShape(14.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -146,6 +164,14 @@ fun ChatsTab(
                     modifier = Modifier.testTag("filter_chip_${filter.name.lowercase()}")
                 )
             }
+            FilterChip(
+                selected = false,
+                onClick = onOpenJoinInvite,
+                leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                label = { Text(strings.joinBtn, style = MaterialTheme.typography.labelMedium) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("chats_join_invite_chip")
+            )
         }
 
         Spacer(Modifier.height(4.dp))
@@ -244,6 +270,28 @@ fun ChatsTab(
                         selectedForActions = null
                     })
                 )
+                if (conv.unreadCount > 0) {
+                    ListItem(
+                        headlineContent = { Text(strings.markRead) },
+                        leadingContent = { Icon(Icons.Outlined.DoneAll, contentDescription = null) },
+                        modifier = Modifier.combinedClickable(onClick = {
+                            onMarkRead(conv)
+                            selectedForActions = null
+                        })
+                    )
+                }
+                if (conv.inviteCode.isNotBlank()) {
+                    ListItem(
+                        headlineContent = { Text("${strings.copyBtn} ${strings.inviteCodeLabel}: ${conv.inviteCode}") },
+                        leadingContent = { Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        modifier = Modifier.combinedClickable(onClick = {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cb.setPrimaryClip(ClipData.newPlainText("Invite Code", conv.inviteCode))
+                            Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
+                            selectedForActions = null
+                        })
+                    )
+                }
                 ListItem(
                     headlineContent = { Text(strings.report) },
                     leadingContent = { Icon(Icons.Outlined.Flag, contentDescription = null) },

@@ -72,6 +72,7 @@ import com.example.ui.components.CreateChannelDialog
 import com.example.ui.components.CreateCommunityDialog
 import com.example.ui.components.CreateConversationDialog
 import com.example.ui.components.CreateStatusDialog
+import com.example.ui.components.JoinByInviteCodeDialog
 import com.example.ui.components.QuickCreateSheet
 import com.example.ui.components.QuickCreateType
 import com.example.ui.components.SubmitReportDialog
@@ -156,7 +157,7 @@ private fun DarkChatAppRoot() {
                             prefs.setThemeMode(next)
                         }
                     },
-                    onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+                    onAuthSuccess = { user -> currentUser = user }
                 )
             } else {
                 val uid = currentUser!!.uid
@@ -253,6 +254,7 @@ private fun AuthenticatedAppShell(
                 channelsState = channelsState,
                 logsState = adminLogsState,
                 onBack = { showAdminCenter = false },
+                onRetry = { vm.retryAll() },
                 onUpdateUserStatus = { uid, status, note -> vm.updateUserStatusAdmin(uid, status, note) },
                 onResolveReport = { id, status, note -> vm.resolveReportAdmin(id, status, note) },
                 onToggleChannelVerified = { id, verified -> vm.toggleChannelVerifiedAdmin(id, verified) }
@@ -274,10 +276,14 @@ private fun AuthenticatedAppShell(
                 onSendPoll = { q, opts ->
                     vm.sendMessage(activeConversation, q, "poll", pollQuestion = q, pollOptions = opts)
                 },
+                onVotePoll = { msg, idx -> vm.voteOnPoll(activeConversation.id, msg, idx) },
                 onEditMessage = { msgId, newBody -> vm.editMessage(activeConversation.id, msgId, newBody) },
                 onDeleteMessageForAll = { msgId -> vm.deleteMessageForAll(activeConversation.id, msgId) },
                 onTogglePinMessage = { msgId, pinned -> vm.togglePinMessage(activeConversation.id, msgId, pinned) },
                 onReact = { msg, emoji -> vm.reactToMessage(activeConversation.id, msg, emoji) },
+                onUpdateConversationSettings = { disappearing, onlyAdmins, desc ->
+                    vm.updateConversationSettings(activeConversation.id, disappearing, onlyAdmins, desc, strings.savedSuccess)
+                },
                 onReportMessage = { msg ->
                     pendingReport = PendingReport(
                         targetType = "message",
@@ -285,7 +291,8 @@ private fun AuthenticatedAppShell(
                         targetLabel = msg.senderName,
                         snippet = msg.body
                     )
-                }
+                },
+                onRetry = { vm.retryAll() }
             )
         }
         pendingReport?.let { rep ->
@@ -400,11 +407,13 @@ private fun AuthenticatedAppShell(
                             onToggleMute = { vm.updateConversationFlags(it.id, muted = !it.mutedFlag) },
                             onToggleFavorite = { vm.updateConversationFlags(it.id, favorite = !it.favoriteFlag) },
                             onToggleArchive = { vm.updateConversationFlags(it.id, archived = !it.archivedFlag) },
+                            onMarkRead = { vm.markConversationRead(it.id) },
                             onDeleteConversation = { vm.deleteConversation(it.id) },
                             onReportConversation = {
                                 pendingReport = PendingReport("group", it.id, it.title, it.lastMessageText)
                             },
-                            onRetry = {}
+                            onOpenJoinInvite = { activeDialogType = QuickCreateType.JOIN_INVITE },
+                            onRetry = { vm.retryAll() }
                         )
                         HomeTab.UPDATES -> UpdatesTab(
                             statusesState = statusesState,
@@ -419,48 +428,60 @@ private fun AuthenticatedAppShell(
                             onToggleFollow = { vm.toggleFollowChannel(it) },
                             onPublishPost = { chId, body -> vm.publishChannelPost(chId, body) },
                             onReactPost = { chId, postId -> vm.reactToChannelPost(chId, postId) },
+                            onDeletePost = { chId, postId -> vm.deleteChannelPost(chId, postId) },
                             onReportChannel = {
                                 pendingReport = PendingReport("channel", it.id, it.name, it.description)
                             }
                         )
                         HomeTab.COMMUNITIES -> CommunitiesTab(
                             communitiesState = communitiesState,
-                            onRetry = {}
+                            currentUserId = currentUserId,
+                            onOpenJoinInvite = { activeDialogType = QuickCreateType.JOIN_INVITE },
+                            onUpdateAnnouncement = { id, ann -> vm.updateCommunityAnnouncement(id, ann, strings.savedSuccess) },
+                            onCreateLinkedGroup = { activeDialogType = QuickCreateType.GROUP },
+                            onRetry = { vm.retryAll() }
                         )
                         HomeTab.CALLS -> CallsTab(
                             callLogsState = callLogsState,
+                            directory = publicDirectory,
                             onLogCall = { peer, type -> vm.logCallAttempt(peer, type) },
-                            onRetry = {}
+                            onDeleteCall = { vm.deleteCallLog(it) },
+                            onRetry = { vm.retryAll() }
                         )
-                        HomeTab.SETTINGS -> SettingsTab(
-                            profileState = profileState,
-                            blockedUsers = blockedUsers,
-                            devices = devices,
-                            myReports = myReports,
-                            isAdmin = isAdmin,
-                            themeMode = themeMode,
-                            language = language,
-                            onSetThemeMode = onSetThemeMode,
-                            onSetLanguage = onSetLanguage,
-                            onUpdateProfile = { name, username, bio, color ->
-                                vm.updateProfile(name, username, bio, color, strings.savedSuccess)
-                            },
-                            onUpdatePrivacy = { ls, ph, ab, rr, gr, su ->
-                                vm.updatePrivacy(ls, ph, ab, rr, gr, su, strings.savedSuccess)
-                            },
-                            onUnblockUser = { vm.unblockUser(it) },
-                            onAddDevice = { vm.linkNewDevice(it) },
-                            onRevokeDevice = { vm.revokeDevice(it) },
-                            onOpenAdminCenter = { showAdminCenter = true },
-                            onOpenReportDialog = {
-                                pendingReport = PendingReport("user", "general_issue", "Dark Chat User", null)
-                            },
-                            onSignOut = {
-                                signOutFromFirebase(credentialManager, scope) {
-                                    onSignedOut()
+                        HomeTab.SETTINGS -> {
+                            val openReportsCount = (adminReportsState as? UiState.Success)?.data
+                                ?.count { it.reviewStatus == "open" || it.reviewStatus == "reviewing" } ?: 0
+                            SettingsTab(
+                                profileState = profileState,
+                                blockedUsers = blockedUsers,
+                                devices = devices,
+                                myReports = myReports,
+                                isAdmin = isAdmin,
+                                openReportsCount = openReportsCount,
+                                themeMode = themeMode,
+                                language = language,
+                                onSetThemeMode = onSetThemeMode,
+                                onSetLanguage = onSetLanguage,
+                                onUpdateProfile = { name, username, bio, color ->
+                                    vm.updateProfile(name, username, bio, color, strings.savedSuccess)
+                                },
+                                onUpdatePrivacy = { ls, ph, ab, rr, gr, su, disc ->
+                                    vm.updatePrivacy(ls, ph, ab, rr, gr, su, disc, strings.savedSuccess)
+                                },
+                                onUnblockUser = { vm.unblockUser(it) },
+                                onAddDevice = { vm.linkNewDevice(it) },
+                                onRevokeDevice = { vm.revokeDevice(it) },
+                                onOpenAdminCenter = { showAdminCenter = true },
+                                onOpenReportDialog = {
+                                    pendingReport = PendingReport("user", "general_issue", "Dark Chat User", null)
+                                },
+                                onSignOut = {
+                                    signOutFromFirebase(credentialManager, scope) {
+                                        onSignedOut()
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }
@@ -509,6 +530,18 @@ private fun AuthenticatedAppShell(
             onCreate = { caption, bgHex, privacy ->
                 vm.postStatus(caption, bgHex, privacy)
                 currentTab = HomeTab.UPDATES
+            }
+        )
+        QuickCreateType.JOIN_INVITE -> JoinByInviteCodeDialog(
+            onDismiss = { activeDialogType = null },
+            onJoin = { code ->
+                vm.joinByInviteCode(code, strings.joinedSuccess) { targetType, targetId ->
+                    if (targetType == "community") currentTab = HomeTab.COMMUNITIES
+                    else {
+                        currentTab = HomeTab.CHATS
+                        vm.openConversation(targetId)
+                    }
+                }
             }
         )
         null -> Unit

@@ -1,8 +1,16 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,12 +22,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
@@ -49,17 +62,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.computeAuthDiagnostics
 import com.example.data.BlockedUser
 import com.example.data.LinkedDevice
 import com.example.data.ModerationReport
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.ui.components.InitialsAvatar
+import com.example.ui.components.parseHexColor
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.AvatarColors
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ThemeMode
 
 @Composable
@@ -69,12 +89,13 @@ fun SettingsTab(
     devices: List<LinkedDevice>,
     myReports: List<ModerationReport>,
     isAdmin: Boolean,
+    openReportsCount: Int,
     themeMode: ThemeMode,
     language: AppLanguage,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onUpdateProfile: (name: String, username: String, bio: String, colorHex: String) -> Unit,
-    onUpdatePrivacy: (lastSeen: String, photo: String, about: String, readReceipts: Boolean, groups: String, silenceUnknown: Boolean) -> Unit,
+    onUpdatePrivacy: (lastSeen: String, photo: String, about: String, readReceipts: Boolean, groups: String, silenceUnknown: Boolean, discoverable: Boolean) -> Unit,
     onUnblockUser: (String) -> Unit,
     onAddDevice: (String) -> Unit,
     onRevokeDevice: (String) -> Unit,
@@ -83,6 +104,7 @@ fun SettingsTab(
     onSignOut: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val context = LocalContext.current
     val profile = (profileState as? UiState.Success)?.data
     var showEditProfile by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
@@ -90,6 +112,7 @@ fun SettingsTab(
     var showDevicesDialog by remember { mutableStateOf(false) }
     var showReportsDialog by remember { mutableStateOf(false) }
     var showFirebaseInfo by remember { mutableStateOf(false) }
+    var showSignOutConfirm by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -104,29 +127,54 @@ fun SettingsTab(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     InitialsAvatar(
                         name = profile?.displayName ?: "Dark Chat",
                         colorHex = profile?.avatarColorHex ?: "#00A884",
-                        size = 58.dp,
+                        size = 60.dp,
                         onlineDot = true
                     )
                     Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = profile?.displayName ?: "Dark Chat User",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = profile?.displayName ?: "Dark Chat User",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = when (profile?.accountStatus ?: "active") {
+                                    "active" -> MaterialTheme.colorScheme.primaryContainer
+                                    "suspended" -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)
+                                    else -> MaterialTheme.colorScheme.errorContainer
+                                }
+                            ) {
+                                Text(
+                                    text = when (profile?.accountStatus ?: "active") {
+                                        "suspended" -> strings.accountSuspended
+                                        "banned" -> strings.accountBanned
+                                        else -> strings.accountActive
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = "@${profile?.username ?: "user"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
+                        if (!profile?.email.isNullOrBlank()) {
+                            Text(
+                                text = profile!!.email,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (!profile?.bio.isNullOrBlank()) {
                             Text(
                                 text = profile!!.bio,
@@ -204,11 +252,11 @@ fun SettingsTab(
                 Column {
                     SettingsRow(Icons.Outlined.Lock, strings.privacySection) { showPrivacyDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Block, "${strings.blockedUsers} (${blockedUsers.size})") { showBlockedDialog = true }
+                    SettingsRow(Icons.Outlined.Block, strings.blockedUsers, badge = blockedUsers.size.takeIf { it > 0 }?.toString()) { showBlockedDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Devices, "${strings.linkedDevices} (${devices.size})") { showDevicesDialog = true }
+                    SettingsRow(Icons.Outlined.Devices, strings.linkedDevices, badge = devices.size.takeIf { it > 0 }?.toString()) { showDevicesDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Flag, "${strings.myReports} (${myReports.size})") { showReportsDialog = true }
+                    SettingsRow(Icons.Outlined.Flag, strings.myReports, badge = myReports.size.takeIf { it > 0 }?.toString()) { showReportsDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(Icons.Outlined.CloudDone, strings.firebaseStatus) { showFirebaseInfo = true }
                 }
@@ -241,6 +289,17 @@ fun SettingsTab(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
+                        if (openReportsCount > 0) {
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.error) {
+                                Text(
+                                    text = openReportsCount.toString(),
+                                    color = MaterialTheme.colorScheme.onError,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -248,7 +307,7 @@ fun SettingsTab(
 
         item {
             OutlinedButton(
-                onClick = onSignOut,
+                onClick = { showSignOutConfirm = true },
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -266,19 +325,34 @@ fun SettingsTab(
         var name by remember { mutableStateOf(profile.displayName) }
         var username by remember { mutableStateOf(profile.username) }
         var bio by remember { mutableStateOf(profile.bio) }
+        var colorHex by remember { mutableStateOf(profile.avatarColorHex.ifBlank { AvatarColors.first() }) }
         AlertDialog(
             onDismissRequest = { showEditProfile = false },
             title = { Text(strings.profileSection) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(strings.displayNameLabel) }, singleLine = true)
                     OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text(strings.usernameLabel) }, singleLine = true)
                     OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text(strings.bioLabel) }, maxLines = 3)
+                    Text(strings.avatarColorLabel, style = MaterialTheme.typography.labelMedium)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AvatarColors.forEach { hex ->
+                            val selected = hex.equals(colorHex, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(parseHexColor(hex))
+                                    .border(if (selected) 2.5.dp else 0.dp, if (selected) Color.White else Color.Transparent, CircleShape)
+                                    .clickable { colorHex = hex }
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    onUpdateProfile(name, username, bio, profile.avatarColorHex)
+                    onUpdateProfile(name, username, bio, colorHex)
                     showEditProfile = false
                 }) { Text(strings.save) }
             },
@@ -288,32 +362,40 @@ fun SettingsTab(
 
     if (showPrivacyDialog && profile != null) {
         var lastSeen by remember { mutableStateOf(profile.privacyLastSeen) }
+        var photo by remember { mutableStateOf(profile.privacyPhoto) }
+        var about by remember { mutableStateOf(profile.privacyAbout) }
+        var groups by remember { mutableStateOf(profile.privacyGroups) }
         var readReceipts by remember { mutableStateOf(profile.privacyReadReceipts) }
         var silenceCalls by remember { mutableStateOf(profile.silenceUnknownCalls) }
+        var discoverable by remember { mutableStateOf(profile.discoverable) }
+        val opts = listOf("everyone" to strings.optEveryone, "contacts" to strings.optContacts, "nobody" to strings.optNobody)
         AlertDialog(
             onDismissRequest = { showPrivacyDialog = false },
             title = { Text(strings.privacySection) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(strings.privacyLastSeen, style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("everyone" to strings.optEveryone, "contacts" to strings.optContacts, "nobody" to strings.optNobody).forEach { (k, label) ->
-                            FilterChip(selected = lastSeen == k, onClick = { lastSeen = k }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
-                        }
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PrivacyOptionRow(strings.privacyLastSeen, lastSeen, opts) { lastSeen = it }
+                    PrivacyOptionRow(strings.privacyPhoto, photo, opts) { photo = it }
+                    PrivacyOptionRow(strings.privacyAbout, about, opts) { about = it }
+                    PrivacyOptionRow(strings.privacyGroups, groups, opts) { groups = it }
+                    HorizontalDivider()
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(strings.discoverableLabel, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(checked = discoverable, onCheckedChange = { discoverable = it })
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(strings.readReceipts, style = MaterialTheme.typography.bodyMedium)
+                        Text(strings.readReceipts, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         Switch(checked = readReceipts, onCheckedChange = { readReceipts = it })
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(strings.silenceUnknownCalls, style = MaterialTheme.typography.bodyMedium)
+                        Text(strings.silenceUnknownCalls, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         Switch(checked = silenceCalls, onCheckedChange = { silenceCalls = it })
                     }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    onUpdatePrivacy(lastSeen, profile.privacyPhoto, profile.privacyAbout, readReceipts, profile.privacyGroups, silenceCalls)
+                    onUpdatePrivacy(lastSeen, photo, about, readReceipts, groups, silenceCalls, discoverable)
                     showPrivacyDialog = false
                 }) { Text(strings.save) }
             },
@@ -359,12 +441,7 @@ fun SettingsTab(
                         }
                     }
                     HorizontalDivider()
-                    OutlinedTextField(
-                        value = newDeviceName,
-                        onValueChange = { newDeviceName = it },
-                        label = { Text(strings.deviceNameLabel) },
-                        singleLine = true
-                    )
+                    OutlinedTextField(value = newDeviceName, onValueChange = { newDeviceName = it }, label = { Text(strings.deviceNameLabel) }, singleLine = true)
                     Button(onClick = {
                         if (newDeviceName.isNotBlank()) {
                             onAddDevice(newDeviceName)
@@ -382,13 +459,16 @@ fun SettingsTab(
             onDismissRequest = { showReportsDialog = false },
             title = { Text(strings.myReports) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (myReports.isEmpty()) Text(strings.noReports)
                     myReports.forEach { r ->
                         Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                             Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
                                 Text("${r.targetLabel} • ${r.reason}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                Text(r.reviewStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                Text(r.reviewStatus.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                if (r.decisionNote.isNotBlank()) {
+                                    Text(r.decisionNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
@@ -403,21 +483,65 @@ fun SettingsTab(
     }
 
     if (showFirebaseInfo) {
+        val diag = remember { computeAuthDiagnostics(context) }
         AlertDialog(
             onDismissRequest = { showFirebaseInfo = false },
             title = { Text(strings.firebaseStatus) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("• Cloud Firestore: Connected (Named DB)", style = MaterialTheme.typography.bodySmall)
-                    Text("• Google Sign-In (Credential Manager): Active", style = MaterialTheme.typography.bodySmall)
-                    Text("• Security Rules & Indexes: Hardened Zero-Trust", style = MaterialTheme.typography.bodySmall)
-                    Text("• Phone OTP / Storage / RTDB / FCM / Cloud Functions: Documented in FIREBASE_SETUP.md", style = MaterialTheme.typography.bodySmall)
-                    Text("• CodeAssist Java 17 + XML Blueprint: Included in /codeassist-android", style = MaterialTheme.typography.bodySmall)
-                    Text("• WebRTC Live Calls: TURN/SFU Server Required", style = MaterialTheme.typography.bodySmall)
+                    Text("• DB ID: ${diag.databaseId}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• Package: ${diag.packageName}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• SHA-1: ${diag.sha1Fingerprint}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• Auth UID: ${diag.currentUid ?: "-"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• Phone OTP / Email Link / Storage / FCM: See FIREBASE_SETUP.md", style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton(onClick = { showFirebaseInfo = false }) { Text(strings.close) } }
+            confirmButton = {
+                Button(onClick = {
+                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("SHA-1", diag.sha1Fingerprint))
+                    Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
+                }) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.copyBtn)
+                }
+            },
+            dismissButton = { TextButton(onClick = { showFirebaseInfo = false }) { Text(strings.close) } }
         )
+    }
+
+    if (showSignOutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirm = false },
+            title = { Text(strings.signOutConfirmTitle) },
+            text = { Text(strings.signOutConfirmBody) },
+            confirmButton = {
+                Button(onClick = {
+                    showSignOutConfirm = false
+                    onSignOut()
+                }) { Text(strings.signOut) }
+            },
+            dismissButton = { TextButton(onClick = { showSignOutConfirm = false }) { Text(strings.cancel) } }
+        )
+    }
+}
+
+@Composable
+private fun PrivacyOptionRow(
+    title: String,
+    selected: String,
+    options: List<Pair<String, String>>,
+    onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (k, label) ->
+                FilterChip(selected = selected == k, onClick = { onSelect(k) }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
+            }
+        }
     }
 }
 
@@ -425,17 +549,29 @@ fun SettingsTab(
 private fun SettingsRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    badge: String? = null,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 15.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        if (!badge.isNullOrBlank()) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

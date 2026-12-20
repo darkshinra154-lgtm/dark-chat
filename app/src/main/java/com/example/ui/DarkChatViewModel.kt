@@ -57,6 +57,16 @@ class DarkChatViewModel(
     private val _activeChannelId = MutableStateFlow<String?>(null)
     val activeChannelId: StateFlow<String?> = _activeChannelId.asStateFlow()
 
+    private val _retryTrigger = MutableStateFlow(0)
+
+    fun retryAll() {
+        _retryTrigger.value += 1
+        viewModelScope.launch {
+            profileRepo.ensureUserProfileExists()
+            _isAdmin.value = profileRepo.checkIsAdmin()
+        }
+    }
+
     init {
         viewModelScope.launch {
             profileRepo.ensureUserProfileExists()
@@ -94,11 +104,14 @@ class DarkChatViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val conversations: StateFlow<UiState<List<Conversation>>> = messagingRepo.observeConversations()
-        .map<List<Conversation>, UiState<List<Conversation>>> { UiState.Success(it) }
-        .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
-            emit(UiState.Error(root.localizedMessage ?: "Failed to load chats"))
+    val conversations: StateFlow<UiState<List<Conversation>>> = _retryTrigger
+        .flatMapLatest {
+            messagingRepo.observeConversations()
+                .map<List<Conversation>, UiState<List<Conversation>>> { UiState.Success(it) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    emit(UiState.Error(root.localizedMessage ?: "Failed to load chats"))
+                }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
@@ -107,29 +120,37 @@ class DarkChatViewModel(
             if (convId.isNullOrBlank()) {
                 flowOf<UiState<List<ChatMessage>>>(UiState.Success(emptyList()))
             } else {
-                messagingRepo.observeMessages(convId)
-                    .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
-                    .catch { error ->
-                        val root = extractFirestoreRootError(error) ?: throw error
-                        emit(UiState.Error(root.localizedMessage ?: "Failed to load messages"))
-                    }
+                _retryTrigger.flatMapLatest {
+                    messagingRepo.observeMessages(convId)
+                        .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
+                        .catch { error ->
+                            val root = extractFirestoreRootError(error) ?: throw error
+                            emit(UiState.Error(root.localizedMessage ?: "Failed to load messages"))
+                        }
+                }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
 
-    val communities: StateFlow<UiState<List<Community>>> = communityRepo.observeCommunities()
-        .map<List<Community>, UiState<List<Community>>> { UiState.Success(it) }
-        .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
-            emit(UiState.Error(root.localizedMessage ?: "Failed to load communities"))
+    val communities: StateFlow<UiState<List<Community>>> = _retryTrigger
+        .flatMapLatest {
+            communityRepo.observeCommunities()
+                .map<List<Community>, UiState<List<Community>>> { UiState.Success(it) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    emit(UiState.Error(root.localizedMessage ?: "Failed to load communities"))
+                }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
-    val channels: StateFlow<UiState<List<Channel>>> = communityRepo.observeChannels()
-        .map<List<Channel>, UiState<List<Channel>>> { UiState.Success(it) }
-        .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
-            emit(UiState.Error(root.localizedMessage ?: "Failed to load channels"))
+    val channels: StateFlow<UiState<List<Channel>>> = _retryTrigger
+        .flatMapLatest {
+            communityRepo.observeChannels()
+                .map<List<Channel>, UiState<List<Channel>>> { UiState.Success(it) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    emit(UiState.Error(root.localizedMessage ?: "Failed to load channels"))
+                }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
@@ -148,19 +169,25 @@ class DarkChatViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
 
-    val statuses: StateFlow<UiState<List<StatusUpdate>>> = communityRepo.observeStatuses()
-        .map<List<StatusUpdate>, UiState<List<StatusUpdate>>> { UiState.Success(it) }
-        .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
-            emit(UiState.Error(root.localizedMessage ?: "Failed to load statuses"))
+    val statuses: StateFlow<UiState<List<StatusUpdate>>> = _retryTrigger
+        .flatMapLatest {
+            communityRepo.observeStatuses()
+                .map<List<StatusUpdate>, UiState<List<StatusUpdate>>> { UiState.Success(it) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    emit(UiState.Error(root.localizedMessage ?: "Failed to load statuses"))
+                }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
-    val callLogs: StateFlow<UiState<List<CallLog>>> = communityRepo.observeCallLogs()
-        .map<List<CallLog>, UiState<List<CallLog>>> { UiState.Success(it) }
-        .catch { error ->
-            val root = extractFirestoreRootError(error) ?: throw error
-            emit(UiState.Error(root.localizedMessage ?: "Failed to load call logs"))
+    val callLogs: StateFlow<UiState<List<CallLog>>> = _retryTrigger
+        .flatMapLatest {
+            communityRepo.observeCallLogs()
+                .map<List<CallLog>, UiState<List<CallLog>>> { UiState.Success(it) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    emit(UiState.Error(root.localizedMessage ?: "Failed to load call logs"))
+                }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
@@ -225,6 +252,13 @@ class DarkChatViewModel(
 
     fun openConversation(conversationId: String?) {
         _activeConversationId.value = conversationId
+        if (!conversationId.isNullOrBlank()) {
+            val existing = (conversations.value as? UiState.Success)?.data
+                ?.firstOrNull { it.id == conversationId }
+            if (existing != null && existing.unreadCount > 0L) {
+                viewModelScope.launch { messagingRepo.markConversationRead(conversationId) }
+            }
+        }
     }
 
     fun openChannel(channelId: String?) {
@@ -324,10 +358,57 @@ class DarkChatViewModel(
         }
     }
 
+    fun voteOnPoll(conversationId: String, message: ChatMessage, optionIndex: Int) {
+        viewModelScope.launch {
+            messagingRepo.voteOnPoll(conversationId, message, optionIndex)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Vote failed") }
+        }
+    }
+
+    fun markConversationRead(conversationId: String) {
+        viewModelScope.launch {
+            messagingRepo.markConversationRead(conversationId)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Update failed") }
+        }
+    }
+
+    fun updateConversationSettings(
+        conversationId: String,
+        disappearingHours: Long,
+        onlyAdminsPost: Boolean,
+        description: String,
+        successMsg: String
+    ) {
+        viewModelScope.launch {
+            messagingRepo.updateConversationSettings(conversationId, disappearingHours, onlyAdminsPost, description)
+                .onSuccess { _toastMessage.tryEmit(successMsg) }
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Update failed") }
+        }
+    }
+
+    fun joinByInviteCode(code: String, successMsg: String, onJoined: (String, String) -> Unit) {
+        viewModelScope.launch {
+            messagingRepo.joinByInviteCode(code)
+                .onSuccess { (type, id) ->
+                    _toastMessage.tryEmit(successMsg)
+                    onJoined(type, id)
+                }
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Invalid invite code") }
+        }
+    }
+
     fun createCommunity(name: String, description: String, announcement: String, colorHex: String) {
         viewModelScope.launch {
             communityRepo.createCommunity(name, description, announcement, colorHex)
                 .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Create community failed") }
+        }
+    }
+
+    fun updateCommunityAnnouncement(communityId: String, announcement: String, successMsg: String) {
+        viewModelScope.launch {
+            communityRepo.updateCommunityAnnouncement(communityId, announcement)
+                .onSuccess { _toastMessage.tryEmit(successMsg) }
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Update failed") }
         }
     }
 
@@ -359,6 +440,13 @@ class DarkChatViewModel(
         }
     }
 
+    fun deleteChannelPost(channelId: String, postId: String) {
+        viewModelScope.launch {
+            communityRepo.deleteChannelPost(channelId, postId)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Delete failed") }
+        }
+    }
+
     fun postStatus(caption: String, bgColorHex: String, privacy: String) {
         viewModelScope.launch {
             communityRepo.postStatus(currentDisplayName(), caption, bgColorHex, privacy)
@@ -387,6 +475,13 @@ class DarkChatViewModel(
         }
     }
 
+    fun deleteCallLog(callId: String) {
+        viewModelScope.launch {
+            communityRepo.deleteCallLog(callId)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Delete failed") }
+        }
+    }
+
     fun updateProfile(displayName: String, username: String, bio: String, colorHex: String, successMsg: String) {
         viewModelScope.launch {
             profileRepo.updateProfile(displayName, username, bio, colorHex)
@@ -402,10 +497,11 @@ class DarkChatViewModel(
         readReceipts: Boolean,
         groups: String,
         silenceUnknownCalls: Boolean,
+        discoverable: Boolean,
         successMsg: String
     ) {
         viewModelScope.launch {
-            profileRepo.updatePrivacy(lastSeen, photo, about, readReceipts, groups, silenceUnknownCalls)
+            profileRepo.updatePrivacy(lastSeen, photo, about, readReceipts, groups, silenceUnknownCalls, discoverable)
                 .onSuccess { _toastMessage.tryEmit(successMsg) }
                 .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Privacy update failed") }
         }

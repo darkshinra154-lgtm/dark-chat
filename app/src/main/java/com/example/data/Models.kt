@@ -24,6 +24,7 @@ data class UserProfile(
     val privacyReadReceipts: Boolean = true,
     val privacyGroups: String = "everyone",
     val silenceUnknownCalls: Boolean = false,
+    val discoverable: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -111,6 +112,7 @@ data class ChatMessage(
     val reactions: Map<String, String> = emptyMap(),
     val pollQuestion: String = "",
     val pollOptions: List<String> = emptyList(),
+    val pollVoterMap: Map<String, String> = emptyMap(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

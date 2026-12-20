@@ -127,6 +127,8 @@ class CommunityChannelRepository(private val db: FirebaseFirestore) {
         colorHex: String
     ): Result<String> = runCatching {
         val uid = requireUserId()
+        val inviteCode = "CM-${UUID.randomUUID().toString().take(6).uppercase()}"
+        val ref = db.collection("communities").document()
         val data = mapOf(
             "name" to name.trim().take(80),
             "description" to description.trim().take(400),
@@ -134,16 +136,43 @@ class CommunityChannelRepository(private val db: FirebaseFirestore) {
             "adminUids" to listOf(uid),
             "memberUids" to listOf(uid),
             "subGroupIds" to emptyList<String>(),
-            "inviteCode" to "CM-${UUID.randomUUID().toString().take(6).uppercase()}",
+            "inviteCode" to inviteCode,
             "avatarColorHex" to colorHex.ifBlank { "#2B7DE9" },
             "announcementText" to announcement.trim().take(400),
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
-        db.collection("communities").add(data).await().id
+        val inviteData = mapOf(
+            "targetType" to "community",
+            "targetId" to ref.id,
+            "title" to name.trim().take(80),
+            "creatorUid" to uid,
+            "activeFlag" to true,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        db.runBatch { batch ->
+            batch.set(ref, data)
+            batch.set(db.collection("inviteCodes").document(inviteCode), inviteData)
+        }.await()
+        ref.id
     }.onFailure { e ->
         if (e is CancellationException) throw e
         handleFirestoreError(e, OperationType.CREATE, "communities")
+    }
+
+    suspend fun updateCommunityAnnouncement(communityId: String, announcement: String): Result<Unit> = runCatching {
+        requireUserId()
+        db.collection("communities").document(communityId)
+            .update(
+                mapOf(
+                    "announcementText" to announcement.trim().take(400),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        Unit
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.UPDATE, "communities/$communityId")
     }
 
     suspend fun createChannel(
@@ -233,6 +262,16 @@ class CommunityChannelRepository(private val db: FirebaseFirestore) {
         handleFirestoreError(e, OperationType.UPDATE, "channels/$channelId/posts/$postId")
     }
 
+    suspend fun deleteChannelPost(channelId: String, postId: String): Result<Unit> = runCatching {
+        requireUserId()
+        db.collection("channels").document(channelId).collection("posts").document(postId)
+            .delete().await()
+        Unit
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.DELETE, "channels/$channelId/posts/$postId")
+    }
+
     suspend fun postStatus(
         authorName: String,
         caption: String,
@@ -306,5 +345,14 @@ class CommunityChannelRepository(private val db: FirebaseFirestore) {
     }.onFailure { e ->
         if (e is CancellationException) throw e
         handleFirestoreError(e, OperationType.CREATE, "calls")
+    }
+
+    suspend fun deleteCallLog(callId: String): Result<Unit> = runCatching {
+        requireUserId()
+        db.collection("calls").document(callId).delete().await()
+        Unit
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.DELETE, "calls/$callId")
     }
 }

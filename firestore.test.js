@@ -107,4 +107,105 @@ test("Dark Chat Firestore security rules parity", async (t) => {
       adminDb.doc("adminLogs/l1").update({ action: "tampered" })
     );
   });
+
+  await t.test("inviteCodes enforce creator ownership and admin-only listing", async () => {
+    await assertSucceeds(
+      aliceDb.doc("inviteCodes/DARK2026").set({
+        code: "DARK2026",
+        targetType: "group",
+        targetId: "g1",
+        creatorUid: "alice_001",
+        activeFlag: true,
+      })
+    );
+    await assertSucceeds(charlieDb.doc("inviteCodes/DARK2026").get());
+    await assertFails(charlieDb.collection("inviteCodes").get());
+    await assertSucceeds(adminDb.collection("inviteCodes").get());
+    await assertFails(
+      charlieDb.doc("inviteCodes/DARK2026").update({ activeFlag: false })
+    );
+    await assertSucceeds(
+      aliceDb.doc("inviteCodes/DARK2026").update({ activeFlag: false })
+    );
+    await assertFails(
+      bobDb.doc("inviteCodes/FAKE1").set({
+        code: "FAKE1",
+        targetType: "group",
+        targetId: "g1",
+        creatorUid: "alice_001",
+        activeFlag: true,
+      })
+    );
+  });
+
+  await t.test("self-join with invite code only allows adding self to memberUids", async () => {
+    await assertSucceeds(
+      aliceDb.doc("conversations/g1").set({
+        conversationType: "group",
+        title: "Alpha Group",
+        creatorUid: "alice_001",
+        memberUids: ["alice_001"],
+        adminUids: ["alice_001"],
+        inviteCode: "DARK2026",
+        updatedAt: 1000,
+      })
+    );
+    // Deny non-member reading before joining
+    await assertFails(charlieDb.doc("conversations/g1").get());
+    // Deny tampering with title while joining
+    await assertFails(
+      charlieDb.doc("conversations/g1").update({
+        memberUids: ["alice_001", "charlie_003"],
+        title: "Hacked",
+        updatedAt: 2000,
+      })
+    );
+    // Deny adding someone else instead of self
+    await assertFails(
+      charlieDb.doc("conversations/g1").update({
+        memberUids: ["alice_001", "bob_002"],
+        updatedAt: 2000,
+      })
+    );
+    // Deny self-join on conversation without inviteCode
+    await assertFails(
+      charlieDb.doc("conversations/c1").update({
+        memberUids: ["alice_001", "bob_002", "charlie_003"],
+        updatedAt: 2000,
+      })
+    );
+    // Allow valid self-join on group with matching inviteCode
+    await assertSucceeds(
+      charlieDb.doc("conversations/g1").update({
+        memberUids: ["alice_001", "charlie_003"],
+        updatedAt: 2000,
+      })
+    );
+    await assertSucceeds(charlieDb.doc("conversations/g1").get());
+
+    // Community self-join checks
+    await assertSucceeds(
+      aliceDb.doc("communities/com1").set({
+        name: "Builders",
+        creatorUid: "alice_001",
+        memberUids: ["alice_001"],
+        adminUids: ["alice_001"],
+        inviteCode: "COMM7777",
+        updatedAt: 1000,
+      })
+    );
+    await assertFails(
+      charlieDb.doc("communities/com1").update({
+        memberUids: ["alice_001", "charlie_003"],
+        adminUids: ["alice_001", "charlie_003"],
+        updatedAt: 2000,
+      })
+    );
+    await assertSucceeds(
+      charlieDb.doc("communities/com1").update({
+        memberUids: ["alice_001", "charlie_003"],
+        updatedAt: 2000,
+      })
+    );
+  });
 });
