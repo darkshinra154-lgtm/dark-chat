@@ -100,8 +100,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.data.local.AppDatabase
-import com.example.data.local.LocalDbSummary
+import com.example.core.ResendEmailService
+import com.example.core.readFirestoreDatabaseIdOrNull
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
@@ -669,10 +669,10 @@ fun GuestWorkspaceScreen(
                             }
                         }
                         val cloudItems = listOf(
-                            Triple(Icons.Outlined.ChatBubbleOutline, strings.tabChats, if (isArabic) "محادثات فورية ومجموعات برموز دعوة وتصويت حي داخل SQLite" else "Direct chats, invite-code groups, and polls stored in SQLite"),
+                            Triple(Icons.Outlined.ChatBubbleOutline, strings.tabChats, if (isArabic) "محادثات فورية ومجموعات برموز دعوة وتصويت حي عبر Firestore" else "Real-time chats, invite-code groups, and polls via Firestore"),
                             Triple(Icons.Outlined.AutoStories, strings.tabUpdates, if (isArabic) "حالات 24 ساعة وقنوات بث عامة موثّقة" else "24-hour statuses and verified public broadcast channels"),
                             Triple(Icons.Outlined.Diversity3, strings.tabCommunities, if (isArabic) "مجتمعات مترابطة وإعلانات مركزية ومجموعات مرتبطة" else "Connected communities with announcements and linked groups"),
-                            Triple(Icons.Outlined.Call, strings.tabCalls, if (isArabic) "سجل مكالمات محفوظ محلياً داخل Room/SQLite" else "Call history saved locally in Room/SQLite")
+                            Triple(Icons.Outlined.Call, strings.tabCalls, if (isArabic) "سجل مكالمات متزامن عبر Firebase Firestore" else "Synced call history backed by Firebase Firestore")
                         )
                         items(cloudItems) { (icon, title, desc) ->
                             Surface(
@@ -917,31 +917,23 @@ fun GuestWorkspaceScreen(
     }
 
     if (showDiagnostics) {
-        var summary by remember { mutableStateOf<LocalDbSummary?>(null) }
-        LaunchedEffect(showDiagnostics) {
-            summary = runCatching { AppDatabase.getInstance(context).getSummary(context) }.getOrNull()
-        }
+        val dbId = remember(context) { readFirestoreDatabaseIdOrNull(context) ?: "-" }
         AlertDialog(
             onDismissRequest = { showDiagnostics = false },
-            title = { Text(if (isArabic) "حالة قاعدة البيانات المحلية" else "Local Database Status") },
+            title = { Text(strings.authDiagnosticsTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Engine: Room 2.7 / SQLite", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
-                    Text("DB: ${summary?.dbName ?: AppDatabase.DB_NAME}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
+                    Text("DB ID: $dbId", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
                     Text("Package: ${context.packageName}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
                     HorizontalDivider()
-                    Text(
-                        text = if (isArabic) "الحسابات: ${summary?.accountsCount ?: 0} • المحادثات: ${summary?.conversationsCount ?: 0} • الرسائل: ${summary?.messagesCount ?: 0}"
-                        else "Accounts: ${summary?.accountsCount ?: 0} • Chats: ${summary?.conversationsCount ?: 0} • Messages: ${summary?.messagesCount ?: 0}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Text("Resend: ${ResendEmailService.maskedKeyStatus()}", style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val report = "Engine: Room/SQLite\nDB: ${summary?.dbName ?: AppDatabase.DB_NAME}\nAccounts: ${summary?.accountsCount ?: 0}\nChats: ${summary?.conversationsCount ?: 0}\nMessages: ${summary?.messagesCount ?: 0}"
+                    val report = "DB: $dbId\nPackage: ${context.packageName}\nResend: ${ResendEmailService.maskedKeyStatus()}"
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("Local DB Status", report))
+                    cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Diagnostics", report))
                     Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
                 }) { Text(strings.copyBtn) }
             },

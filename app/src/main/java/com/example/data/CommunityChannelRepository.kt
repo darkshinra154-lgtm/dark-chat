@@ -1,51 +1,130 @@
 package com.example.data
 
-import com.example.core.LocalAuthManager
-import com.example.data.local.CallEntity
-import com.example.data.local.ChannelEntity
-import com.example.data.local.ChannelPostEntity
-import com.example.data.local.CommunityChannelDao
-import com.example.data.local.CommunityEntity
-import com.example.data.local.InviteCodeEntity
-import com.example.data.local.JsonCodec
-import com.example.data.local.MessagingDao
-import com.example.data.local.StatusEntity
+import com.example.core.OperationType
+import com.example.core.handleFirestoreError
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
-class CommunityChannelRepository(
-    private val authManager: LocalAuthManager,
-    private val dao: CommunityChannelDao,
-    private val messagingDao: MessagingDao
-) {
+class CommunityChannelRepository(private val db: FirebaseFirestore) {
 
-    fun observeCommunities(): Flow<List<Community>> {
-        val uid = authManager.currentUserId() ?: return flowOf(emptyList())
-        return dao.observeCommunities().map { list ->
-            list.filter { uid in it.memberUids() }.map { it.toModel() }
-        }
+    private val auth get() = Firebase.auth
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("User must be signed in before accessing Firestore.")
+
+    fun observeCommunities(): Flow<List<Community>> = flow {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: run { emit(emptyList()); return@flow }
+        val path = "communities"
+        emitAll(
+            db.collection(path)
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { qs ->
+                    qs.documents.map { it.toCommunity() }.sortedByDescending { it.updatedAt?.toMillis() ?: 0L }
+                }
+                .catch { error ->
+                    val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fe == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(fe ?: error, OperationType.LIST, path)
+                    throw error
+                }
+        )
     }
 
-    fun observeChannels(): Flow<List<Channel>> =
-        dao.observePublicChannels().map { list -> list.map { it.toModel() } }
-
-    fun observeChannelPosts(channelId: String): Flow<List<ChannelPost>> {
-        if (channelId.isBlank()) return flowOf(emptyList())
-        return dao.observeChannelPosts(channelId).map { list -> list.map { it.toModel() } }
+    fun observeChannels(): Flow<List<Channel>> = flow {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: run { emit(emptyList()); return@flow }
+        val path = "channels"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("publicFlag", true)
+                .snapshots()
+                .map { qs ->
+                    qs.documents.map { it.toChannel() }.sortedByDescending { it.followerCount }
+                }
+                .catch { error ->
+                    val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fe == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(fe ?: error, OperationType.LIST, path)
+                    throw error
+                }
+        )
     }
 
-    fun observeStatuses(): Flow<List<StatusUpdate>> =
-        dao.observeStatuses().map { list ->
-            val now = System.currentTimeMillis()
-            list.map { it.toModel() }.filter { it.expiresAtMillis == 0L || it.expiresAtMillis > now }
+    fun observeChannelPosts(channelId: String): Flow<List<ChannelPost>> = flow {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: run { emit(emptyList()); return@flow }
+        if (channelId.isBlank()) {
+            emit(emptyList())
+            return@flow
         }
+        val path = "channels/$channelId/posts"
+        emitAll(
+            db.collection("channels").document(channelId).collection("posts")
+                .whereEqualTo("publicFlag", true)
+                .snapshots()
+                .map { qs ->
+                    qs.documents.map { it.toChannelPost() }.sortedByDescending { it.createdAt?.toMillis() ?: 0L }
+                }
+                .catch { error ->
+                    val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fe == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(fe ?: error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
 
-    fun observeCallLogs(): Flow<List<CallLog>> {
-        val uid = authManager.currentUserId() ?: return flowOf(emptyList())
-        return dao.observeCalls(uid).map { list -> list.map { it.toModel() } }
+    fun observeStatuses(): Flow<List<StatusUpdate>> = flow {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: run { emit(emptyList()); return@flow }
+        val path = "statuses"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("activeFlag", true)
+                .snapshots()
+                .map { qs ->
+                    val now = System.currentTimeMillis()
+                    qs.documents.map { it.toStatusUpdate() }
+                        .filter { it.expiresAtMillis == 0L || it.expiresAtMillis > now }
+                        .sortedByDescending { it.createdAt?.toMillis() ?: 0L }
+                }
+                .catch { error ->
+                    val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fe == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(fe ?: error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeCallLogs(): Flow<List<CallLog>> = flow {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: run { emit(emptyList()); return@flow }
+        val path = "calls"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { qs ->
+                    qs.documents.map { it.toCallLog() }.sortedByDescending { it.createdAt?.toMillis() ?: 0L }
+                }
+                .catch { error ->
+                    val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fe == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(fe ?: error, OperationType.LIST, path)
+                    throw error
+                }
+        )
     }
 
     suspend fun createCommunity(
@@ -53,188 +132,305 @@ class CommunityChannelRepository(
         description: String,
         announcement: String,
         colorHex: String
-    ): Result<String> = runCatching {
-        val uid = authManager.requireUserId()
-        val cleanName = name.trim().take(80)
-        require(cleanName.isNotEmpty()) { "Community name cannot be empty" }
-        val commId = "comm_${UUID.randomUUID().toString().replace("-", "").take(14)}"
-        val inviteCode = "CM-${UUID.randomUUID().toString().replace("-", "").take(6).uppercase()}"
-        val now = System.currentTimeMillis()
+    ): Result<String> {
+        var path = "communities"
+        return try {
+            val uid = requireUserId()
+            val cleanName = name.trim().take(80)
+            require(cleanName.isNotEmpty()) { "Community name cannot be empty" }
+            val inviteCode = "CM-${UUID.randomUUID().toString().replace("-", "").take(6).uppercase()}"
+            val ref = db.collection("communities").document()
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "name" to cleanName,
+                    "description" to description.trim().take(240),
+                    "announcementText" to announcement.trim().take(300),
+                    "creatorUid" to uid,
+                    "adminUids" to listOf(uid),
+                    "memberUids" to listOf(uid),
+                    "subGroupIds" to emptyList<String>(),
+                    "inviteCode" to inviteCode,
+                    "avatarColorHex" to colorHex,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
 
-        dao.upsertCommunity(
-            CommunityEntity(
-                id = commId,
-                name = cleanName,
-                description = description.trim().take(240),
-                announcementText = announcement.trim().take(300),
-                creatorUid = uid,
-                adminUidsJson = JsonCodec.encodeList(listOf(uid)),
-                memberUidsJson = JsonCodec.encodeList(listOf(uid)),
-                inviteCode = inviteCode,
-                avatarColorHex = colorHex,
-                createdAtMillis = now,
-                updatedAtMillis = now
-            )
-        )
-        messagingDao.upsertInviteCode(
-            InviteCodeEntity(
-                code = inviteCode,
-                targetType = "community",
-                targetId = commId,
-                creatorUid = uid,
-                activeFlag = true,
-                createdAtMillis = now
-            )
-        )
-        commId
-    }.onFailure { if (it is CancellationException) throw it }
+            db.collection("inviteCodes").document(inviteCode).set(
+                mapOf(
+                    "code" to inviteCode,
+                    "targetType" to "community",
+                    "targetId" to ref.id,
+                    "creatorUid" to uid,
+                    "activeFlag" to true,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
 
-    suspend fun updateCommunityAnnouncement(communityId: String, announcement: String): Result<Unit> = runCatching {
-        authManager.requireUserId()
-        dao.updateAnnouncement(communityId, announcement.trim().take(300), System.currentTimeMillis())
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun updateCommunityAnnouncement(communityId: String, announcement: String): Result<Unit> {
+        val path = "communities/$communityId"
+        return try {
+            requireUserId()
+            db.document(path).update(
+                mapOf(
+                    "announcementText" to announcement.trim().take(300),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
 
     suspend fun createChannel(
         name: String,
         description: String,
         category: String,
         colorHex: String
-    ): Result<String> = runCatching {
-        val uid = authManager.requireUserId()
-        val cleanName = name.trim().take(80)
-        require(cleanName.isNotEmpty()) { "Channel name cannot be empty" }
-        val chId = "ch_${UUID.randomUUID().toString().replace("-", "").take(14)}"
-        val now = System.currentTimeMillis()
+    ): Result<String> {
+        var path = "channels"
+        return try {
+            val uid = requireUserId()
+            val cleanName = name.trim().take(80)
+            require(cleanName.isNotEmpty()) { "Channel name cannot be empty" }
+            val ref = db.collection("channels").document()
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "name" to cleanName,
+                    "description" to description.trim().take(240),
+                    "category" to category.trim().ifBlank { "General" },
+                    "creatorUid" to uid,
+                    "adminUids" to listOf(uid),
+                    "followerUids" to listOf(uid),
+                    "followerCount" to 1L,
+                    "publicFlag" to true,
+                    "verifiedFlag" to false,
+                    "avatarColorHex" to colorHex,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
 
-        dao.upsertChannel(
-            ChannelEntity(
-                id = chId,
-                name = cleanName,
-                description = description.trim().take(240),
-                category = category.trim().ifBlank { "General" },
-                creatorUid = uid,
-                adminUidsJson = JsonCodec.encodeList(listOf(uid)),
-                followerUidsJson = JsonCodec.encodeList(listOf(uid)),
-                followerCount = 1L,
-                publicFlag = true,
-                verifiedFlag = false,
-                avatarColorHex = colorHex,
-                createdAtMillis = now,
-                updatedAtMillis = now
-            )
-        )
-        chId
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun toggleFollowChannel(channel: Channel): Result<Unit> {
+        val path = "channels/${channel.id}"
+        return try {
+            val uid = requireUserId()
+            val updated = channel.followerUids.toMutableList()
+            if (uid in updated) updated.remove(uid) else updated.add(uid)
+            db.document(path).update(
+                mapOf(
+                    "followerUids" to updated,
+                    "followerCount" to updated.size.toLong(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
 
-    suspend fun toggleFollowChannel(channel: Channel): Result<Unit> = runCatching {
-        val uid = authManager.requireUserId()
-        val current = dao.getChannel(channel.id)?.let { JsonCodec.decodeList(it.followerUidsJson) }
-            ?: channel.followerUids
-        val updated = current.toMutableList()
-        if (uid in updated) updated.remove(uid) else updated.add(uid)
-        dao.updateChannelFollowers(
-            id = channel.id,
-            followerUidsJson = JsonCodec.encodeList(updated),
-            count = updated.size.toLong(),
-            updatedAt = System.currentTimeMillis()
-        )
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun publishChannelPost(channelId: String, authorName: String, body: String): Result<Unit> {
+        var path = "channels/$channelId/posts"
+        return try {
+            val uid = requireUserId()
+            val clean = body.trim().take(2000)
+            require(clean.isNotEmpty()) { "Post cannot be empty" }
+            val ref = db.collection("channels").document(channelId).collection("posts").document()
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "channelId" to channelId,
+                    "authorUid" to uid,
+                    "authorName" to authorName.trim().ifBlank { "Admin" },
+                    "body" to clean,
+                    "kind" to "text",
+                    "mediaUri" to "",
+                    "pinnedFlag" to false,
+                    "reactionCount" to 0L,
+                    "publicFlag" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
 
-    suspend fun publishChannelPost(channelId: String, authorName: String, body: String): Result<Unit> = runCatching {
-        val uid = authManager.requireUserId()
-        val clean = body.trim().take(2000)
-        require(clean.isNotEmpty()) { "Post cannot be empty" }
-        val now = System.currentTimeMillis()
-        dao.upsertChannelPost(
-            ChannelPostEntity(
-                id = "post_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                channelId = channelId,
-                authorUid = uid,
-                authorName = authorName.trim().ifBlank { "Admin" },
-                body = clean,
-                kind = "text",
-                publicFlag = true,
-                createdAtMillis = now,
-                updatedAtMillis = now
-            )
-        )
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun reactToChannelPost(channelId: String, postId: String): Result<Unit> {
+        val path = "channels/$channelId/posts/$postId"
+        return try {
+            requireUserId()
+            db.document(path).update(
+                mapOf(
+                    "reactionCount" to FieldValue.increment(1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
 
-    suspend fun reactToChannelPost(channelId: String, postId: String): Result<Unit> = runCatching {
-        authManager.requireUserId()
-        dao.incrementChannelPostReaction(channelId, postId, System.currentTimeMillis())
-    }.onFailure { if (it is CancellationException) throw it }
-
-    suspend fun deleteChannelPost(channelId: String, postId: String): Result<Unit> = runCatching {
-        authManager.requireUserId()
-        dao.deleteChannelPost(channelId, postId)
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun deleteChannelPost(channelId: String, postId: String): Result<Unit> {
+        val path = "channels/$channelId/posts/$postId"
+        return try {
+            requireUserId()
+            db.document(path).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
 
     suspend fun postStatus(
         authorName: String,
         caption: String,
         bgColorHex: String,
         privacy: String
-    ): Result<Unit> = runCatching {
-        val uid = authManager.requireUserId()
-        val clean = caption.trim().take(300)
-        require(clean.isNotEmpty()) { "Status caption cannot be empty" }
-        val now = System.currentTimeMillis()
-        val expiresAt = now + 24L * 60L * 60L * 1000L
-        dao.upsertStatus(
-            StatusEntity(
-                id = "st_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                authorUid = uid,
-                authorName = authorName.trim().ifBlank { "Dark Chat User" },
-                caption = clean,
-                bgColorHex = bgColorHex,
-                privacy = privacy,
-                viewerUidsJson = "[]",
-                reactionCount = 0L,
-                activeFlag = true,
-                expiresAtMillis = expiresAt,
-                createdAtMillis = now,
-                updatedAtMillis = now
+    ): Result<Unit> {
+        var path = "statuses"
+        return try {
+            val uid = requireUserId()
+            val clean = caption.trim().take(300)
+            require(clean.isNotEmpty()) { "Status caption cannot be empty" }
+            val expiresAt = System.currentTimeMillis() + 24L * 60L * 60L * 1000L
+            val ref = db.collection("statuses").document()
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "authorUid" to uid,
+                    "authorName" to authorName.trim().ifBlank { "Dark Chat User" },
+                    "caption" to clean,
+                    "bgColorHex" to bgColorHex,
+                    "privacy" to privacy,
+                    "viewerUids" to emptyList<String>(),
+                    "reactionCount" to 0L,
+                    "activeFlag" to true,
+                    "expiresAtMillis" to expiresAt,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markStatusViewedAndReact(status: StatusUpdate, addReaction: Boolean): Result<Unit> {
+        val path = "statuses/${status.id}"
+        return try {
+            val uid = requireUserId()
+            val updateMap = mutableMapOf<String, Any>(
+                "viewerUids" to FieldValue.arrayUnion(uid),
+                "updatedAt" to FieldValue.serverTimestamp()
             )
-        )
-    }.onFailure { if (it is CancellationException) throw it }
+            if (addReaction) updateMap["reactionCount"] = FieldValue.increment(1L)
+            db.document(path).update(updateMap).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
 
-    suspend fun markStatusViewedAndReact(status: StatusUpdate, addReaction: Boolean): Result<Unit> = runCatching {
-        val uid = authManager.requireUserId()
-        val viewers = (status.viewerUids + uid).distinct()
-        val newReactions = if (addReaction) status.reactionCount + 1L else status.reactionCount
-        dao.updateStatusView(
-            id = status.id,
-            viewerUidsJson = JsonCodec.encodeList(viewers),
-            reactionCount = newReactions,
-            updatedAt = System.currentTimeMillis()
-        )
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun deleteStatus(statusId: String): Result<Unit> {
+        val path = "statuses/$statusId"
+        return try {
+            requireUserId()
+            db.document(path).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
 
-    suspend fun deleteStatus(statusId: String): Result<Unit> = runCatching {
-        authManager.requireUserId()
-        dao.deleteStatus(statusId)
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun logCallAttempt(peerName: String, callType: String): Result<Unit> {
+        var path = "calls"
+        return try {
+            val uid = requireUserId()
+            val cleanPeer = peerName.trim().take(80)
+            require(cleanPeer.isNotEmpty()) { "Peer name cannot be empty" }
+            val ref = db.collection("calls").document()
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "peerName" to cleanPeer,
+                    "peerUid" to "",
+                    "callType" to callType,
+                    "direction" to "outgoing",
+                    "durationSeconds" to 0L,
+                    "statusLabel" to "Logged (TURN required for live media)",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
 
-    suspend fun logCallAttempt(peerName: String, callType: String): Result<Unit> = runCatching {
-        val uid = authManager.requireUserId()
-        val cleanPeer = peerName.trim().take(80)
-        require(cleanPeer.isNotEmpty()) { "Peer name cannot be empty" }
-        dao.upsertCall(
-            CallEntity(
-                id = "call_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                userId = uid,
-                peerName = cleanPeer,
-                callType = callType,
-                direction = "outgoing",
-                statusLabel = "Logged locally (SQLite)",
-                createdAtMillis = System.currentTimeMillis()
-            )
-        )
-    }.onFailure { if (it is CancellationException) throw it }
-
-    suspend fun deleteCallLog(callId: String): Result<Unit> = runCatching {
-        val uid = authManager.requireUserId()
-        dao.deleteCall(callId, uid)
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun deleteCallLog(callId: String): Result<Unit> {
+        val path = "calls/$callId"
+        return try {
+            requireUserId()
+            db.document(path).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
 }

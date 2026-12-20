@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -12,7 +14,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,15 +36,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.PersonOutline
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Pin
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
@@ -55,17 +54,16 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,61 +81,58 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.credentials.CredentialManager
 import com.example.R
-import com.example.core.LocalAuthManager
-import com.example.core.LocalSession
-import com.example.data.local.AppDatabase
-import com.example.data.local.LocalDbSummary
+import com.example.core.ResendEmailService
+import com.example.core.onGoogleSignInClicked
+import com.example.core.readFirestoreDatabaseIdOrNull
+import com.example.core.readWebClientIdOrNull
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
+import java.security.MessageDigest
 
-private enum class LocalAuthTab { SIGN_IN, SIGN_UP, GUEST }
+private enum class AuthTab { GOOGLE, RESEND_EMAIL, GUEST }
 
 @Composable
 fun AuthScreen(
-    authManager: LocalAuthManager,
-    database: AppDatabase,
+    verifiedEmail: String,
     language: AppLanguage,
     themeMode: ThemeMode,
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
+    onEmailVerifiedViaResend: (String) -> Unit,
     onContinueAsLocalGuest: (String) -> Unit,
-    onAuthSuccess: (LocalSession) -> Unit
+    onAuthSuccess: () -> Unit
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
     val isAr = language == AppLanguage.AR
 
-    val rememberedAccounts by authManager.rememberedAccounts.collectAsStateWithLifecycle()
-
-    var activeTab by remember(rememberedAccounts.size) {
-        mutableStateOf(if (rememberedAccounts.isEmpty()) LocalAuthTab.SIGN_UP else LocalAuthTab.SIGN_IN)
-    }
+    var activeTab by remember { mutableStateOf(AuthTab.GOOGLE) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var infoMsg by remember { mutableStateOf<String?>(null) }
-    var showDbDialog by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
 
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var displayName by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
+    // Resend email verification state
+    var emailInput by remember(verifiedEmail) { mutableStateOf(verifiedEmail) }
+    var otpCode by remember { mutableStateOf("") }
+    var otpSent by remember { mutableStateOf(false) }
+
+    // Guest state
     var guestName by remember { mutableStateOf("") }
 
-    var dbSummary by remember { mutableStateOf<LocalDbSummary?>(null) }
-    LaunchedEffect(rememberedAccounts.size) {
-        dbSummary = runCatching { database.getSummary(context) }.getOrNull()
-    }
+    val resendReady = remember { ResendEmailService.apiKeyConfigured() }
+    val webClientPresent = remember(context) { readWebClientIdOrNull(context) != null }
+    val dbId = remember(context) { readFirestoreDatabaseIdOrNull(context) ?: "-" }
 
     Box(
         modifier = Modifier
@@ -194,13 +189,13 @@ fun AuthScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { showDbDialog = true },
-                        modifier = Modifier.testTag("auth_db_status_button")
+                        onClick = { showDiagnostics = true },
+                        modifier = Modifier.testTag("auth_diagnostics_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Storage,
-                            contentDescription = if (isAr) "حالة قاعدة SQLite المحلية" else "Local SQLite Database Status",
-                            tint = MaterialTheme.colorScheme.primary
+                            imageVector = Icons.Outlined.CloudDone,
+                            contentDescription = strings.authDiagnosticsTitle,
+                            tint = if (webClientPresent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         )
                     }
                     IconButton(
@@ -236,7 +231,8 @@ fun AuthScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (isAr) "مدعوم بـ Room / SQLite المحلي • سريع وبدون أي أخطاء خارجية" else "Powered by Local Room / SQLite • Fast & Zero Setup Errors",
+                    text = if (isAr) "Firebase Firestore + تحقق البريد عبر Resend"
+                    else "Firebase Firestore + Resend Email Verification",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
@@ -247,8 +243,8 @@ fun AuthScreen(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                     modifier = Modifier
-                        .clickable { showDbDialog = true }
-                        .testTag("auth_db_badge")
+                        .clickable { showDiagnostics = true }
+                        .testTag("auth_status_badge")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -258,13 +254,15 @@ fun AuthScreen(
                         Icon(
                             Icons.Rounded.CheckCircle,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = if (webClientPresent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(14.dp)
                         )
-                        val count = dbSummary?.accountsCount ?: rememberedAccounts.size
                         Text(
-                            text = if (isAr) "SQLite جاهز على الجهاز • $count حساب مسجّل"
-                            else "SQLite Ready On-Device • $count account(s)",
+                            text = if (isAr) {
+                                "Firestore جاهز • Resend: ${if (resendReady) "مُفعّل" else "بانتظار المفتاح"}"
+                            } else {
+                                "Firestore Ready • Resend: ${if (resendReady) "Active" else "Needs Key"}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -283,26 +281,26 @@ fun AuthScreen(
                         modifier = Modifier.padding(4.dp).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        LocalAuthPillTab(
-                            selected = activeTab == LocalAuthTab.SIGN_IN,
-                            label = if (isAr) "دخول" else "Sign In",
+                        AuthPillTab(
+                            selected = activeTab == AuthTab.GOOGLE,
+                            label = "Google",
+                            icon = Icons.Rounded.AccountCircle,
+                            modifier = Modifier.weight(1f).testTag("auth_tab_google"),
+                            onClick = { activeTab = AuthTab.GOOGLE; errorMsg = null; infoMsg = null }
+                        )
+                        AuthPillTab(
+                            selected = activeTab == AuthTab.RESEND_EMAIL,
+                            label = "Resend",
                             icon = Icons.Outlined.Email,
-                            modifier = Modifier.weight(1f).testTag("auth_tab_signin"),
-                            onClick = { activeTab = LocalAuthTab.SIGN_IN; errorMsg = null; infoMsg = null }
+                            modifier = Modifier.weight(1f).testTag("auth_tab_email"),
+                            onClick = { activeTab = AuthTab.RESEND_EMAIL; errorMsg = null; infoMsg = null }
                         )
-                        LocalAuthPillTab(
-                            selected = activeTab == LocalAuthTab.SIGN_UP,
-                            label = if (isAr) "حساب جديد" else "Sign Up",
-                            icon = Icons.Outlined.PersonAdd,
-                            modifier = Modifier.weight(1f).testTag("auth_tab_signup"),
-                            onClick = { activeTab = LocalAuthTab.SIGN_UP; errorMsg = null; infoMsg = null }
-                        )
-                        LocalAuthPillTab(
-                            selected = activeTab == LocalAuthTab.GUEST,
+                        AuthPillTab(
+                            selected = activeTab == AuthTab.GUEST,
                             label = if (isAr) "ضيف" else "Guest",
                             icon = Icons.Outlined.PersonOutline,
                             modifier = Modifier.weight(1f).testTag("auth_tab_guest"),
-                            onClick = { activeTab = LocalAuthTab.GUEST; errorMsg = null; infoMsg = null }
+                            onClick = { activeTab = AuthTab.GUEST; errorMsg = null; infoMsg = null }
                         )
                     }
                 }
@@ -363,185 +361,222 @@ fun AuthScreen(
                     AnimatedContent(
                         targetState = activeTab,
                         transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "local_auth_tab"
+                        label = "auth_tab_content"
                     ) { tab ->
                         Column(
                             modifier = Modifier.padding(18.dp).fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             when (tab) {
-                                LocalAuthTab.SIGN_IN -> {
+                                AuthTab.GOOGLE -> {
                                     Text(
-                                        text = if (isAr) "تسجيل الدخول إلى حسابك المحلي" else "Sign in to Your Local Account",
+                                        text = if (isAr) "تسجيل الدخول عبر Google" else "Sign in with Google",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
+                                    Text(
+                                        text = if (isAr) {
+                                            "يمنحك وصولاً مباشراً وآمناً لقاعدة بيانات Cloud Firestore مع المزامنة اللحظية للمحادثات والمجموعات والقنوات."
+                                        } else {
+                                            "Connects securely to Cloud Firestore with real-time sync for chats, groups, communities, and channels."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
 
-                                    if (rememberedAccounts.isNotEmpty()) {
-                                        Text(
-                                            text = if (isAr) "الحسابات المسجّلة على هذا الجهاز:" else "Accounts on this device:",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Row(
-                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    if (verifiedEmail.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            rememberedAccounts.forEach { acc ->
-                                                FilterChip(
-                                                    selected = email.equals(acc.email, ignoreCase = true),
-                                                    onClick = { email = acc.email; errorMsg = null },
-                                                    label = {
-                                                        Text(
-                                                            acc.displayName,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    },
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            if (acc.isAdmin) Icons.Outlined.AdminPanelSettings else Icons.Rounded.Person,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(Icons.Outlined.MarkEmailRead, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                                Text(
+                                                    text = if (isAr) "تم تأكيد بريدك عبر Resend: $verifiedEmail"
+                                                    else "Email verified via Resend: $verifiedEmail",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                                 )
                                             }
                                         }
                                     }
 
+                                    Button(
+                                        onClick = {
+                                            errorMsg = null
+                                            infoMsg = null
+                                            isLoading = true
+                                            onGoogleSignInClicked(
+                                                context = context,
+                                                credentialManager = credentialManager,
+                                                scope = scope,
+                                                isAr = isAr,
+                                                onAuthSuccess = {
+                                                    isLoading = false
+                                                    onAuthSuccess()
+                                                },
+                                                onAuthError = { msg ->
+                                                    isLoading = false
+                                                    errorMsg = msg
+                                                },
+                                                onAuthCancelled = {
+                                                    isLoading = false
+                                                }
+                                            )
+                                        },
+                                        enabled = !isLoading,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("google_sign_in_button")
+                                    ) {
+                                        if (isLoading) {
+                                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                        } else {
+                                            Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(strings.signInWithGoogle)
+                                        }
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { activeTab = AuthTab.RESEND_EMAIL; errorMsg = null; infoMsg = null },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            if (isAr) "تأكيد البريد عبر Resend (رمز OTP)" else "Verify Email via Resend (OTP)"
+                                        )
+                                    }
+                                }
+
+                                AuthTab.RESEND_EMAIL -> {
+                                    Text(
+                                        text = if (isAr) "التحقق من البريد عبر Resend" else "Email Verification via Resend",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = if (isAr) {
+                                            "يرسل رمز تحقق حقيقي من 6 أرقام عبر Resend API. بعد التحقق، أكمل ربط الجلسة بـ Google للوصول إلى Firestore."
+                                        } else {
+                                            "Sends a real 6-digit OTP email through Resend API. After verifying, finish connecting with Google for Firestore access."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+
+                                    if (!resendReady) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = if (isAr) {
+                                                    "لتفعيل إرسال الإيميلات: أضف مفتاح RESEND_API_KEY (يبدأ بـ re_) في لوحة Secrets في AI Studio ثم أعد البناء."
+                                                } else {
+                                                    "To enable email delivery: add RESEND_API_KEY (starts with re_) in AI Studio Secrets, then rebuild."
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(10.dp)
+                                            )
+                                        }
+                                    }
+
                                     OutlinedTextField(
-                                        value = email,
-                                        onValueChange = { email = it },
+                                        value = emailInput,
+                                        onValueChange = { emailInput = it },
                                         label = { Text(strings.emailLabel) },
                                         leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                         singleLine = true,
                                         shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth().testTag("auth_email_input")
+                                        modifier = Modifier.fillMaxWidth().testTag("resend_email_input")
                                     )
-                                    OutlinedTextField(
-                                        value = password,
-                                        onValueChange = { password = it },
-                                        label = { Text(if (isAr) "كلمة المرور" else "Password") },
-                                        leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
-                                        trailingIcon = {
-                                            IconButton(onClick = { showPassword = !showPassword }) {
-                                                Icon(
-                                                    if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                                    contentDescription = "Toggle password"
-                                                )
-                                            }
-                                        },
-                                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth().testTag("auth_password_input")
-                                    )
-                                    Button(
-                                        onClick = {
-                                            errorMsg = null; infoMsg = null; isLoading = true
-                                            scope.launch {
-                                                authManager.signIn(email, password, isAr)
-                                                    .onSuccess { session -> isLoading = false; onAuthSuccess(session) }
-                                                    .onFailure { e -> isLoading = false; errorMsg = e.localizedMessage }
-                                            }
-                                        },
-                                        enabled = !isLoading,
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("auth_sign_in_button")
-                                    ) {
-                                        if (isLoading) {
-                                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                                        } else {
-                                            Text(if (isAr) "دخول فوري" else "Sign In")
+
+                                    if (otpSent) {
+                                        OutlinedTextField(
+                                            value = otpCode,
+                                            onValueChange = { otpCode = it.filter(Char::isDigit).take(6) },
+                                            label = { Text(if (isAr) "رمز التحقق (6 أرقام)" else "6-digit Verification Code") },
+                                            leadingIcon = { Icon(Icons.Outlined.Pin, contentDescription = null) },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth().testTag("resend_otp_input")
+                                        )
+                                        Button(
+                                            onClick = {
+                                                errorMsg = null
+                                                infoMsg = null
+                                                ResendEmailService.verifyCode(emailInput, otpCode, isAr)
+                                                    .onSuccess { confirmedEmail ->
+                                                        otpSent = false
+                                                        otpCode = ""
+                                                        onEmailVerifiedViaResend(confirmedEmail)
+                                                        infoMsg = if (isAr) {
+                                                            "تم تأكيد البريد $confirmedEmail بنجاح! اضغط Google بالأسفل للدخول إلى Firestore."
+                                                        } else {
+                                                            "Email $confirmedEmail verified! Tap Continue with Google below to access Firestore."
+                                                        }
+                                                        activeTab = AuthTab.GOOGLE
+                                                    }
+                                                    .onFailure { e ->
+                                                        errorMsg = e.localizedMessage
+                                                    }
+                                            },
+                                            enabled = !isLoading && otpCode.length == 6,
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("resend_verify_button")
+                                        ) {
+                                            Text(strings.verifyOtpBtn)
                                         }
-                                    }
-                                    if (rememberedAccounts.isEmpty()) {
                                         TextButton(
-                                            onClick = { activeTab = LocalAuthTab.SIGN_UP; errorMsg = null },
+                                            onClick = { otpSent = false; otpCode = "" },
                                             modifier = Modifier.align(Alignment.CenterHorizontally)
                                         ) {
-                                            Text(if (isAr) "لا يوجد حساب بعد؟ أنشئ حسابك الأول" else "No account yet? Create your first account")
+                                            Text(strings.resendOtpBtn)
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = {
+                                                errorMsg = null
+                                                infoMsg = null
+                                                isLoading = true
+                                                scope.launch {
+                                                    ResendEmailService.sendVerificationCode(emailInput, isAr)
+                                                        .onSuccess { msg ->
+                                                            isLoading = false
+                                                            otpSent = true
+                                                            infoMsg = msg
+                                                        }
+                                                        .onFailure { e ->
+                                                            isLoading = false
+                                                            errorMsg = e.localizedMessage
+                                                        }
+                                                }
+                                            },
+                                            enabled = !isLoading,
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("resend_send_button")
+                                        ) {
+                                            if (isLoading) {
+                                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                            } else {
+                                                Text(if (isAr) "إرسال رمز التحقق عبر Resend" else "Send OTP via Resend")
+                                            }
                                         }
                                     }
                                 }
 
-                                LocalAuthTab.SIGN_UP -> {
-                                    Text(
-                                        text = if (isAr) "إنشاء حساب جديد (تخزين مشفّر محلي)" else "Create Account (Local Hashed Storage)",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    OutlinedTextField(
-                                        value = displayName,
-                                        onValueChange = { displayName = it.take(40) },
-                                        label = { Text(strings.displayNameLabel) },
-                                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth().testTag("auth_name_input")
-                                    )
-                                    OutlinedTextField(
-                                        value = email,
-                                        onValueChange = { email = it },
-                                        label = { Text(strings.emailLabel) },
-                                        leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    OutlinedTextField(
-                                        value = password,
-                                        onValueChange = { password = it },
-                                        label = { Text(if (isAr) "كلمة المرور (6+ أحرف)" else "Password (6+ chars)") },
-                                        leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
-                                        trailingIcon = {
-                                            IconButton(onClick = { showPassword = !showPassword }) {
-                                                Icon(
-                                                    if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                                    contentDescription = "Toggle password"
-                                                )
-                                            }
-                                        },
-                                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    if (rememberedAccounts.isEmpty()) {
-                                        Text(
-                                            text = if (isAr) "أول حساب يُنشأ على هذا الجهاز يحصل تلقائياً على صلاحيات مركز الإدارة."
-                                            else "The first account created on this device automatically receives Admin Center access.",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    Button(
-                                        onClick = {
-                                            errorMsg = null; infoMsg = null; isLoading = true
-                                            scope.launch {
-                                                authManager.signUp(email, password, displayName, isAr)
-                                                    .onSuccess { session -> isLoading = false; onAuthSuccess(session) }
-                                                    .onFailure { e -> isLoading = false; errorMsg = e.localizedMessage }
-                                            }
-                                        },
-                                        enabled = !isLoading,
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("auth_sign_up_button")
-                                    ) {
-                                        if (isLoading) {
-                                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                                        } else {
-                                            Text(if (isAr) "إنشاء الحساب والدخول" else "Create Account & Enter")
-                                        }
-                                    }
-                                }
-
-                                LocalAuthTab.GUEST -> {
+                                AuthTab.GUEST -> {
                                     Text(
                                         text = if (isAr) "الدخول السريع كضيف" else "Quick Guest Access",
                                         style = MaterialTheme.typography.titleMedium,
@@ -565,11 +600,11 @@ fun AuthScreen(
                                         shape = RoundedCornerShape(16.dp),
                                         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("guest_local_enter_button")
                                     ) {
-                                        Text(if (isAr) "دخول كضيف الآن (بدون كلمة مرور)" else "Enter as Guest (No Password)")
+                                        Text(strings.guestEnterBtn)
                                     }
                                     Text(
-                                        text = if (isAr) "وضع الضيف يمنحك مساحة ملاحظات واستطلاعات محلية فورية على جهازك."
-                                        else "Guest mode opens an instant local notes and polls workspace on your device.",
+                                        text = if (isAr) "وضع الضيف يعمل محلياً فوراً لملاحظاتك واستطلاعاتك بدون الحاجة لتسجيل الدخول."
+                                        else "Guest mode works instantly offline for personal notes and polls with no sign-in required.",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -581,13 +616,10 @@ fun AuthScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                TextButton(onClick = { showDbDialog = true }) {
-                    Icon(Icons.Outlined.Storage, contentDescription = null, modifier = Modifier.size(16.dp))
+                TextButton(onClick = { showDiagnostics = true }) {
+                    Icon(Icons.Outlined.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (isAr) "فحص قاعدة البيانات المحلية (Room / SQLite)" else "Inspect Local Database (Room / SQLite)",
-                        style = MaterialTheme.typography.labelMedium
-                    )
+                    Text(strings.authDiagnosticsBtn, style = MaterialTheme.typography.labelMedium)
                 }
 
                 Spacer(Modifier.height(6.dp))
@@ -612,8 +644,7 @@ fun AuthScreen(
                             }
                         }
                         Text(
-                            text = if (isAr) "تشفير كلمات المرور بـ PBKDF2-SHA256 مع تخزين Room/SQLite محلي بالكامل بدون إنترنت أو خوادم خارجية."
-                            else "Passwords hashed with salted PBKDF2-SHA256 in local Room/SQLite storage. Zero external backend errors.",
+                            text = strings.authSecurityNote,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -624,45 +655,31 @@ fun AuthScreen(
         }
     }
 
-    if (showDbDialog) {
-        var summary by remember { mutableStateOf(dbSummary) }
-        LaunchedEffect(showDbDialog) {
-            summary = runCatching { database.getSummary(context) }.getOrNull()
+    if (showDiagnostics) {
+        val sha1 = remember(context) { computeAppSha1(context) }
+        val webClientPreview = remember(context) {
+            val id = readWebClientIdOrNull(context)
+            if (id.isNullOrBlank()) "MISSING" else "OK (${id.take(10)}...${id.takeLast(6)})"
         }
         AlertDialog(
-            onDismissRequest = { showDbDialog = false },
-            title = { Text(if (isAr) "حالة قاعدة البيانات المحلية" else "Local Database Status") },
+            onDismissRequest = { showDiagnostics = false },
+            title = { Text(strings.authDiagnosticsTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val s = summary
-                    Text("Engine: Room 2.7 / SQLite", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                    Text("File: ${s?.dbName ?: AppDatabase.DB_NAME}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
-                    Text("Schema: v${s?.schemaVersion ?: 1}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
+                    Text("Package: ${context.packageName}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
+                    Text("SHA-1: $sha1", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
+                    Text("DB ID: $dbId", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
+                    Text("WebClientId: $webClientPreview", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
                     HorizontalDivider()
-                    if (s != null) {
-                        Text(
-                            text = if (isAr) {
-                                "• الحسابات: ${s.accountsCount}\n• المحادثات: ${s.conversationsCount}\n• الرسائل: ${s.messagesCount}\n• المجتمعات: ${s.communitiesCount}\n• القنوات: ${s.channelsCount}\n• الحجم: ${s.sizeBytes / 1024} KB"
-                            } else {
-                                "• Accounts: ${s.accountsCount}\n• Chats: ${s.conversationsCount}\n• Messages: ${s.messagesCount}\n• Communities: ${s.communitiesCount}\n• Channels: ${s.channelsCount}\n• Size: ${s.sizeBytes / 1024} KB"
-                            },
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    Text(
-                        text = if (isAr) "ملاحظة: البيانات تُحفظ على هذا الجهاز فقط (تعمل بدون إنترنت وبدون الحاجة لـ Firebase أو Supabase)."
-                        else "Note: Data is stored strictly on this device (offline-ready, no Firebase or Supabase needed).",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("Resend API: ${ResendEmailService.maskedKeyStatus()}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
+                    Text("Resend From: ${ResendEmailService.fromEmail()}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val s = summary
-                    val txt = "Engine: Room/SQLite\nDB: ${s?.dbName ?: AppDatabase.DB_NAME}\nAccounts: ${s?.accountsCount ?: 0}\nChats: ${s?.conversationsCount ?: 0}\nMessages: ${s?.messagesCount ?: 0}"
+                    val txt = "Package: ${context.packageName}\nSHA-1: $sha1\nDB: $dbId\nWebClientId: $webClientPreview\nResend: ${ResendEmailService.maskedKeyStatus()}"
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("Local DB Status", txt))
+                    cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Diagnostics", txt))
                     Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
                 }) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -670,13 +687,13 @@ fun AuthScreen(
                     Text(strings.copyBtn)
                 }
             },
-            dismissButton = { TextButton(onClick = { showDbDialog = false }) { Text(strings.close) } }
+            dismissButton = { TextButton(onClick = { showDiagnostics = false }) { Text(strings.close) } }
         )
     }
 }
 
 @Composable
-private fun LocalAuthPillTab(
+private fun AuthPillTab(
     selected: Boolean,
     label: String,
     icon: ImageVector,
@@ -712,3 +729,20 @@ private fun LocalAuthPillTab(
         }
     }
 }
+
+private fun computeAppSha1(context: Context): String = runCatching {
+    val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+    } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+    }
+    val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        pkgInfo.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+    } else {
+        @Suppress("DEPRECATION")
+        pkgInfo.signatures?.firstOrNull()?.toByteArray()
+    } ?: return "Unavailable"
+    val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+    digest.joinToString(":") { "%02X".format(it) }
+}.getOrDefault("Unavailable")

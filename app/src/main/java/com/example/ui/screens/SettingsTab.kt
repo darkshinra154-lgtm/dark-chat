@@ -68,18 +68,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.outlined.LockReset
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.example.core.ResendEmailService
+import com.example.core.readFirestoreDatabaseIdOrNull
+import com.example.core.readWebClientIdOrNull
 import com.example.data.BlockedUser
 import com.example.data.LinkedDevice
 import com.example.data.ModerationReport
 import com.example.data.UiState
 import com.example.data.UserProfile
-import com.example.data.local.AppDatabase
-import com.example.data.local.LocalDbSummary
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.parseHexColor
 import com.example.ui.i18n.LocalStrings
@@ -103,10 +101,6 @@ fun SettingsTab(
     onSetLanguage: (AppLanguage) -> Unit,
     onUpdateProfile: (name: String, username: String, bio: String, colorHex: String) -> Unit,
     onUpdatePrivacy: (lastSeen: String, photo: String, about: String, readReceipts: Boolean, groups: String, silenceUnknown: Boolean, discoverable: Boolean) -> Unit,
-    onChangePassword: (newPassword: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "Unavailable") },
-    onLoadDbSummary: suspend () -> LocalDbSummary? = { null },
-    onExportBackupJson: suspend () -> String = { "{}" },
-    onImportBackupJson: suspend (String) -> Result<Int> = { Result.failure(UnsupportedOperationException()) },
     onUnblockUser: (String) -> Unit,
     onAddDevice: (String) -> Unit,
     onRevokeDevice: (String) -> Unit,
@@ -118,16 +112,14 @@ fun SettingsTab(
     val context = LocalContext.current
     val profile = (profileState as? UiState.Success)?.data
     val isAr = language == AppLanguage.AR
-    var showPasswordDialog by remember { mutableStateOf(false) }
-    var newPassword by remember { mutableStateOf("") }
-    var passwordMsg by remember { mutableStateOf<String?>(null) }
     val uiScope = rememberCoroutineScope()
     var showEditProfile by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showBlockedDialog by remember { mutableStateOf(false) }
     var showDevicesDialog by remember { mutableStateOf(false) }
     var showReportsDialog by remember { mutableStateOf(false) }
-    var showLocalDbInfo by remember { mutableStateOf(false) }
+    var showFirebaseInfo by remember { mutableStateOf(false) }
+    var showInviteEmailDialog by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -274,9 +266,9 @@ fun SettingsTab(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(Icons.Outlined.Flag, strings.myReports, badge = myReports.size.takeIf { it > 0 }?.toString()) { showReportsDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.LockReset, if (language == AppLanguage.AR) "تغيير كلمة المرور" else "Change Password") { showPasswordDialog = true }
+                    SettingsRow(Icons.Outlined.Email, if (isAr) "إرسال دعوة بريدية (Resend)" else "Send Email Invite (Resend)") { showInviteEmailDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Storage, strings.firebaseStatus) { showLocalDbInfo = true }
+                    SettingsRow(Icons.Outlined.CloudDone, strings.firebaseStatus) { showFirebaseInfo = true }
                 }
             }
         }
@@ -500,132 +492,91 @@ fun SettingsTab(
         )
     }
 
-    if (showPasswordDialog) {
+    if (showInviteEmailDialog) {
+        var recipientEmail by remember { mutableStateOf("") }
+        var inviteCode by remember { mutableStateOf("") }
+        var sending by remember { mutableStateOf(false) }
+        var statusMsg by remember { mutableStateOf<String?>(null) }
         AlertDialog(
-            onDismissRequest = { showPasswordDialog = false; passwordMsg = null; newPassword = "" },
-            title = { Text(if (isAr) "تغيير كلمة المرور" else "Change Password") },
+            onDismissRequest = { showInviteEmailDialog = false },
+            title = { Text(if (isAr) "دعوة صديق عبر Resend" else "Invite Friend via Resend") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = newPassword,
-                        onValueChange = { newPassword = it },
-                        label = { Text(if (isAr) "كلمة المرور الجديدة (6+ أحرف)" else "New Password (6+ chars)") },
-                        visualTransformation = PasswordVisualTransformation(),
+                        value = recipientEmail,
+                        onValueChange = { recipientEmail = it },
+                        label = { Text(strings.emailLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    passwordMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                    OutlinedTextField(
+                        value = inviteCode,
+                        onValueChange = { inviteCode = it.uppercase() },
+                        label = { Text(if (isAr) "كود الدعوة (اختياري)" else "Invite Code (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    statusMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !sending,
+                    onClick = {
+                        sending = true
+                        statusMsg = null
+                        uiScope.launch {
+                            ResendEmailService.sendInviteEmail(
+                                toEmail = recipientEmail,
+                                senderName = profile?.displayName ?: "Dark Chat User",
+                                inviteCode = inviteCode,
+                                isAr = isAr
+                            ).onSuccess { msg ->
+                                sending = false
+                                statusMsg = msg
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                sending = false
+                                statusMsg = "${strings.errorPrefix} ${err.localizedMessage}"
+                            }
+                        }
+                    }
+                ) { Text(if (sending) "..." else strings.send) }
+            },
+            dismissButton = { TextButton(onClick = { showInviteEmailDialog = false }) { Text(strings.close) } }
+        )
+    }
+
+    if (showFirebaseInfo) {
+        val dbId = remember(context) { readFirestoreDatabaseIdOrNull(context) ?: "-" }
+        val clientIdOk = remember(context) { readWebClientIdOrNull(context) != null }
+        AlertDialog(
+            onDismissRequest = { showFirebaseInfo = false },
+            title = { Text(strings.firebaseStatus) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("• Database: $dbId", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• UID: ${profile?.userId ?: "-"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• Google Client: ${if (clientIdOk) "OK" else "MISSING"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    HorizontalDivider()
+                    Text("• Resend API: ${ResendEmailService.maskedKeyStatus()}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• Resend From: ${ResendEmailService.fromEmail()}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    onChangePassword(newPassword) { ok, msg ->
-                        passwordMsg = msg
-                        if (ok) {
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            showPasswordDialog = false
-                            newPassword = ""
-                            passwordMsg = null
-                        }
-                    }
-                }) { Text(strings.save) }
-            },
-            dismissButton = { TextButton(onClick = { showPasswordDialog = false; passwordMsg = null }) { Text(strings.cancel) } }
-        )
-    }
-
-    if (showLocalDbInfo) {
-        var summary by remember { mutableStateOf<LocalDbSummary?>(null) }
-        var backupStatusMsg by remember { mutableStateOf<String?>(null) }
-        var importText by remember { mutableStateOf("") }
-        var showImportField by remember { mutableStateOf(false) }
-
-        LaunchedEffect(showLocalDbInfo) {
-            summary = onLoadDbSummary()
-        }
-        AlertDialog(
-            onDismissRequest = { showLocalDbInfo = false; backupStatusMsg = null; showImportField = false },
-            title = { Text(if (isAr) "قاعدة Room / SQLite والنسخ الاحتياطي" else "Local SQLite DB & JSON Backup") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val s = summary
-                    Text("• Engine: Room 2.7 / SQLite", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    Text("• File: ${s?.dbName ?: AppDatabase.DB_NAME}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    Text("• UID: ${profile?.userId ?: "-"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    HorizontalDivider()
-                    if (s != null) {
-                        Text(
-                            text = if (isAr) {
-                                "• الحسابات: ${s.accountsCount} | المحادثات: ${s.conversationsCount}\n• الرسائل: ${s.messagesCount} | المجتمعات: ${s.communitiesCount}\n• القنوات: ${s.channelsCount} | الحجم: ${s.sizeBytes / 1024} KB"
-                            } else {
-                                "• Accounts: ${s.accountsCount} | Chats: ${s.conversationsCount}\n• Messages: ${s.messagesCount} | Communities: ${s.communitiesCount}\n• Channels: ${s.channelsCount} | Size: ${s.sizeBytes / 1024} KB"
-                            },
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = {
-                                uiScope.launch {
-                                    val json = onExportBackupJson()
-                                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Backup", json))
-                                    backupStatusMsg = if (isAr) "تم نسخ النسخة الاحتياطية JSON إلى الحافظة (${json.length} حرف)." else "JSON backup copied to clipboard (${json.length} chars)."
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (isAr) "نسخ JSON" else "Export", style = MaterialTheme.typography.labelSmall)
-                        }
-                        OutlinedButton(
-                            onClick = { showImportField = !showImportField },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (isAr) "استعادة" else "Import", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    if (showImportField) {
-                        OutlinedTextField(
-                            value = importText,
-                            onValueChange = { importText = it },
-                            label = { Text(if (isAr) "ألصق نسخة JSON الاحتياطية" else "Paste JSON Backup") },
-                            maxLines = 4,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Button(
-                            onClick = {
-                                uiScope.launch {
-                                    onImportBackupJson(importText)
-                                        .onSuccess { restoredCount ->
-                                            backupStatusMsg = if (isAr) "تم استعادة $restoredCount عنصر بنجاح." else "Restored $restoredCount items successfully."
-                                            importText = ""
-                                            summary = onLoadDbSummary()
-                                        }
-                                        .onFailure { err ->
-                                            backupStatusMsg = "${strings.errorPrefix} ${err.localizedMessage}"
-                                        }
-                                }
-                            },
-                            enabled = importText.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (isAr) "تنفيذ الاستعادة" else "Restore Backup")
-                        }
-                    }
-                    backupStatusMsg?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    }
+                    val report = "DB: $dbId\nUID: ${profile?.userId ?: "-"}\nGoogle: ${if (clientIdOk) "OK" else "MISSING"}\nResend: ${ResendEmailService.maskedKeyStatus()}"
+                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("Firebase Status", report))
+                    Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
+                }) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.copyBtn)
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showLocalDbInfo = false; backupStatusMsg = null; showImportField = false }) {
-                    Text(strings.close)
-                }
+            dismissButton = {
+                TextButton(onClick = { showFirebaseInfo = false }) { Text(strings.close) }
             }
         )
     }
