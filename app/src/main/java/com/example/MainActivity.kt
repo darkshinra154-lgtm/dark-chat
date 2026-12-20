@@ -27,16 +27,43 @@ import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.Diversity3
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AddIcCall
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Diversity3
 import androidx.compose.material.icons.rounded.DonutLarge
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.ui.components.InitialsAvatar
+import com.example.ui.screens.LinkedDevicesDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -393,6 +420,7 @@ private fun AuthenticatedAppShell(
     var showGlobalSearch by remember { mutableStateOf(false) }
     var showPinForLocked by remember { mutableStateOf(false) }
     var showLockedFolderDialog by remember { mutableStateOf(false) }
+    var showLinkedDevicesDialog by remember { mutableStateOf(false) }
     var activeDialogType by remember { mutableStateOf<QuickCreateType?>(null) }
     var pendingReport by remember { mutableStateOf<PendingReport?>(null) }
 
@@ -402,44 +430,138 @@ private fun AuthenticatedAppShell(
     val hasUnseenUpdates = (statusesState as? UiState.Success)?.data
         ?.any { it.authorUid != currentUserId && currentUserId !in it.viewerUids } == true
 
-    // Incoming Call Signaling Prompt
+    // Full-screen immersive WhatsApp-style Incoming Call Screen
     activeIncomingCall?.let { incoming ->
-        AlertDialog(
+        val incomingName = incoming.callerName.ifBlank { incoming.peerName }
+        val isVideo = incoming.callType == "video"
+        val pulse = rememberInfiniteTransition(label = "incoming_pulse")
+        val ringScale by pulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.28f,
+            animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
+            label = "incoming_ring"
+        )
+        Dialog(
             onDismissRequest = { vm.respondCallSignal(incoming, "reject") },
-            title = {
-                Text(
-                    if (isAr) {
-                        if (incoming.callType == "video") "مكالمة فيديو واردة" else "مكالمة صوتية واردة"
-                    } else {
-                        if (incoming.callType == "video") "Incoming Video Call" else "Incoming Voice Call"
-                    }
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(incoming.callerName.ifBlank { incoming.peerName }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = if (isAr) "غرفة: ${incoming.roomName} (بث الإشارة عبر الخادم، بدون WebRTC مدمج)"
-                        else "Room: ${incoming.roomName} (server signaling; native WebRTC not bundled)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF0B1014), Color(0xFF103329), Color(0xFF0B1014))
+                        )
                     )
-                }
-            },
-            confirmButton = {
-                Button(onClick = { vm.respondCallSignal(incoming, "accept") }) {
-                    Text(if (isAr) "قبول" else "Accept")
-                }
-            },
-            dismissButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    onClick = { vm.respondCallSignal(incoming, "reject") }
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 24.dp, vertical = 32.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(if (isAr) "رفض" else "Decline")
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xFF1F2C34).copy(alpha = 0.85f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isVideo) Icons.Rounded.Videocam else Icons.Rounded.Call,
+                                    contentDescription = null,
+                                    tint = Color(0xFF21C063),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (isAr) {
+                                        if (isVideo) "مكالمة فيديو واردة" else "مكالمة صوتية واردة"
+                                    } else {
+                                        if (isVideo) "Incoming Video Call" else "Incoming Voice Call"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFFE9EDEF)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = incomingName,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = if (isAr) "غرفة: ${incoming.roomName} • إشارة عبر الخادم" else "Room: ${incoming.roomName} • server signaling",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF8D9AA3)
+                        )
+                    }
+
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(210.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(176.dp)
+                                .scale(ringScale)
+                                .clip(CircleShape)
+                                .background(Color(0xFF21C063).copy(alpha = 0.14f))
+                                .border(1.5.dp, Color(0xFF21C063).copy(alpha = 0.38f), CircleShape)
+                        )
+                        InitialsAvatar(
+                            name = incomingName,
+                            colorHex = if (isVideo) "#008069" else "#1DAA61",
+                            size = 136.dp
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFFEA4335),
+                                modifier = Modifier.size(68.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { vm.respondCallSignal(incoming, "reject") },
+                                    modifier = Modifier.testTag("incoming_call_decline_button")
+                                ) {
+                                    Icon(Icons.Rounded.CallEnd, contentDescription = if (isAr) "رفض" else "Decline", tint = Color.White, modifier = Modifier.size(30.dp))
+                                }
+                            }
+                            Text(if (isAr) "رفض" else "Decline", color = Color(0xFFE9EDEF), style = MaterialTheme.typography.labelLarge)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF21C063),
+                                modifier = Modifier.size(68.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { vm.respondCallSignal(incoming, "accept") },
+                                    modifier = Modifier.testTag("incoming_call_accept_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isVideo) Icons.Rounded.Videocam else Icons.Rounded.Call,
+                                        contentDescription = if (isAr) "قبول" else "Accept",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                            }
+                            Text(if (isAr) "قبول" else "Accept", color = Color(0xFFE9EDEF), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
             }
-        )
+        }
     }
 
     // Full-screen LiveKit Active Call Overlay
@@ -692,39 +814,147 @@ private fun AuthenticatedAppShell(
                             )
                         },
                     actions = {
-                        IconButton(onClick = { activeDialogType = QuickCreateType.STATUS }) {
-                            Icon(Icons.Outlined.CameraAlt, contentDescription = strings.addStatus)
-                        }
-                        IconButton(
-                            onClick = { showSettings = true },
-                            modifier = Modifier.testTag("nav_settings")
-                        ) {
-                            Icon(Icons.Outlined.Settings, contentDescription = strings.tabSettings)
+                        when (currentTab) {
+                            HomeTab.CHATS -> {
+                                IconButton(
+                                    onClick = { showLinkedDevicesDialog = true },
+                                    modifier = Modifier.testTag("home_qr_button")
+                                ) {
+                                    Icon(Icons.Outlined.QrCodeScanner, contentDescription = strings.linkedDevices)
+                                }
+                                IconButton(
+                                    onClick = { activeDialogType = QuickCreateType.STATUS },
+                                    modifier = Modifier.testTag("home_camera_button")
+                                ) {
+                                    Icon(Icons.Outlined.CameraAlt, contentDescription = strings.addStatus)
+                                }
+                            }
+                            HomeTab.UPDATES -> {
+                                IconButton(
+                                    onClick = { showGlobalSearch = true },
+                                    modifier = Modifier.testTag("updates_search_button")
+                                ) {
+                                    Icon(Icons.Outlined.Search, contentDescription = if (isAr) "بحث" else "Search")
+                                }
+                            }
+                            HomeTab.COMMUNITIES -> {
+                                IconButton(
+                                    onClick = { activeDialogType = QuickCreateType.STATUS },
+                                    modifier = Modifier.testTag("communities_camera_button")
+                                ) {
+                                    Icon(Icons.Outlined.CameraAlt, contentDescription = strings.addStatus)
+                                }
+                            }
+                            HomeTab.CALLS -> {
+                                IconButton(
+                                    onClick = { showGlobalSearch = true },
+                                    modifier = Modifier.testTag("calls_search_button")
+                                ) {
+                                    Icon(Icons.Outlined.Search, contentDescription = if (isAr) "بحث" else "Search")
+                                }
+                            }
                         }
                         Box {
-                            IconButton(onClick = { showTopMenu = true }) {
+                            IconButton(
+                                onClick = { showTopMenu = true },
+                                modifier = Modifier.testTag("top_more_menu_button")
+                            ) {
                                 Icon(Icons.Outlined.MoreVert, contentDescription = "Menu")
                             }
                             DropdownMenu(
                                 expanded = showTopMenu,
                                 onDismissRequest = { showTopMenu = false }
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text(strings.quickNewGroup) },
-                                    leadingIcon = { Icon(Icons.Outlined.Groups, null) },
-                                    onClick = {
-                                        showTopMenu = false
-                                        activeDialogType = QuickCreateType.GROUP
+                                when (currentTab) {
+                                    HomeTab.CHATS -> {
+                                        DropdownMenuItem(
+                                            text = { Text(strings.quickNewGroup) },
+                                            leadingIcon = { Icon(Icons.Outlined.Groups, null) },
+                                            onClick = {
+                                                showTopMenu = false
+                                                activeDialogType = QuickCreateType.GROUP
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(strings.quickNewCommunity) },
+                                            leadingIcon = { Icon(Icons.Outlined.Diversity3, null) },
+                                            onClick = {
+                                                showTopMenu = false
+                                                activeDialogType = QuickCreateType.COMMUNITY
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(strings.quickNewChannel) },
+                                            leadingIcon = { Icon(Icons.Outlined.Campaign, null) },
+                                            onClick = {
+                                                showTopMenu = false
+                                                activeDialogType = QuickCreateType.CHANNEL
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(strings.quickJoinInvite) },
+                                            leadingIcon = { Icon(Icons.Outlined.Key, null) },
+                                            onClick = {
+                                                showTopMenu = false
+                                                activeDialogType = QuickCreateType.JOIN_INVITE
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(if (isAr) "بحث شامل في الخادم" else "Global Server Search") },
+                                            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                                            onClick = {
+                                                showTopMenu = false
+                                                showGlobalSearch = true
+                                            }
+                                        )
                                     }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(strings.quickJoinInvite) },
-                                    leadingIcon = { Icon(Icons.Outlined.Key, null) },
-                                    onClick = {
-                                        showTopMenu = false
-                                        activeDialogType = QuickCreateType.JOIN_INVITE
+                                    HomeTab.UPDATES -> {
+                                        DropdownMenuItem(
+                                            text = { Text(strings.quickNewChannel) },
+                                            leadingIcon = { Icon(Icons.Outlined.Campaign, null) },
+                                            onClick = {
+                                                showTopMenu = false
+                                                activeDialogType = QuickCreateType.CHANNEL
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(strings.addStatus) },
+                                            leadingIcon = { Icon(Icons.Outlined.CameraAlt, null) },
+                                            onClick = {
+                                                showTopMenu = false
+                                                activeDialogType = QuickCreateType.STATUS
+                                            }
+                                        )
                                     }
-                                )
+                                    HomeTab.COMMUNITIES -> {
+                                        DropdownMenuItem(
+                                            text = { Text(strings.quickNewCommunity) },
+                                            leadingIcon = { Icon(Icons.Outlined.Diversity3, null) },
+                                            onClick = {
+                                                showTopMenu = false
+                                                activeDialogType = QuickCreateType.COMMUNITY
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(strings.quickJoinInvite) },
+                                            leadingIcon = { Icon(Icons.Outlined.Key, null) },
+                                            onClick = {
+                                                showTopMenu = false
+                                                activeDialogType = QuickCreateType.JOIN_INVITE
+                                            }
+                                        )
+                                    }
+                                    HomeTab.CALLS -> {
+                                        DropdownMenuItem(
+                                            text = { Text(if (isAr) "مكالمة جديدة" else "New Call") },
+                                            leadingIcon = { Icon(Icons.Outlined.Call, null) },
+                                            onClick = {
+                                                showTopMenu = false
+                                                showNewCallDialog = true
+                                            }
+                                        )
+                                    }
+                                }
                                 if (isAdmin) {
                                     DropdownMenuItem(
                                         text = { Text(strings.adminCenter) },
@@ -736,11 +966,11 @@ private fun AuthenticatedAppShell(
                                     )
                                 }
                                 DropdownMenuItem(
-                                    text = { Text(if (isAr) "بحث شامل في الخادم" else "Global Server Search") },
-                                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                                    text = { Text(strings.linkedDevices) },
+                                    leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) },
                                     onClick = {
                                         showTopMenu = false
-                                        showGlobalSearch = true
+                                        showLinkedDevicesDialog = true
                                     }
                                 )
                                 DropdownMenuItem(
@@ -749,7 +979,8 @@ private fun AuthenticatedAppShell(
                                     onClick = {
                                         showTopMenu = false
                                         showSettings = true
-                                    }
+                                    },
+                                    modifier = Modifier.testTag("nav_settings")
                                 )
                             }
                         }
@@ -779,6 +1010,20 @@ private fun AuthenticatedAppShell(
                                 contentDescription = if (isAr) "بحث شامل" else "Global Search"
                             )
                         }
+                    } else if (currentTab == HomeTab.UPDATES) {
+                        SmallFloatingActionButton(
+                            onClick = { activeDialogType = QuickCreateType.STATUS },
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
+                            modifier = Modifier.testTag("updates_text_status_fab")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = if (isAr) "حالة نصية" else "Text Status"
+                            )
+                        }
                     }
                     FloatingActionButton(
                         onClick = {
@@ -796,8 +1041,8 @@ private fun AuthenticatedAppShell(
                     ) {
                         Icon(
                             imageVector = when (currentTab) {
-                                HomeTab.CHATS -> Icons.Rounded.Add
-                                HomeTab.UPDATES -> Icons.Rounded.AddPhotoAlternate
+                                HomeTab.CHATS -> Icons.Rounded.AddComment
+                                HomeTab.UPDATES -> Icons.Rounded.PhotoCamera
                                 HomeTab.COMMUNITIES -> Icons.Rounded.GroupAdd
                                 HomeTab.CALLS -> Icons.Rounded.AddIcCall
                             },
@@ -897,8 +1142,21 @@ private fun AuthenticatedAppShell(
                         HomeTab.CHATS -> ChatsTab(
                             conversationsState = conversationsState,
                             currentUserId = currentUserId,
+                            directory = publicDirectory,
                             lockedChatIds = lockedChatIds,
                             onOpenConversation = { vm.openConversation(it.id) },
+                            onStartVoiceCall = { conv ->
+                                val peer = conv.memberUids.firstOrNull { it != currentUserId }.orEmpty()
+                                val room = "chat-${conv.id.takeLast(8)}"
+                                if (peer.isNotBlank()) vm.startCallSignal(peer, conv.title, "voice", room)
+                                vm.startLiveKitCall(conv.title, "voice", room, peer)
+                            },
+                            onStartVideoCall = { conv ->
+                                val peer = conv.memberUids.firstOrNull { it != currentUserId }.orEmpty()
+                                val room = "chat-${conv.id.takeLast(8)}"
+                                if (peer.isNotBlank()) vm.startCallSignal(peer, conv.title, "video", room)
+                                vm.startLiveKitCall(conv.title, "video", room, peer)
+                            },
                             onTogglePin = { vm.updateConversationFlags(it.id, pinned = !it.pinnedFlag) },
                             onToggleMute = { vm.updateConversationFlags(it.id, muted = !it.mutedFlag) },
                             onToggleFavorite = { vm.updateConversationFlags(it.id, favorite = !it.favoriteFlag) },
@@ -927,6 +1185,7 @@ private fun AuthenticatedAppShell(
                             channelPostsState = activeChannelPostsState,
                             currentUserId = currentUserId,
                             onAddStatus = { activeDialogType = QuickCreateType.STATUS },
+                            onCreateChannel = { activeDialogType = QuickCreateType.CHANNEL },
                             onViewStatus = { status, react -> vm.markStatusViewed(status, react) },
                             onDeleteStatus = { vm.deleteStatus(it) },
                             onOpenChannel = { vm.openChannel(it) },
@@ -1055,45 +1314,60 @@ private fun AuthenticatedAppShell(
         )
     }
 
+    if (showLinkedDevicesDialog) {
+        LinkedDevicesDialog(
+            devices = devices,
+            isAr = isAr,
+            onCreateChallenge = { vm.createLinkChallenge() },
+            onApproveCode = { code -> vm.approveLinkCode(code) },
+            onAddManualDevice = { vm.linkNewDevice(it) },
+            onRevokeDevice = { vm.revokeDevice(it) },
+            onDismiss = { showLinkedDevicesDialog = false }
+        )
+    }
+
     if (showLockedFolderDialog) {
         val lockedList = allConversations.filter { it.id in lockedChatIds }
         AlertDialog(
             onDismissRequest = { showLockedFolderDialog = false },
-            title = { Text(if (isAr) "المحادثات المقفلة (${lockedList.size})" else "Locked Chats (${lockedList.size})") },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (isAr) "المحادثات المقفلة (${lockedList.size})" else "Locked Chats (${lockedList.size})", fontWeight = FontWeight.Bold) },
             text = {
                 if (lockedList.isEmpty()) {
-                    Text(if (isAr) "لا توجد محادثات مقفلة." else "No locked chats.")
+                    Text(if (isAr) "لا توجد محادثات مقفلة." else "No locked chats.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        lockedList.forEach { c ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth()
+                    Column {
+                        lockedList.forEachIndexed { idx, c ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(c.title, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                                    Row {
-                                        TextButton(onClick = {
-                                            showLockedFolderDialog = false
-                                            vm.openConversation(c.id)
-                                        }) { Text(if (isAr) "فتح" else "Open") }
-                                        TextButton(onClick = {
-                                            shellScope.launch { prefs.setLockedChatIds(lockedChatIds - c.id) }
-                                        }) { Text(if (isAr) "إلغاء" else "Unlock") }
+                                InitialsAvatar(name = c.title, colorHex = c.avatarColorHex, size = 40.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(c.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    if (c.lastMessageText.isNotBlank()) {
+                                        Text(c.lastMessageText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     }
                                 }
+                                TextButton(onClick = {
+                                    showLockedFolderDialog = false
+                                    vm.openConversation(c.id)
+                                }) { Text(if (isAr) "فتح" else "Open") }
+                                TextButton(onClick = {
+                                    shellScope.launch { prefs.setLockedChatIds(lockedChatIds - c.id) }
+                                }) { Text(if (isAr) "فك" else "Unlock", color = MaterialTheme.colorScheme.error) }
                             }
+                            if (idx < lockedList.lastIndex) WhatsAppHairlineDivider(startIndent = 50.dp)
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showLockedFolderDialog = false }) { Text(strings.close) }
+                Button(
+                    shape = RoundedCornerShape(999.dp),
+                    onClick = { showLockedFolderDialog = false }
+                ) { Text(strings.close) }
             }
         )
     }

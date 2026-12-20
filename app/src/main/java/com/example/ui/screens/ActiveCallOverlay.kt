@@ -30,15 +30,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.Intent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.ButtonDefaults
@@ -133,26 +137,55 @@ fun ActiveCallOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top WhatsApp-style minimal privacy pill + peer name
+            // Top WhatsApp-style bar (Collapse | Privacy pill | Share Room) + peer name
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = Color(0xFF1F2C34).copy(alpha = 0.85f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Surface(shape = CircleShape, color = Color(0xFF1F2C34).copy(alpha = 0.72f), modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = onEndCall) {
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = if (isAr) "إغلاق" else "Close", tint = Color.White)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFF1F2C34).copy(alpha = 0.85f)
                     ) {
-                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color(0xFF21C063), modifier = Modifier.size(14.dp))
-                        Text(
-                            text = if (isAr) "إشارة LiveKit الموقّعة" else "Signed LiveKit Signaling",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFE9EDEF)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color(0xFF21C063), modifier = Modifier.size(14.dp))
+                            Text(
+                                text = if (isAr) "إشارة LiveKit الموقّعة" else "Signed LiveKit Signaling",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFE9EDEF)
+                            )
+                        }
+                    }
+                    Surface(shape = CircleShape, color = Color(0xFF1F2C34).copy(alpha = 0.72f), modifier = Modifier.size(48.dp)) {
+                        IconButton(
+                            onClick = {
+                                val roomText = call.roomName.ifBlank { call.peerName }
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        if (isAr) "انضم لمكالمتي على Dark Chat — غرفة: $roomText" else "Join my Dark Chat call — room: $roomText"
+                                    )
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة الغرفة" else "Share room")) }
+                            },
+                            modifier = Modifier.testTag("active_call_share_button")
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = if (isAr) "مشاركة" else "Share", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = call.peerName,
                     style = MaterialTheme.typography.headlineMedium,
@@ -273,7 +306,7 @@ fun ActiveCallOverlay(
                 }
             }
 
-            // Bottom floating WhatsApp call dock
+            // Bottom floating WhatsApp 5-button call dock
             Surface(
                 shape = RoundedCornerShape(36.dp),
                 color = Color(0xFF1F2C34).copy(alpha = 0.94f),
@@ -282,21 +315,27 @@ fun ActiveCallOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 10.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CallDockButton(
-                        active = speaker,
-                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = "Speaker",
-                        onClick = { speaker = !speaker }
+                        active = showTokenDetails,
+                        icon = Icons.Rounded.MoreHoriz,
+                        contentDescription = if (isAr) "تفاصيل الغرفة" else "Room details",
+                        onClick = { showTokenDetails = !showTokenDetails }
                     )
                     CallDockButton(
                         active = cameraOn,
                         icon = if (cameraOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
                         contentDescription = "Camera",
                         onClick = { cameraOn = !cameraOn }
+                    )
+                    CallDockButton(
+                        active = speaker,
+                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = "Speaker",
+                        onClick = { speaker = !speaker }
                     )
                     CallDockButton(
                         active = muted,
@@ -307,13 +346,13 @@ fun ActiveCallOverlay(
                     Surface(
                         shape = CircleShape,
                         color = Color(0xFFEA4335),
-                        modifier = Modifier.size(60.dp)
+                        modifier = Modifier.size(56.dp)
                     ) {
                         IconButton(
                             onClick = onEndCall,
                             modifier = Modifier.testTag("active_call_end_button")
                         ) {
-                            Icon(Icons.Rounded.CallEnd, contentDescription = "End Call", tint = Color.White, modifier = Modifier.size(28.dp))
+                            Icon(Icons.Rounded.CallEnd, contentDescription = "End Call", tint = Color.White, modifier = Modifier.size(26.dp))
                         }
                     }
                 }

@@ -46,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import com.example.data.PublicProfile
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AvatarColors
@@ -60,21 +62,41 @@ fun QuickCreateSheet(
     onSelect: (QuickCreateType) -> Unit
 ) {
     val strings = LocalStrings.current
+    val isAr = strings.filterAll == "الكل"
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.padding(bottom = 28.dp)) {
             Text(
                 text = strings.quickCreateTitle,
                 style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
             )
             WhatsAppHairlineDivider()
-            QuickActionRow(Icons.Outlined.ChatBubbleOutline, Color(0xFF1DAA61), strings.quickNewChat) { onSelect(QuickCreateType.CHAT) }
-            QuickActionRow(Icons.Outlined.Groups, Color(0xFF008069), strings.quickNewGroup) { onSelect(QuickCreateType.GROUP) }
-            QuickActionRow(Icons.Outlined.Diversity3, Color(0xFF0284C7), strings.quickNewCommunity) { onSelect(QuickCreateType.COMMUNITY) }
-            QuickActionRow(Icons.Outlined.Campaign, Color(0xFF8B5CF6), strings.quickNewChannel) { onSelect(QuickCreateType.CHANNEL) }
-            QuickActionRow(Icons.Outlined.AutoStories, Color(0xFFF59E0B), strings.quickNewStatus) { onSelect(QuickCreateType.STATUS) }
+            QuickActionRow(
+                Icons.Outlined.ChatBubbleOutline, Color(0xFF1DAA61), strings.quickNewChat,
+                if (isAr) "ابدأ محادثة مباشرة فورية" else "Start a direct conversation"
+            ) { onSelect(QuickCreateType.CHAT) }
+            QuickActionRow(
+                Icons.Outlined.Groups, Color(0xFF008069), strings.quickNewGroup,
+                if (isAr) "مجموعة مع استطلاعات وفعاليات" else "Group with polls & events"
+            ) { onSelect(QuickCreateType.GROUP) }
+            QuickActionRow(
+                Icons.Outlined.Diversity3, Color(0xFF0284C7), strings.quickNewCommunity,
+                if (isAr) "اجمع مجموعاتك في مكان واحد" else "Organize topic-based groups"
+            ) { onSelect(QuickCreateType.COMMUNITY) }
+            QuickActionRow(
+                Icons.Outlined.Campaign, Color(0xFF8B5CF6), strings.quickNewChannel,
+                if (isAr) "بث التحديثات للمتابعين" else "Broadcast updates to followers"
+            ) { onSelect(QuickCreateType.CHANNEL) }
+            QuickActionRow(
+                Icons.Outlined.AutoStories, Color(0xFFF59E0B), strings.quickNewStatus,
+                if (isAr) "شارك حالة تختفي خلال 24 ساعة" else "Share a 24h status update"
+            ) { onSelect(QuickCreateType.STATUS) }
             WhatsAppHairlineDivider(startIndent = 72.dp)
-            QuickActionRow(Icons.Outlined.Key, MaterialTheme.colorScheme.primary, strings.quickJoinInvite) { onSelect(QuickCreateType.JOIN_INVITE) }
+            QuickActionRow(
+                Icons.Outlined.Key, MaterialTheme.colorScheme.primary, strings.quickJoinInvite,
+                if (isAr) "ادخل باستخدام كود الدعوة" else "Join with an invite code"
+            ) { onSelect(QuickCreateType.JOIN_INVITE) }
         }
     }
 }
@@ -84,30 +106,39 @@ private fun QuickActionRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     tint: Color,
     label: String,
+    subtitle: String,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Surface(
             shape = CircleShape,
             color = tint.copy(alpha = 0.14f),
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(44.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
             }
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -126,20 +157,25 @@ fun CreateConversationDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isGroup) strings.quickNewGroup else strings.quickNewChat) },
+        shape = RoundedCornerShape(24.dp),
+        title = { Text(if (isGroup) strings.quickNewGroup else strings.quickNewChat, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text(strings.groupTitleLabel) },
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = desc,
                     onValueChange = { desc = it },
                     label = { Text(strings.descriptionLabel) },
-                    maxLines = 2
+                    maxLines = 2,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 if (!isGroup) {
                     Text(strings.selectContactLabel, style = MaterialTheme.typography.labelMedium)
@@ -157,6 +193,7 @@ fun CreateConversationDialog(
                                         selectedPeer = user
                                         if (title.isBlank()) title = user.displayName
                                     },
+                                    shape = RoundedCornerShape(999.dp),
                                     label = { Text(user.displayName) }
                                 )
                             }
@@ -167,12 +204,15 @@ fun CreateConversationDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (title.isNotBlank()) {
-                    onCreate(title.trim(), selectedPeer?.userId, desc.trim(), selectedColor)
-                    onDismiss()
+            Button(
+                shape = RoundedCornerShape(999.dp),
+                onClick = {
+                    if (title.isNotBlank()) {
+                        onCreate(title.trim(), selectedPeer?.userId, desc.trim(), selectedColor)
+                        onDismiss()
+                    }
                 }
-            }) { Text(strings.create) }
+            ) { Text(strings.create) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
     )
@@ -191,22 +231,26 @@ fun CreateCommunityDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.quickNewCommunity) },
+        shape = RoundedCornerShape(24.dp),
+        title = { Text(strings.quickNewCommunity, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(strings.groupTitleLabel) }, singleLine = true)
-                OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text(strings.descriptionLabel) }, maxLines = 2)
-                OutlinedTextField(value = announcement, onValueChange = { announcement = it }, label = { Text(strings.announcementLabel) }, maxLines = 2)
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(strings.groupTitleLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text(strings.descriptionLabel) }, maxLines = 2, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = announcement, onValueChange = { announcement = it }, label = { Text(strings.announcementLabel) }, maxLines = 2, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                 ColorPickerRow(AvatarColors, selectedColor) { selectedColor = it }
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (name.isNotBlank()) {
-                    onCreate(name.trim(), desc.trim(), announcement.trim(), selectedColor)
-                    onDismiss()
+            Button(
+                shape = RoundedCornerShape(999.dp),
+                onClick = {
+                    if (name.isNotBlank()) {
+                        onCreate(name.trim(), desc.trim(), announcement.trim(), selectedColor)
+                        onDismiss()
+                    }
                 }
-            }) { Text(strings.create) }
+            ) { Text(strings.create) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
     )
@@ -225,22 +269,26 @@ fun CreateChannelDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.quickNewChannel) },
+        shape = RoundedCornerShape(24.dp),
+        title = { Text(strings.quickNewChannel, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(strings.groupTitleLabel) }, singleLine = true)
-                OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text(strings.descriptionLabel) }, maxLines = 2)
-                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text(strings.categoryLabel) }, singleLine = true)
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(strings.groupTitleLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text(strings.descriptionLabel) }, maxLines = 2, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text(strings.categoryLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                 ColorPickerRow(AvatarColors, selectedColor) { selectedColor = it }
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (name.isNotBlank()) {
-                    onCreate(name.trim(), desc.trim(), category.trim(), selectedColor)
-                    onDismiss()
+            Button(
+                shape = RoundedCornerShape(999.dp),
+                onClick = {
+                    if (name.isNotBlank()) {
+                        onCreate(name.trim(), desc.trim(), category.trim(), selectedColor)
+                        onDismiss()
+                    }
                 }
-            }) { Text(strings.create) }
+            ) { Text(strings.create) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
     )
@@ -258,11 +306,12 @@ fun CreateStatusDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.quickNewStatus) },
+        shape = RoundedCornerShape(24.dp),
+        title = { Text(strings.quickNewStatus, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = parseHexColor(bgHex, Color(0xFF0B3F36)),
                     modifier = Modifier.fillMaxWidth().height(92.dp)
                 ) {
@@ -280,23 +329,28 @@ fun CreateStatusDialog(
                     value = caption,
                     onValueChange = { caption = it },
                     label = { Text(strings.statusCaptionLabel) },
-                    maxLines = 4
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 ColorPickerRow(StatusBgPresets, bgHex) { bgHex = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("everyone" to strings.optEveryone, "contacts" to strings.optContacts).forEach { (k, label) ->
-                        FilterChip(selected = privacy == k, onClick = { privacy = k }, label = { Text(label) })
+                        FilterChip(selected = privacy == k, onClick = { privacy = k }, shape = RoundedCornerShape(999.dp), label = { Text(label) })
                     }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (caption.isNotBlank()) {
-                    onCreate(caption.trim(), bgHex, privacy)
-                    onDismiss()
+            Button(
+                shape = RoundedCornerShape(999.dp),
+                onClick = {
+                    if (caption.isNotBlank()) {
+                        onCreate(caption.trim(), bgHex, privacy)
+                        onDismiss()
+                    }
                 }
-            }) { Text(strings.send) }
+            ) { Text(strings.send) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
     )
@@ -312,7 +366,8 @@ fun JoinByInviteCodeDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.joinByCodeTitle) },
+        shape = RoundedCornerShape(24.dp),
+        title = { Text(strings.joinByCodeTitle, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -322,12 +377,14 @@ fun JoinByInviteCodeDialog(
                     placeholder = { Text(strings.joinByCodeHint) },
                     leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null) },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
             Button(
+                shape = RoundedCornerShape(999.dp),
                 onClick = {
                     val clean = code.trim().uppercase()
                     if (clean.length >= 4) {

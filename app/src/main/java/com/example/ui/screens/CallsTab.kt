@@ -62,9 +62,20 @@ import com.example.ui.components.WhatsAppSectionGap
 import com.example.ui.components.formatTimestamp
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
+import android.content.Intent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.automirrored.rounded.CallReceived
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.platform.LocalContext
 import com.example.ui.theme.DarkChatThemeDefaults
 
 private enum class CallFilter { ALL, VOICE, VIDEO }
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 
 @Composable
 fun CallsTab(
@@ -79,9 +90,11 @@ fun CallsTab(
     onOpenNewCallDialog: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val context = LocalContext.current
     val extras = DarkChatThemeDefaults.colors
     val isAr = language == AppLanguage.AR
     var filter by remember { mutableStateOf(CallFilter.ALL) }
+    var selectedLogForActions by remember { mutableStateOf<CallLog?>(null) }
 
     val allLogs = (callLogsState as? UiState.Success)?.data ?: emptyList()
     val filtered by remember(allLogs, filter) {
@@ -138,6 +151,22 @@ fun CallsTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                IconButton(
+                    onClick = {
+                        val room = "darkchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(
+                                Intent.EXTRA_TEXT,
+                                if (isAr) "انضم لمكالمتي على Dark Chat — غرفة: $room" else "Join my Dark Chat call — room: $room"
+                            )
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة رابط المكالمة" else "Share call link")) }
+                    },
+                    modifier = Modifier.testTag("share_call_link_button")
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = if (isAr) "مشاركة الرابط" else "Share link", tint = MaterialTheme.colorScheme.primary)
+                }
             }
         }
 
@@ -173,7 +202,7 @@ fun CallsTab(
                                 name = person.displayName,
                                 colorHex = person.avatarColorHex,
                                 size = 54.dp,
-                                onlineDot = true
+                                onlineDot = person.onlineState.equals("online", ignoreCase = true)
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
@@ -239,11 +268,18 @@ fun CallsTab(
                     }
                 } else {
                     items(filtered, key = { it.id }) { log ->
+                        val isMissed = log.statusLabel.contains("miss", ignoreCase = true) ||
+                            log.statusLabel.contains("reject", ignoreCase = true) ||
+                            log.statusLabel.contains("فائت", ignoreCase = true)
+                        val isIncoming = log.direction.equals("incoming", ignoreCase = true)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onStartLiveCall(log.peerName, log.callType, "", log.peerUid) }
-                                .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                                .combinedClickable(
+                                    onClick = { onStartLiveCall(log.peerName, log.callType, "", log.peerUid) },
+                                    onLongClick = { selectedLogForActions = log }
+                                )
+                                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             InitialsAvatar(
@@ -257,6 +293,7 @@ fun CallsTab(
                                     text = log.peerName,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Medium,
+                                    color = if (isMissed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -265,9 +302,9 @@ fun CallsTab(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.CallMade,
+                                        imageVector = if (isIncoming) Icons.AutoMirrored.Rounded.CallReceived else Icons.AutoMirrored.Rounded.CallMade,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = if (isMissed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
@@ -288,18 +325,48 @@ fun CallsTab(
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
-                            IconButton(onClick = { onDeleteCall(log.id) }) {
-                                Icon(
-                                    Icons.Outlined.Delete,
-                                    contentDescription = strings.delete,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
                         }
                         WhatsAppHairlineDivider(startIndent = 79.dp)
                     }
                 }
+            }
+        }
+    }
+
+    selectedLogForActions?.let { log ->
+        ModalBottomSheet(onDismissRequest = { selectedLogForActions = null }) {
+            Column(modifier = Modifier.padding(bottom = 28.dp)) {
+                Text(
+                    text = log.peerName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                )
+                WhatsAppHairlineDivider()
+                ListItem(
+                    headlineContent = { Text(if (isAr) "مكالمة صوتية" else "Voice Call") },
+                    leadingContent = { Icon(Icons.Outlined.Call, null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.clickable {
+                        onStartLiveCall(log.peerName, "voice", "", log.peerUid)
+                        selectedLogForActions = null
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text(if (isAr) "مكالمة فيديو" else "Video Call") },
+                    leadingContent = { Icon(Icons.Outlined.Videocam, null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.clickable {
+                        onStartLiveCall(log.peerName, "video", "", log.peerUid)
+                        selectedLogForActions = null
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text(strings.delete, color = MaterialTheme.colorScheme.error) },
+                    leadingContent = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                    modifier = Modifier.clickable {
+                        onDeleteCall(log.id)
+                        selectedLogForActions = null
+                    }
+                )
             }
         }
     }

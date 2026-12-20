@@ -29,7 +29,9 @@ import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Diversity3
 import androidx.compose.material.icons.outlined.Groups
+import android.content.Intent
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Diversity3
@@ -358,14 +360,32 @@ fun CommunitiesTab(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(community.inviteCode, fontFamily = JetBrainsMonoFamily, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
-                            TextButton(onClick = {
-                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cb.setPrimaryClip(ClipData.newPlainText("Community Invite", community.inviteCode))
-                                Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
-                            }) {
-                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(strings.copyBtn)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cb.setPrimaryClip(ClipData.newPlainText("Community Invite", community.inviteCode))
+                                    Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
+                                }) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(strings.copyBtn)
+                                }
+                                TextButton(onClick = {
+                                    val isAr = strings.filterAll == "الكل"
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(
+                                            Intent.EXTRA_TEXT,
+                                            if (isAr) "انضم لمجتمع \"${community.name}\" على Dark Chat\nكود الدعوة: ${community.inviteCode}"
+                                            else "Join \"${community.name}\" on Dark Chat\nInvite code: ${community.inviteCode}"
+                                        )
+                                    }
+                                    runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة كود المجتمع" else "Share invite")) }
+                                }) {
+                                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (strings.filterAll == "الكل") "مشاركة" else "Share")
+                                }
                             }
                         }
                     }

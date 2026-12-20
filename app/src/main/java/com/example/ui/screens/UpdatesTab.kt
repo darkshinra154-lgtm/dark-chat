@@ -90,6 +90,22 @@ import com.example.ui.components.formatTimestamp
 import com.example.ui.components.parseHexColor
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.DarkChatThemeDefaults
+import android.content.Intent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
+import com.example.ui.components.WhatsAppBubbleShape
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
@@ -101,6 +117,7 @@ fun UpdatesTab(
     channelPostsState: UiState<List<ChannelPost>>,
     currentUserId: String,
     onAddStatus: () -> Unit,
+    onCreateChannel: () -> Unit = {},
     onViewStatus: (StatusUpdate, Boolean) -> Unit,
     onDeleteStatus: (String) -> Unit,
     onOpenChannel: (String?) -> Unit,
@@ -159,7 +176,7 @@ fun UpdatesTab(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 104.dp)
     ) {
-        // Official WhatsApp Status section
+        // Official WhatsApp 2025 vertical Status preview cards
         item(key = "status_section") {
             Text(
                 text = strings.statusesTitle,
@@ -169,58 +186,95 @@ fun UpdatesTab(
             )
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item(key = "my_status_tile") {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
-                            .width(72.dp)
+                            .width(92.dp)
+                            .height(136.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable { onAddStatus() }
                             .testTag("add_status_tile")
                     ) {
-                        InitialsAvatar(
-                            name = strings.addStatus,
-                            colorHex = "#1F2C33",
-                            size = 64.dp,
-                            showAddBadge = true
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (strings.filterAll == "الكل") "حالتي" else "My Status",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Box(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+                            Box(modifier = Modifier.align(Alignment.TopStart)) {
+                                InitialsAvatar(
+                                    name = strings.addStatus,
+                                    colorHex = "#1F2C33",
+                                    size = 42.dp,
+                                    showAddBadge = true
+                                )
+                            }
+                            Text(
+                                text = if (strings.filterAll == "الكل") "إضافة حالة" else "Add status",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.BottomStart)
+                            )
+                        }
                     }
                 }
                 items(statuses.indices.toList(), key = { statuses[it].id }) { idx ->
                     val status = statuses[idx]
                     val isViewed = status.authorUid == currentUserId || currentUserId in status.viewerUids
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    val bgBase = parseHexColor(status.bgColorHex, Color(0xFF134D37))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = bgBase,
+                        border = BorderStroke(
+                            width = if (isViewed) 1.dp else 2.dp,
+                            color = if (isViewed) extras.viewedRing.copy(alpha = 0.6f) else MaterialTheme.colorScheme.primary
+                        ),
                         modifier = Modifier
-                            .width(72.dp)
+                            .width(92.dp)
+                            .height(136.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable {
                                 viewingStatusIndex = idx
                                 onViewStatus(status, false)
                             }
                     ) {
-                        InitialsAvatar(
-                            name = status.authorName,
-                            colorHex = status.bgColorHex,
-                            size = 64.dp,
-                            ringColor = if (isViewed) extras.viewedRing else MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = status.authorName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isViewed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(bgBase.copy(alpha = 0.9f), Color(0xAA0B1014))
+                                    )
+                                )
+                                .padding(8.dp)
+                        ) {
+                            InitialsAvatar(
+                                name = status.authorName,
+                                colorHex = status.bgColorHex,
+                                size = 34.dp,
+                                ringColor = if (isViewed) extras.viewedRing else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.align(Alignment.TopStart)
+                            )
+                            Text(
+                                text = status.caption,
+                                color = Color.White.copy(alpha = 0.9f),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+                            Text(
+                                text = status.authorName,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.BottomStart)
+                            )
+                        }
                     }
                 }
             }
@@ -237,52 +291,74 @@ fun UpdatesTab(
             WhatsAppSectionGap()
         }
 
-        // Official WhatsApp Channels section header + search + category pills
+        // Official WhatsApp Channels section header + Create button + sleek search pill
         item(key = "channels_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = strings.channelsTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "${allChannels.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.channelsTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(
+                            text = "${allChannels.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onCreateChannel,
+                    modifier = Modifier.testTag("create_channel_inline_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (strings.filterAll == "الكل") "إنشاء" else "Create", fontWeight = FontWeight.SemiBold)
+                }
             }
             if (allChannels.isNotEmpty()) {
-                OutlinedTextField(
-                    value = channelSearch,
-                    onValueChange = { channelSearch = it },
-                    placeholder = { Text(strings.searchPlaceholder, style = MaterialTheme.typography.bodyMedium) },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (channelSearch.isNotEmpty()) {
-                            IconButton(onClick = { channelSearch = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = strings.close)
-                            }
-                        }
-                    },
-                    singleLine = true,
+                Surface(
                     shape = RoundedCornerShape(999.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedContainerColor = extras.searchPill,
-                        focusedContainerColor = extras.searchPill,
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                    ),
+                    color = extras.searchPill,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .testTag("channels_search_input")
-                )
+                        .height(42.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (channelSearch.isEmpty()) {
+                                Text(strings.searchPlaceholder, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
+                            BasicTextField(
+                                value = channelSearch,
+                                onValueChange = { channelSearch = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth().testTag("channels_search_input")
+                            )
+                        }
+                        if (channelSearch.isNotEmpty()) {
+                            IconButton(onClick = { channelSearch = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = strings.close, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -401,13 +477,31 @@ fun UpdatesTab(
         }
     }
 
-    // Full-screen immersive official WhatsApp-style Status Viewer Dialog
+    // Full-screen immersive official WhatsApp-style Status Viewer Dialog with auto-advance & emoji reactions
     if (viewingStatusIndex in statuses.indices) {
         val status = statuses[viewingStatusIndex]
         val hoursLeft = if (status.expiresAtMillis > 0L) {
             max(1L, ((status.expiresAtMillis - System.currentTimeMillis()) / 3_600_000L))
         } else 24L
         val bgBase = parseHexColor(status.bgColorHex, Color(0xFF134D37))
+        var isPaused by remember(viewingStatusIndex) { mutableStateOf(false) }
+        val progress = remember(viewingStatusIndex) { Animatable(0f) }
+
+        LaunchedEffect(viewingStatusIndex, isPaused) {
+            if (!isPaused) {
+                val remaining = ((1f - progress.value) * 5500f).toInt().coerceAtLeast(100)
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = remaining, easing = LinearEasing)
+                )
+                if (viewingStatusIndex < statuses.lastIndex) {
+                    viewingStatusIndex += 1
+                    onViewStatus(statuses[viewingStatusIndex], false)
+                } else {
+                    viewingStatusIndex = -1
+                }
+            }
+        }
 
         Dialog(
             onDismissRequest = { viewingStatusIndex = -1 },
@@ -428,7 +522,7 @@ fun UpdatesTab(
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                // Top segmented progress bar strip + author header
+                // Top animated segmented progress bar strip + author header
                 Column(
                     modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -438,16 +532,26 @@ fun UpdatesTab(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         statuses.indices.forEach { i ->
+                            val fillFraction = when {
+                                i < viewingStatusIndex -> 1f
+                                i == viewingStatusIndex -> progress.value
+                                else -> 0f
+                            }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(2.5.dp)
+                                    .height(3.dp)
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(
-                                        if (i <= viewingStatusIndex) Color.White
-                                        else Color.White.copy(alpha = 0.3f)
-                                    )
-                            )
+                                    .background(Color.White.copy(alpha = 0.3f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(fillFraction)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.White)
+                                )
+                            }
                         }
                     }
                     Row(
@@ -465,6 +569,13 @@ fun UpdatesTab(
                                 text = "${formatTimestamp(status.createdAt)} • ${hoursLeft}h ${strings.statusExpiresIn}",
                                 color = Color.White.copy(alpha = 0.78f),
                                 style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        IconButton(onClick = { isPaused = !isPaused }) {
+                            Icon(
+                                imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                contentDescription = if (isPaused) "Resume" else "Pause",
+                                tint = Color.White
                             )
                         }
                         if (status.authorUid == currentUserId) {
@@ -528,27 +639,51 @@ fun UpdatesTab(
                     }
                 }
 
-                // Bottom views + heart reaction dock
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = Color.Black.copy(alpha = 0.42f),
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                // Bottom quick emoji reactions + views dock
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon(Icons.Outlined.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Text(status.viewerUids.size.toString(), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        listOf("😂", "😮", "😍", "👏", "🔥", "❤️").forEach { emoji ->
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.42f),
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onViewStatus(status, true) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(emoji, style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color(0xFFFF6B81), modifier = Modifier.size(18.dp))
-                            Text(status.reactionCount.toString(), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                        }
-                        IconButton(onClick = { onViewStatus(status, true) }) {
-                            Icon(Icons.Outlined.FavoriteBorder, contentDescription = "React", tint = Color.White)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.Black.copy(alpha = 0.48f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Outlined.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Text(status.viewerUids.size.toString(), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color(0xFFFF6B81), modifier = Modifier.size(18.dp))
+                                Text(status.reactionCount.toString(), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                            }
+                            IconButton(onClick = { onViewStatus(status, true) }) {
+                                Icon(Icons.Outlined.FavoriteBorder, contentDescription = "React", tint = Color.White)
+                            }
                         }
                     }
                 }
@@ -573,6 +708,7 @@ private fun ChannelDetailView(
 ) {
     val strings = LocalStrings.current
     val extras = DarkChatThemeDefaults.colors
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isAr = strings.filterAll == "الكل"
     val isChannelAdmin = currentUserId in channel.adminUids
@@ -648,7 +784,7 @@ private fun ChannelDetailView(
                     } else {
                         items(postsState.data.sortedByDescending { it.pinnedFlag }, key = { it.id }) { post ->
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = WhatsAppBubbleShape(isMine = false, showTail = true),
                                 color = extras.receivedBubble,
                                 shadowElevation = 0.7.dp,
                                 border = if (post.pinnedFlag) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else null
@@ -669,7 +805,21 @@ private fun ChannelDetailView(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(formatTimestamp(post.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            IconButton(onClick = {
+                                                val share = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/plain"
+                                                    putExtra(Intent.EXTRA_TEXT, "${channel.name}:\n${post.body}")
+                                                }
+                                                runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة المنشور" else "Share Post")) }
+                                            }) {
+                                                Icon(
+                                                    Icons.Outlined.Share,
+                                                    contentDescription = if (isAr) "مشاركة" else "Share",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                             if (isChannelAdmin) {
                                                 IconButton(onClick = { onTogglePinPost(post.id, !post.pinnedFlag) }) {
                                                     Icon(

@@ -95,6 +95,11 @@ import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.AvatarColors
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ThemeMode
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.graphics.SolidColor
+import com.example.ui.theme.DarkChatThemeDefaults
 import kotlinx.coroutines.launch
 
 @Composable
@@ -149,6 +154,10 @@ fun SettingsTab(
     var showExportDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
+    var settingsQuery by remember { mutableStateOf("") }
+    val extras = DarkChatThemeDefaults.colors
+    val q = settingsQuery.trim().lowercase()
+    fun matches(vararg terms: String): Boolean = q.isEmpty() || terms.any { it.lowercase().contains(q) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
@@ -227,7 +236,50 @@ fun SettingsTab(
             WhatsAppHairlineDivider()
         }
 
+        // Sleek WhatsApp Search Settings Pill
+        item(key = "settings_search_bar") {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = extras.searchPill,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .height(42.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (settingsQuery.isEmpty()) {
+                            Text(
+                                text = if (isAr) "بحث في الإعدادات..." else "Search settings...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        BasicTextField(
+                            value = settingsQuery,
+                            onValueChange = { settingsQuery = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth().testTag("settings_search_input")
+                        )
+                    }
+                    if (settingsQuery.isNotEmpty()) {
+                        IconButton(onClick = { settingsQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = strings.close, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+
         // Appearance & Language (flat WhatsApp row section)
+        if (matches(strings.appearanceSection, strings.themeDark, strings.themeLight, "theme", "language", "مظهر", "لغة")) {
         item(key = "appearance_section") {
             SettingsSectionLabel(strings.appearanceSection)
             Column(
@@ -278,77 +330,93 @@ fun SettingsTab(
             Spacer(Modifier.height(6.dp))
             WhatsAppSectionGap()
         }
+        }
 
         // Account & Security flat rows
         item(key = "account_privacy_rows") {
-            SettingsSectionLabel(if (isAr) "الحساب والخصوصية" else "Account & Privacy")
-            WhatsAppSettingsRow(
-                icon = Icons.Outlined.Key,
-                title = if (isAr) "تغيير كلمة المرور" else "Change Password",
-                subtitle = if (isAr) "تحديث بيانات الأمان" else "Security & password controls"
-            ) { showPasswordDialog = true }
-            WhatsAppSettingsRow(
-                icon = Icons.Outlined.Lock,
-                title = strings.privacySection,
-                subtitle = if (isAr) "آخر ظهور، الصورة، إيصالات القراءة" else "Last seen, photo, read receipts"
-            ) { showPrivacyDialog = true }
-            WhatsAppSettingsRow(
-                icon = Icons.Outlined.Security,
-                title = if (isAr) "فحص الخصوصية والأمان" else "Privacy & Security Checkup",
-                subtitle = if (isAr) "مراجعة إعدادات حماية حسابك" else "Review your account protection"
-            ) { showPrivacyCheckup = true }
-            WhatsAppSettingsRow(
-                icon = Icons.Outlined.Lock,
-                title = if (isAr) "قفل التطبيق والمحادثات (PIN)" else "App & Chat Lock (PIN)",
-                subtitle = if (appLockPinHash.isNotBlank()) (if (isAr) "مفعّل حالياً" else "Currently enabled") else (if (isAr) "غير مفعّل" else "Not configured"),
-                badge = if (appLockPinHash.isNotBlank()) (if (isAr) "مفعّل" else "ON") else null
-            ) { showAppLockDialog = true }
-            WhatsAppSettingsRow(
-                icon = Icons.Outlined.Block,
-                title = strings.blockedUsers,
-                subtitle = if (isAr) "إدارة المستخدمين المحظورين" else "Manage blocked contacts",
-                badge = blockedUsers.size.takeIf { it > 0 }?.toString()
-            ) { showBlockedDialog = true }
-            WhatsAppSettingsRow(
-                icon = Icons.Outlined.Devices,
-                title = strings.linkedDevices,
-                subtitle = if (isAr) "إقران الأجهزة عبر QR" else "Pair devices via QR code",
-                badge = devices.size.takeIf { it > 0 }?.toString()
-            ) { showDevicesDialog = true }
-            WhatsAppSectionGap()
+            val showPassword = matches("password", "security", "كلمة المرور", "أمان", "حساب")
+            val showPrivacy = matches(strings.privacySection, "privacy", "last seen", "خصوصية", "آخر ظهور")
+            val showCheckup = matches("checkup", "security", "فحص", "خصوصية", "أمان")
+            val showPin = matches("lock", "pin", "قفل", "تطبيق")
+            val showBlocked = matches(strings.blockedUsers, "block", "حظر", "محظور")
+            val showDevices = matches(strings.linkedDevices, "qr", "device", "أجهزة", "إقران")
+            if (showPassword || showPrivacy || showCheckup || showPin || showBlocked || showDevices) {
+                SettingsSectionLabel(if (isAr) "الحساب والخصوصية" else "Account & Privacy")
+                if (showPassword) WhatsAppSettingsRow(
+                    icon = Icons.Outlined.Key,
+                    title = if (isAr) "تغيير كلمة المرور" else "Change Password",
+                    subtitle = if (isAr) "تحديث بيانات الأمان" else "Security & password controls"
+                ) { showPasswordDialog = true }
+                if (showPrivacy) WhatsAppSettingsRow(
+                    icon = Icons.Outlined.Lock,
+                    title = strings.privacySection,
+                    subtitle = if (isAr) "آخر ظهور، الصورة، إيصالات القراءة" else "Last seen, photo, read receipts"
+                ) { showPrivacyDialog = true }
+                if (showCheckup) WhatsAppSettingsRow(
+                    icon = Icons.Outlined.Security,
+                    title = if (isAr) "فحص الخصوصية والأمان" else "Privacy & Security Checkup",
+                    subtitle = if (isAr) "مراجعة إعدادات حماية حسابك" else "Review your account protection"
+                ) { showPrivacyCheckup = true }
+                if (showPin) WhatsAppSettingsRow(
+                    icon = Icons.Outlined.Lock,
+                    title = if (isAr) "قفل التطبيق والمحادثات (PIN)" else "App & Chat Lock (PIN)",
+                    subtitle = if (appLockPinHash.isNotBlank()) (if (isAr) "مفعّل حالياً" else "Currently enabled") else (if (isAr) "غير مفعّل" else "Not configured"),
+                    badge = if (appLockPinHash.isNotBlank()) (if (isAr) "مفعّل" else "ON") else null
+                ) { showAppLockDialog = true }
+                if (showBlocked) WhatsAppSettingsRow(
+                    icon = Icons.Outlined.Block,
+                    title = strings.blockedUsers,
+                    subtitle = if (isAr) "إدارة المستخدمين المحظورين" else "Manage blocked contacts",
+                    badge = blockedUsers.size.takeIf { it > 0 }?.toString()
+                ) { showBlockedDialog = true }
+                if (showDevices) WhatsAppSettingsRow(
+                    icon = Icons.Outlined.Devices,
+                    title = strings.linkedDevices,
+                    subtitle = if (isAr) "إقران الأجهزة عبر QR" else "Pair devices via QR code",
+                    badge = devices.size.takeIf { it > 0 }?.toString()
+                ) { showDevicesDialog = true }
+                WhatsAppSectionGap()
+            }
         }
 
         // Data, Server & Tools flat rows
         item(key = "tools_rows") {
-            SettingsSectionLabel(if (isAr) "الخادم والبيانات" else "Server & Data")
-            WhatsAppSettingsRow(
-                icon = Icons.Outlined.Dns,
-                title = if (isAr) "خادم Node.js وحالة المطور" else "Node.js Server & Dev Status",
-                subtitle = serverUrl,
-                badge = if (streamConnected) "Live" else "Off"
-            ) { showServerInfo = true }
-            WhatsAppSettingsRow(
-                icon = Icons.Outlined.Email,
-                title = if (isAr) "إرسال دعوة بريدية (Brevo)" else "Send Email Invite (Brevo)",
-                subtitle = if (isAr) "دعوة صديق عبر الخادم" else "Invite a friend via server"
-            ) { showInviteEmailDialog = true }
-            WhatsAppSettingsRow(
-                icon = Icons.Outlined.Flag,
-                title = strings.myReports,
-                subtitle = if (isAr) "متابعة البلاغات المرسلة" else "Track submitted reports",
-                badge = myReports.size.takeIf { it > 0 }?.toString()
-            ) { showReportsDialog = true }
-            WhatsAppSettingsRow(
-                icon = Icons.Outlined.Download,
-                title = if (isAr) "تصدير بيانات حسابي (JSON)" else "Export Account Data (JSON)",
-                subtitle = if (isAr) "تنزيل نسخة من سجلاتك" else "Download a copy of your records"
-            ) { showExportDialog = true }
-            WhatsAppSettingsRow(
-                icon = Icons.Outlined.DeleteForever,
-                title = if (isAr) "حذف الحساب نهائياً" else "Delete Account Permanently",
-                subtitle = if (isAr) "إجراء دائم يتطلب كلمة المرور" else "Permanent action, password required",
-                tint = MaterialTheme.colorScheme.error
-            ) { showDeleteAccountDialog = true }
+            val showServer = matches("server", "node", "termux", "خادم", "مطور", serverUrl)
+            val showEmail = matches("brevo", "email", "invite", "بريد", "دعوة")
+            val showReports = matches(strings.myReports, "report", "بلاغ", "بلاغات")
+            val showExport = matches("export", "json", "data", "تصدير", "بيانات")
+            val showDelete = matches("delete", "account", "حذف", "حساب")
+            if (showServer || showEmail || showReports || showExport || showDelete) {
+                SettingsSectionLabel(if (isAr) "الخادم والبيانات" else "Server & Data")
+                if (showServer) WhatsAppSettingsRow(
+                    icon = Icons.Outlined.Dns,
+                    title = if (isAr) "خادم Node.js وحالة المطور" else "Node.js Server & Dev Status",
+                    subtitle = serverUrl,
+                    badge = if (streamConnected) "Live" else "Off"
+                ) { showServerInfo = true }
+                if (showEmail) WhatsAppSettingsRow(
+                    icon = Icons.Outlined.Email,
+                    title = if (isAr) "إرسال دعوة بريدية (Brevo)" else "Send Email Invite (Brevo)",
+                    subtitle = if (isAr) "دعوة صديق عبر الخادم" else "Invite a friend via server"
+                ) { showInviteEmailDialog = true }
+                if (showReports) WhatsAppSettingsRow(
+                    icon = Icons.Outlined.Flag,
+                    title = strings.myReports,
+                    subtitle = if (isAr) "متابعة البلاغات المرسلة" else "Track submitted reports",
+                    badge = myReports.size.takeIf { it > 0 }?.toString()
+                ) { showReportsDialog = true }
+                if (showExport) WhatsAppSettingsRow(
+                    icon = Icons.Outlined.Download,
+                    title = if (isAr) "تصدير بيانات حسابي (JSON)" else "Export Account Data (JSON)",
+                    subtitle = if (isAr) "تنزيل نسخة من سجلاتك" else "Download a copy of your records"
+                ) { showExportDialog = true }
+                if (showDelete) WhatsAppSettingsRow(
+                    icon = Icons.Outlined.DeleteForever,
+                    title = if (isAr) "حذف الحساب نهائياً" else "Delete Account Permanently",
+                    subtitle = if (isAr) "إجراء دائم يتطلب كلمة المرور" else "Permanent action, password required",
+                    tint = MaterialTheme.colorScheme.error
+                ) { showDeleteAccountDialog = true }
+            }
         }
 
         if (isAdmin) {
@@ -420,12 +488,13 @@ fun SettingsTab(
         var colorHex by remember { mutableStateOf(profile.avatarColorHex.ifBlank { AvatarColors.first() }) }
         AlertDialog(
             onDismissRequest = { showEditProfile = false },
-            title = { Text(strings.profileSection) },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(strings.profileSection, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(strings.displayNameLabel) }, singleLine = true)
-                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text(strings.usernameLabel) }, singleLine = true)
-                    OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text(strings.bioLabel) }, maxLines = 3)
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(strings.displayNameLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text(strings.usernameLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text(strings.bioLabel) }, maxLines = 3, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                     Text(strings.avatarColorLabel, style = MaterialTheme.typography.labelMedium)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AvatarColors.forEach { hex ->
@@ -443,10 +512,13 @@ fun SettingsTab(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onUpdateProfile(name, username, bio, colorHex)
-                    showEditProfile = false
-                }) { Text(strings.save) }
+                Button(
+                    shape = RoundedCornerShape(999.dp),
+                    onClick = {
+                        onUpdateProfile(name, username, bio, colorHex)
+                        showEditProfile = false
+                    }
+                ) { Text(strings.save) }
             },
             dismissButton = { TextButton(onClick = { showEditProfile = false }) { Text(strings.cancel) } }
         )
@@ -501,7 +573,8 @@ fun SettingsTab(
         var saving by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showPasswordDialog = false },
-            title = { Text(if (isAr) "تغيير كلمة المرور" else "Change Password") },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (isAr) "تغيير كلمة المرور" else "Change Password", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -510,6 +583,7 @@ fun SettingsTab(
                         label = { Text(if (isAr) "كلمة المرور الحالية" else "Current Password") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -518,12 +592,14 @@ fun SettingsTab(
                         label = { Text(if (isAr) "كلمة المرور الجديدة (6+)" else "New Password (6+)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
                 Button(
+                    shape = RoundedCornerShape(999.dp),
                     enabled = !saving && newPass.length >= 6,
                     onClick = {
                         saving = true

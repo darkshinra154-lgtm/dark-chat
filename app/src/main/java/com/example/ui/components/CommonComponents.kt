@@ -88,6 +88,7 @@ fun formatTimestamp(ts: AppTimestamp?): String {
 fun InitialsAvatar(
     name: String,
     colorHex: String,
+    modifier: Modifier = Modifier,
     size: Dp = 48.dp,
     ringColor: Color? = null,
     onlineDot: Boolean = false,
@@ -104,7 +105,7 @@ fun InitialsAvatar(
         .joinToString("")
         .ifEmpty { "D" }
 
-    Box(modifier = Modifier.size(size)) {
+    Box(modifier = modifier.size(size)) {
         Box(
             modifier = Modifier
                 .size(size)

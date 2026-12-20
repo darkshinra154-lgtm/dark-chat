@@ -25,10 +25,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DoneAll
@@ -42,6 +46,8 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.TravelExplore
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Favorite
@@ -56,10 +62,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -76,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.Conversation
+import com.example.data.PublicProfile
 import com.example.data.UiState
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ErrorRetryPanel
@@ -93,8 +101,11 @@ private enum class ChatFilter { ALL, UNREAD, FAVORITES, GROUPS, ARCHIVED }
 fun ChatsTab(
     conversationsState: UiState<List<Conversation>>,
     currentUserId: String,
+    directory: List<PublicProfile> = emptyList(),
     lockedChatIds: Set<String> = emptySet(),
     onOpenConversation: (Conversation) -> Unit,
+    onStartVoiceCall: (Conversation) -> Unit = {},
+    onStartVideoCall: (Conversation) -> Unit = {},
     onTogglePin: (Conversation) -> Unit,
     onToggleMute: (Conversation) -> Unit,
     onToggleFavorite: (Conversation) -> Unit,
@@ -113,6 +124,11 @@ fun ChatsTab(
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(ChatFilter.ALL) }
     var selectedForActions by remember { mutableStateOf<Conversation?>(null) }
+    var quickProfileConv by remember { mutableStateOf<Conversation?>(null) }
+
+    val onlineUids = remember(directory) {
+        directory.filter { it.onlineState.equals("online", ignoreCase = true) }.map { it.userId }.toSet()
+    }
 
     val allData = (conversationsState as? UiState.Success)?.data ?: emptyList()
     val unlockedData = allData.filter { it.id !in lockedChatIds }
@@ -125,56 +141,74 @@ fun ChatsTab(
     val extras = DarkChatThemeDefaults.colors
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Authentic WhatsApp rounded pill search bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = {
-                Text(
-                    strings.searchPlaceholder,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    Icons.Outlined.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = strings.close)
-                        }
-                    }
-                    IconButton(
-                        onClick = onOpenGlobalSearch,
-                        modifier = Modifier.testTag("open_global_search_button")
-                    ) {
-                        Icon(
-                            Icons.Outlined.Search,
-                            contentDescription = "Server Search",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            },
-            singleLine = true,
+        // Sleek 44dp WhatsApp pill search bar (single search icon + server explore trigger)
+        Surface(
             shape = RoundedCornerShape(999.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor = extras.searchPill,
-                focusedContainerColor = extras.searchPill,
-                unfocusedBorderColor = Color.Transparent,
-                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-            ),
+            color = extras.searchPill,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                .testTag("chats_search_input")
-        )
+                .height(44.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 14.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = strings.searchPlaceholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("chats_search_input")
+                    )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = strings.close,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onOpenGlobalSearch,
+                    modifier = Modifier.testTag("open_global_search_button")
+                ) {
+                    Icon(
+                        Icons.Outlined.TravelExplore,
+                        contentDescription = if (strings.filterAll == "الكل") "بحث في الخادم" else "Server Search",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
 
         // Authentic WhatsApp filter pills
         Row(
@@ -337,10 +371,14 @@ fun ChatsTab(
                         }
                     } else {
                         items(filtered, key = { it.id }) { conv ->
+                            val peerUid = conv.memberUids.firstOrNull { it != currentUserId }
+                            val isPeerOnline = conv.conversationType == "direct" && peerUid != null && peerUid in onlineUids
                             ConversationRow(
                                 conversation = conv,
                                 currentUserId = currentUserId,
                                 appName = strings.appName,
+                                isPeerOnline = isPeerOnline,
+                                onAvatarClick = { quickProfileConv = conv },
                                 onClick = { onOpenConversation(conv) },
                                 onLongClick = { selectedForActions = conv }
                             )
@@ -481,6 +519,91 @@ fun ChatsTab(
             }
         }
     }
+    // WhatsApp-style Quick Profile Popup on Avatar Tap
+    quickProfileConv?.let { conv ->
+        Dialog(onDismissRequest = { quickProfileConv = null }) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                            .padding(vertical = 22.dp, horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            InitialsAvatar(
+                                name = conv.title,
+                                colorHex = conv.avatarColorHex,
+                                size = 96.dp,
+                                onlineDot = conv.conversationType == "direct" &&
+                                    conv.memberUids.firstOrNull { it != currentUserId }?.let { it in onlineUids } == true
+                            )
+                            Text(
+                                text = conv.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (conv.description.isNotBlank() || conv.lastMessageText.isNotBlank()) {
+                                Text(
+                                    text = conv.description.ifBlank { conv.lastMessageText },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        IconButton(onClick = {
+                            quickProfileConv = null
+                            onOpenConversation(conv)
+                        }) {
+                            Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = strings.tabChats, tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = {
+                            quickProfileConv = null
+                            onStartVoiceCall(conv)
+                        }) {
+                            Icon(Icons.Outlined.Call, contentDescription = strings.callFilterVoice, tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = {
+                            quickProfileConv = null
+                            onStartVideoCall(conv)
+                        }) {
+                            Icon(Icons.Outlined.Videocam, contentDescription = strings.callFilterVideo, tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = {
+                            onTogglePin(conv)
+                            quickProfileConv = null
+                        }) {
+                            Icon(
+                                if (conv.pinnedFlag) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
+                                contentDescription = strings.pin,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -489,6 +612,8 @@ private fun ConversationRow(
     conversation: Conversation,
     currentUserId: String,
     appName: String,
+    isPeerOnline: Boolean,
+    onAvatarClick: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -499,16 +624,22 @@ private fun ConversationRow(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 11.dp)
             .testTag("conversation_row_${conversation.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        InitialsAvatar(
-            name = conversation.title,
-            colorHex = conversation.avatarColorHex,
-            size = 54.dp,
-            onlineDot = conversation.conversationType == "direct"
-        )
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clickable(onClick = onAvatarClick)
+        ) {
+            InitialsAvatar(
+                name = conversation.title,
+                colorHex = conversation.avatarColorHex,
+                size = 54.dp,
+                onlineDot = isPeerOnline
+            )
+        }
         Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(
@@ -555,7 +686,7 @@ private fun ConversationRow(
                         Icon(
                             imageVector = Icons.Rounded.DoneAll,
                             contentDescription = null,
-                            tint = extras.readTickBlue,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(4.dp))
