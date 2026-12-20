@@ -3,8 +3,8 @@ package com.example.ui.screens
 import android.content.Intent
 import android.provider.CalendarContract
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,19 +20,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.ChatEvent
+import com.example.ui.components.WhatsAppHairlineDivider
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -78,7 +80,10 @@ fun ChatEventsSheet(
 
     LaunchedEffect(conversationId) { reload() }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -92,36 +97,129 @@ fun ChatEventsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (isAr) "أحداث المحادثة" else "Chat Events", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Button(onClick = { showCreate = true }) {
+                Column {
+                    Text(
+                        text = if (isAr) "أحداث المحادثة" else "Chat Events",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isAr) "${events.size} فعالية مجدولة" else "${events.size} scheduled events",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Button(
+                    onClick = { showCreate = true },
+                    shape = RoundedCornerShape(999.dp)
+                ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(if (isAr) "حدث جديد" else "New Event")
+                    Text(if (isAr) "جديد" else "New")
                 }
             }
 
             if (events.isEmpty()) {
-                Text(
-                    if (isAr) "لا توجد أحداث مجدولة حالياً." else "No scheduled events yet.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.CalendarMonth,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Text(
+                            text = if (isAr) "لا توجد أحداث مجدولة حالياً." else "No scheduled events yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             } else {
-                val fmt = remember { SimpleDateFormat("EEE, dd MMM • HH:mm", Locale.getDefault()) }
+                val monthFmt = remember { SimpleDateFormat("MMM", Locale.getDefault()) }
+                val dayFmt = remember { SimpleDateFormat("dd", Locale.getDefault()) }
+                val timeFmt = remember { SimpleDateFormat("EEE • HH:mm", Locale.getDefault()) }
+
                 events.forEach { ev ->
                     val myRsvp = ev.rsvps[currentUserId] ?: ""
                     val goingCount = ev.rsvps.values.count { it == "going" }
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    val maybeCount = ev.rsvps.values.count { it == "maybe" }
+                    val eventDate = Date(ev.startsAt)
+
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                // Calendar Date Badge
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(54.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                text = monthFmt.format(eventDate).uppercase(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = dayFmt.format(eventDate),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(ev.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text(fmt.format(Date(ev.startsAt)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        text = ev.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = timeFmt.format(eventDate),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    val shareTxt = buildString {
+                                        append(ev.title)
+                                        append("\n")
+                                        append(SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getDefault()).format(eventDate))
+                                        if (ev.location.isNotBlank()) append("\n📍 ${ev.location}")
+                                        if (ev.description.isNotBlank()) append("\n${ev.description}")
+                                    }
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, shareTxt)
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(shareIntent, if (isAr) "مشاركة الفعالية" else "Share Event"))
+                                    }
+                                }) {
+                                    Icon(Icons.Outlined.Share, contentDescription = "Share event", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (ev.creatorUid == currentUserId || isAdmin) {
                                     IconButton(onClick = {
@@ -134,22 +232,36 @@ fun ChatEventsSheet(
                                     }
                                 }
                             }
+
                             if (ev.location.isNotBlank()) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.LocationOn,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     Text(ev.location, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             if (ev.description.isNotBlank()) {
-                                Text(ev.description, style = MaterialTheme.typography.bodySmall)
+                                Text(ev.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
                             }
-                            Text(if (isAr) "سيحضر: $goingCount" else "Going: $goingCount", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+
+                            WhatsAppHairlineDivider()
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 listOf(
-                                    "going" to if (isAr) "سأحضر" else "Going",
-                                    "maybe" to if (isAr) "ربما" else "Maybe",
-                                    "not_going" to if (isAr) "لا" else "Can't"
-                                ).forEach { (k, label) ->
+                                    Triple("going", if (isAr) "سأحضر" else "Going", goingCount),
+                                    Triple("maybe", if (isAr) "ربما" else "Maybe", maybeCount),
+                                    Triple("not_going", if (isAr) "لا" else "Can't", ev.rsvps.values.count { it == "not_going" })
+                                ).forEach { (k, label, count) ->
                                     FilterChip(
                                         selected = myRsvp == k,
                                         onClick = {
@@ -158,10 +270,24 @@ fun ChatEventsSheet(
                                                 reload()
                                             }
                                         },
-                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                        shape = RoundedCornerShape(999.dp),
+                                        border = null,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                                        ),
+                                        label = {
+                                            Text(
+                                                text = if (count > 0) "$label ($count)" else label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (myRsvp == k) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        }
                                     )
                                 }
                             }
+
                             OutlinedButton(
                                 onClick = {
                                     val calIntent = Intent(Intent.ACTION_INSERT).apply {
@@ -174,6 +300,7 @@ fun ChatEventsSheet(
                                     runCatching { context.startActivity(calIntent) }
                                         .onFailure { Toast.makeText(context, "Calendar app unavailable", Toast.LENGTH_SHORT).show() }
                                 },
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -200,27 +327,63 @@ fun ChatEventsSheet(
             title = { Text(if (isAr) "إنشاء حدث جديد" else "Create Event") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (isAr) "عنوان الحدث" else "Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = location, onValueChange = { location = it }, label = { Text(if (isAr) "المكان أو الرابط" else "Location or link") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text(if (isAr) "التفاصيل" else "Description") }, maxLines = 2, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = hoursOffset, onValueChange = { hoursOffset = it.filter(Char::isDigit) }, label = { Text(if (isAr) "يبدأ بعد (ساعات)" else "Starts in (hours)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text(if (isAr) "عنوان الحدث" else "Title") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = location,
+                        onValueChange = { location = it },
+                        label = { Text(if (isAr) "المكان أو الرابط" else "Location or link") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = desc,
+                        onValueChange = { desc = it },
+                        label = { Text(if (isAr) "التفاصيل" else "Description") },
+                        maxLines = 2,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = hoursOffset,
+                        onValueChange = { hoursOffset = it.filter(Char::isDigit) },
+                        label = { Text(if (isAr) "يبدأ بعد (ساعات)" else "Starts in (hours)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(if (isAr) "السماح بإحضار ضيف إضافي" else "Allow extra guest", style = MaterialTheme.typography.bodySmall)
                         Switch(checked = allowGuests, onCheckedChange = { allowGuests = it })
                     }
                 }
             },
             confirmButton = {
-                Button(enabled = title.isNotBlank(), onClick = {
-                    val hrs = hoursOffset.toLongOrNull()?.coerceAtLeast(1L) ?: 24L
-                    val startsAt = System.currentTimeMillis() + hrs * 3_600_000L
-                    scope.launch {
-                        onCreateEvent(title, desc, location, startsAt, allowGuests)
-                            .onSuccess { reload() }
-                            .onFailure { Toast.makeText(context, it.localizedMessage, Toast.LENGTH_SHORT).show() }
-                        showCreate = false
+                Button(
+                    enabled = title.isNotBlank(),
+                    shape = RoundedCornerShape(999.dp),
+                    onClick = {
+                        val hrs = hoursOffset.toLongOrNull()?.coerceAtLeast(1L) ?: 24L
+                        val startsAt = System.currentTimeMillis() + hrs * 3_600_000L
+                        scope.launch {
+                            onCreateEvent(title, desc, location, startsAt, allowGuests)
+                                .onSuccess { reload() }
+                                .onFailure { Toast.makeText(context, it.localizedMessage, Toast.LENGTH_SHORT).show() }
+                            showCreate = false
+                        }
                     }
-                }) { Text(if (isAr) "إنشاء" else "Create") }
+                ) { Text(if (isAr) "إنشاء" else "Create") }
             },
             dismissButton = { TextButton(onClick = { showCreate = false }) { Text(if (isAr) "إلغاء" else "Cancel") } }
         )

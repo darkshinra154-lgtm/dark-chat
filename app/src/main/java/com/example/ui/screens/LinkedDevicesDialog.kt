@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,16 +57,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.LinkChallenge
 import com.example.data.LinkedDevice
+import com.example.ui.components.WhatsAppHairlineDivider
 import com.example.ui.theme.JetBrainsMonoFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Linked Devices dialog supporting:
- * - Deterministic pairing QR visual matrix rendered on Canvas from server challenge payload
- * - 2-minute expiring pairing code countdown (real server /api/devices/link/challenge)
- * - Approve another device's pairing code (/api/devices/link/approve)
- * - Active sessions list with real session revocation (DELETE /api/devices/:id)
+ * Linked Devices dialog with official WhatsApp emerald QR frame, 2-minute expiring pairing code,
+ * approve flow, and flat hairline-divided Active Sessions list.
  */
 @Composable
 fun LinkedDevicesDialog(
@@ -101,16 +98,17 @@ fun LinkedDevicesDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(if (isAr) "الأجهزة المرتبطة" else "Linked Devices")
+                Text(if (isAr) "الأجهزة المرتبطة" else "Linked Devices", fontWeight = FontWeight.Bold)
             }
         },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
                     text = if (isAr) "اربط جهازاً جديداً عبر رمز الاقتران المؤقت (صالح لدقيقتين) أو ألغِ جلسة أي جهاز فوراً."
@@ -121,25 +119,28 @@ fun LinkedDevicesDialog(
 
                 // Pairing Code / QR Challenge Section
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         val activeChallenge = challenge
                         if (activeChallenge != null && remainingSec > 0L) {
-                            PairingMatrixCanvas(
-                                payload = activeChallenge.qrPayload.ifBlank { activeChallenge.code },
-                                modifier = Modifier
-                                    .size(152.dp)
-                                    .background(Color.White, RoundedCornerShape(12.dp))
-                                    .padding(10.dp)
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color.White,
+                                border = BorderStroke(3.dp, MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.size(164.dp)
+                            ) {
+                                PairingMatrixCanvas(
+                                    payload = activeChallenge.qrPayload.ifBlank { activeChallenge.code },
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
                             Text(
                                 text = activeChallenge.code,
                                 fontFamily = JetBrainsMonoFamily,
@@ -147,45 +148,71 @@ fun LinkedDevicesDialog(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            Text(
-                                text = if (isAr) "ينتهي خلال ${remainingSec}ث • امسح أو أدخل الرمز في الجهاز المعتمد"
-                                else "Expires in ${remainingSec}s • Enter code on your approved device",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = if (isAr) "ينتهي خلال ${remainingSec}ث" else "Expires in ${remainingSec}s",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = {
-                                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cb.setPrimaryClip(ClipData.newPlainText("Pairing Code", activeChallenge.code))
-                                    Toast.makeText(context, if (isAr) "تم نسخ الرمز" else "Code copied", Toast.LENGTH_SHORT).show()
-                                }) {
+                                OutlinedButton(
+                                    shape = RoundedCornerShape(999.dp),
+                                    onClick = {
+                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cb.setPrimaryClip(ClipData.newPlainText("Pairing Code", activeChallenge.code))
+                                        Toast.makeText(context, if (isAr) "تم نسخ الرمز" else "Code copied", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
                                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(if (isAr) "نسخ" else "Copy")
                                 }
-                                OutlinedButton(onClick = {
-                                    scope.launch {
-                                        loadingChallenge = true
-                                        onCreateChallenge().onSuccess {
-                                            challenge = it
-                                            isError = false
-                                            statusMsg = null
-                                        }.onFailure {
-                                            isError = true
-                                            statusMsg = it.localizedMessage
+                                OutlinedButton(
+                                    shape = RoundedCornerShape(999.dp),
+                                    onClick = {
+                                        scope.launch {
+                                            loadingChallenge = true
+                                            onCreateChallenge().onSuccess {
+                                                challenge = it
+                                                isError = false
+                                                statusMsg = null
+                                            }.onFailure {
+                                                isError = true
+                                                statusMsg = it.localizedMessage
+                                            }
+                                            loadingChallenge = false
                                         }
-                                        loadingChallenge = false
                                     }
-                                }) {
+                                ) {
                                     Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(if (isAr) "تحديث" else "Refresh")
                                 }
                             }
                         } else {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(56.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Outlined.QrCode2,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
                             Button(
                                 enabled = !loadingChallenge,
+                                shape = RoundedCornerShape(999.dp),
                                 onClick = {
                                     scope.launch {
                                         loadingChallenge = true
@@ -205,7 +232,7 @@ fun LinkedDevicesDialog(
                                     .testTag("generate_link_code_button")
                             ) {
                                 if (loadingChallenge) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                                 } else {
                                     Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
@@ -217,10 +244,11 @@ fun LinkedDevicesDialog(
                 }
 
                 // Approve Another Device Code
-                HorizontalDivider()
+                WhatsAppHairlineDivider()
                 Text(
                     text = if (isAr) "الموافقة على رمز جهاز آخر" else "Approve Another Device Code",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
                 )
                 Row(
@@ -231,14 +259,16 @@ fun LinkedDevicesDialog(
                     OutlinedTextField(
                         value = approveInput,
                         onValueChange = { approveInput = it },
-                        label = { Text(if (isAr) "الرمز أو darkchat-link://" else "Code or link payload") },
+                        label = { Text(if (isAr) "الرمز أو الرابط" else "Code or link payload") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("approve_link_code_input")
                     )
                     Button(
                         enabled = approveInput.isNotBlank(),
+                        shape = RoundedCornerShape(999.dp),
                         onClick = {
                             scope.launch {
                                 onApproveCode(approveInput.trim()).onSuccess { code ->
@@ -261,14 +291,16 @@ fun LinkedDevicesDialog(
                     Text(
                         text = msg,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Start
                     )
                 }
 
-                HorizontalDivider()
+                WhatsAppHairlineDivider()
                 Text(
                     text = if (isAr) "الجلسات النشطة (${devices.size})" else "Active Sessions (${devices.size})",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (devices.isEmpty()) {
@@ -278,19 +310,29 @@ fun LinkedDevicesDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    devices.forEach { d ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                    Column {
+                        devices.forEach { d ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Outlined.Devices,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(d.deviceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                     Text(
@@ -310,6 +352,7 @@ fun LinkedDevicesDialog(
                                     )
                                 }
                             }
+                            WhatsAppHairlineDivider(startIndent = 50.dp)
                         }
                     }
                 }
@@ -320,10 +363,12 @@ fun LinkedDevicesDialog(
                     onValueChange = { manualName = it },
                     label = { Text(if (isAr) "إضافة تسمية جهاز يدوياً" else "Register device label manually") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedButton(
                     enabled = manualName.isNotBlank(),
+                    shape = RoundedCornerShape(999.dp),
                     onClick = {
                         onAddManualDevice(manualName.trim())
                         manualName = ""
@@ -342,10 +387,6 @@ fun LinkedDevicesDialog(
     )
 }
 
-/**
- * Deterministic visual pairing matrix rendered with Compose Canvas so no heavy ZXing dependency
- * is required. Displays finder squares + SHA-derived data modules alongside the readable pairing code.
- */
 @Composable
 private fun PairingMatrixCanvas(payload: String, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {

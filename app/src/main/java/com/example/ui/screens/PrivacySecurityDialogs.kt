@@ -85,34 +85,33 @@ fun LockGateScreen(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.padding(26.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(64.dp)
+                    modifier = Modifier.size(68.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Outlined.Lock,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                     }
                 }
                 Text(
-                    text = if (isAr) "ShinraChat مقفل" else "ShinraChat is Locked",
+                    text = if (isAr) "Dark Chat مقفل" else "Dark Chat is Locked",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -133,6 +132,7 @@ fun LockGateScreen(
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("lock_gate_pin_input")
@@ -150,12 +150,13 @@ fun LockGateScreen(
                         }
                     },
                     enabled = pinInput.length >= 4,
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(50.dp)
                         .testTag("lock_gate_unlock_button")
                 ) {
-                    Text(if (isAr) "فتح القفل" else "Unlock")
+                    Text(if (isAr) "فتح القفل" else "Unlock", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -514,9 +515,10 @@ fun ExportDataDialog(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
+                            shape = RoundedCornerShape(999.dp),
                             onClick = {
                                 val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cb.setPrimaryClip(ClipData.newPlainText("ShinraChat Export", jsonText.orEmpty()))
+                                cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Export", jsonText.orEmpty()))
                                 Toast.makeText(context, if (isAr) "تم نسخ JSON" else "JSON copied", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.weight(1f)
@@ -526,6 +528,7 @@ fun ExportDataDialog(
                             Text(if (isAr) "نسخ" else "Copy")
                         }
                         Button(
+                            shape = RoundedCornerShape(999.dp),
                             onClick = {
                                 val share = Intent(Intent.ACTION_SEND).apply {
                                     type = "application/json"

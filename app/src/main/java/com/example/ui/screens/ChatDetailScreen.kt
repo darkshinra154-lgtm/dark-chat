@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -13,12 +14,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,6 +78,7 @@ import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Videocam
@@ -119,17 +126,27 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import com.example.core.SecurityUtils
 import com.example.data.ChatEvent
@@ -237,6 +254,14 @@ fun ChatDetailScreen(
     var showStarredOnly by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
     var pendingViewOncePhoto by remember { mutableStateOf(false) }
+    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(highlightedMessageId) {
+        if (highlightedMessageId != null) {
+            delay(1400L)
+            highlightedMessageId = null
+        }
+    }
 
     // Helper to read bytes & metadata from content URI safely on IO dispatcher
     fun readUriAndSend(uri: Uri, kind: String, viewOnce: Boolean) {
@@ -691,10 +716,35 @@ fun ChatDetailScreen(
                                             showSenderName = isFirstInGroup,
                                             isStarred = currentUserId in msg.starredBy,
                                             isKept = currentUserId in msg.keptBy,
+                                            isHighlighted = msg.id == highlightedMessageId,
                                             currentUserId = currentUserId,
                                             onVotePoll = { optIdx -> onVotePoll(msg, optIdx) },
                                             onOpenMedia = { viewingMediaMessage = msg },
                                             onDownloadMedia = onDownloadMedia,
+                                            onSwipeReply = {
+                                                if (!msg.deletedForAll) replyingTo = msg
+                                            },
+                                            onDoubleTapReact = {
+                                                if (!msg.deletedForAll) onReact(msg, "❤️")
+                                            },
+                                            onTapReplyQuote = {
+                                                val targetId = msg.replyToMessageId
+                                                if (targetId.isNotBlank()) {
+                                                    val targetIdx = displayedMessages.indexOfFirst { it.id == targetId }
+                                                    if (targetIdx >= 0) {
+                                                        scope.launch {
+                                                            listState.animateScrollToItem(targetIdx)
+                                                            highlightedMessageId = targetId
+                                                        }
+                                                    } else {
+                                                        Toast.makeText(
+                                                            context,
+                                                            if (isAr) "الرسالة الأصلية غير ظاهرة في القائمة الحالية" else "Original message not in current view",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            },
                                             onLongClick = { selectedMessage = msg }
                                         )
                                     }
@@ -1153,6 +1203,25 @@ fun ChatDetailScreen(
                             selectedMessage = null
                         }
                     )
+                    if (!msg.viewOnce && (msg.body.isNotBlank() || msg.pollQuestion.isNotBlank())) {
+                        ListItem(
+                            headlineContent = { Text(if (isAr) "مشاركة الرسالة" else "Share message") },
+                            leadingContent = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                            modifier = Modifier.clickable {
+                                val textToShare = msg.body.ifBlank { msg.pollQuestion }
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, textToShare)
+                                }
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(shareIntent, if (isAr) "مشاركة" else "Share"))
+                                }.onFailure {
+                                    Toast.makeText(context, if (isAr) "المشاركة غير متاحة" else "Share unavailable", Toast.LENGTH_SHORT).show()
+                                }
+                                selectedMessage = null
+                            }
+                        )
+                    }
                 }
                 ListItem(
                     headlineContent = { Text(if (msg.pinnedFlag) strings.unpin else strings.pin) },
@@ -1476,10 +1545,14 @@ private fun MessageBubbleItem(
     showSenderName: Boolean = true,
     isStarred: Boolean,
     isKept: Boolean,
+    isHighlighted: Boolean = false,
     currentUserId: String,
     onVotePoll: (Int) -> Unit,
     onOpenMedia: () -> Unit,
     onDownloadMedia: suspend (String) -> Result<Pair<ByteArray, String>>,
+    onSwipeReply: () -> Unit = {},
+    onDoubleTapReact: () -> Unit = {},
+    onTapReplyQuote: () -> Unit = {},
     onLongClick: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -1491,72 +1564,152 @@ private fun MessageBubbleItem(
     val startPad = if (showTail && !isMine) 16.dp else 10.dp
     val endPad = if (showTail && isMine) 16.dp else 10.dp
 
-    Column(
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val scope = rememberCoroutineScope()
+    val maxSwipePx = remember(density) { with(density) { 68.dp.toPx() } }
+    val triggerPx = remember(density) { with(density) { 48.dp.toPx() } }
+    val offsetX = remember { Animatable(0f) }
+    var triggeredHaptic by remember { mutableStateOf(false) }
+
+    val highlightBg by animateColorAsState(
+        targetValue = if (isHighlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 320),
+        label = "msg_highlight"
+    )
+
+    val swipeFraction = (abs(offsetX.value) / triggerPx).coerceIn(0f, 1f)
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                start = if (isMine) 48.dp else if (showTail) 0.dp else 7.dp,
-                end = if (isMine) if (showTail) 0.dp else 7.dp else 48.dp
-            ),
-        horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
-    ) {
-        Surface(
-            color = bubbleColor,
-            shadowElevation = 0.7.dp,
-            shape = WhatsAppBubbleShape(isMine = isMine, showTail = showTail),
-            modifier = Modifier
-                .widthIn(max = 312.dp)
-                .combinedClickable(
-                    onClick = {
-                        if (message.mediaId.isNotBlank() && message.kind != "voice" && message.kind != "audio" && !message.deletedForAll) {
-                            onOpenMedia()
+            .background(highlightBg, RoundedCornerShape(10.dp))
+            .pointerInput(message.id, message.deletedForAll, isRtl) {
+                if (message.deletedForAll) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (abs(offsetX.value) >= triggerPx) {
+                            onSwipeReply()
                         }
+                        triggeredHaptic = false
+                        scope.launch { offsetX.animateTo(0f, tween(180)) }
                     },
-                    onLongClick = onLongClick
+                    onDragCancel = {
+                        triggeredHaptic = false
+                        scope.launch { offsetX.animateTo(0f, tween(180)) }
+                    },
+                    onHorizontalDrag = { _, dragAmount ->
+                        val next = if (isRtl) {
+                            (offsetX.value + dragAmount).coerceIn(-maxSwipePx, 0f)
+                        } else {
+                            (offsetX.value + dragAmount).coerceIn(0f, maxSwipePx)
+                        }
+                        scope.launch { offsetX.snapTo(next) }
+                        if (!triggeredHaptic && abs(next) >= triggerPx) {
+                            triggeredHaptic = true
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                    }
                 )
+            }
+    ) {
+        if (swipeFraction > 0.08f) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 10.dp)
+                    .size(34.dp)
+                    .alpha(swipeFraction)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.Reply,
+                        contentDescription = strings.reply,
+                        tint = if (swipeFraction >= 1f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .padding(
+                    start = if (isMine) 48.dp else if (showTail) 0.dp else 7.dp,
+                    end = if (isMine) if (showTail) 0.dp else 7.dp else 48.dp
+                ),
+            horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
         ) {
-            Column(modifier = Modifier.padding(start = startPad, end = endPad, top = 6.dp, bottom = 6.dp)) {
-                if (isGroup && !isMine && showSenderName) {
-                    Text(
-                        text = message.senderName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
+            Surface(
+                color = bubbleColor,
+                shadowElevation = 0.7.dp,
+                shape = WhatsAppBubbleShape(isMine = isMine, showTail = showTail),
+                modifier = Modifier
+                    .widthIn(max = 312.dp)
+                    .combinedClickable(
+                        onClick = {
+                            if (message.mediaId.isNotBlank() && message.kind != "voice" && message.kind != "audio" && !message.deletedForAll) {
+                                onOpenMedia()
+                            }
+                        },
+                        onDoubleClick = {
+                            if (!message.deletedForAll) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onDoubleTapReact()
+                            }
+                        },
+                        onLongClick = onLongClick
                     )
-                    Spacer(Modifier.height(2.dp))
-                }
-                if (message.forwarded && !message.deletedForAll) {
-                    Text(
-                        text = if (isAr) "↪ مُعاد توجيهها" else "↪ Forwarded",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontStyle = FontStyle.Italic,
-                        color = textColor.copy(alpha = 0.65f)
-                    )
-                }
-                if (message.replyToPreview.isNotBlank() && !message.deletedForAll) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 5.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.Black.copy(alpha = 0.14f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(3.5.dp)
-                                .height(34.dp)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
+            ) {
+                Column(modifier = Modifier.padding(start = startPad, end = endPad, top = 6.dp, bottom = 6.dp)) {
+                    if (isGroup && !isMine && showSenderName) {
                         Text(
-                            text = message.replyToPreview,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = textColor.copy(alpha = 0.78f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            text = message.senderName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(2.dp))
+                    }
+                    if (message.forwarded && !message.deletedForAll) {
+                        Text(
+                            text = if (isAr) "↪ مُعاد توجيهها" else "↪ Forwarded",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontStyle = FontStyle.Italic,
+                            color = textColor.copy(alpha = 0.65f)
                         )
                     }
-                }
+                    if (message.replyToPreview.isNotBlank() && !message.deletedForAll) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 5.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.Black.copy(alpha = 0.14f))
+                                .clickable(enabled = message.replyToMessageId.isNotBlank()) { onTapReplyQuote() }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.5.dp)
+                                    .height(34.dp)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                            Text(
+                                text = message.replyToPreview,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = textColor.copy(alpha = 0.78f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
 
                 if (message.deletedForAll) {
                     Text(
@@ -1750,6 +1903,7 @@ private fun MessageBubbleItem(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
+        }
         }
     }
 }

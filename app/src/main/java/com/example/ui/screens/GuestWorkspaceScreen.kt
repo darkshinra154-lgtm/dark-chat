@@ -102,8 +102,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.core.ServerApiClient
 import com.example.ui.components.InitialsAvatar
+import com.example.ui.components.WhatsAppBubbleShape
+import com.example.ui.components.WhatsAppHairlineDivider
+import com.example.ui.components.WhatsAppSectionGap
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.DarkChatThemeDefaults
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ThemeMode
 import org.json.JSONArray
@@ -228,6 +232,7 @@ fun GuestWorkspaceScreen(
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
+    val extras = DarkChatThemeDefaults.colors
     val isArabic = language == AppLanguage.AR
 
     var currentTab by remember { mutableStateOf(GuestTab.NOTES) }
@@ -352,28 +357,31 @@ fun GuestWorkspaceScreen(
             }
         },
         bottomBar = {
-            NavigationBar(
-                modifier = Modifier.navigationBarsPadding(),
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
-                GuestTab.entries.forEach { tab ->
-                    val label = when (tab) {
-                        GuestTab.NOTES -> strings.guestTabNotes
-                        GuestTab.EXPLORE -> strings.guestTabExplore
-                        GuestTab.SETTINGS -> strings.tabSettings
+            Column {
+                WhatsAppHairlineDivider()
+                NavigationBar(
+                    modifier = Modifier.navigationBarsPadding(),
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    GuestTab.entries.forEach { tab ->
+                        val label = when (tab) {
+                            GuestTab.NOTES -> strings.guestTabNotes
+                            GuestTab.EXPLORE -> strings.guestTabExplore
+                            GuestTab.SETTINGS -> strings.tabSettings
+                        }
+                        NavigationBarItem(
+                            selected = currentTab == tab,
+                            onClick = { currentTab = tab },
+                            icon = {
+                                Icon(
+                                    imageVector = if (currentTab == tab) tab.activeIcon else tab.inactiveIcon,
+                                    contentDescription = label
+                                )
+                            },
+                            label = { Text(label, maxLines = 1) },
+                            modifier = Modifier.testTag("guest_nav_${tab.name.lowercase()}")
+                        )
                     }
-                    NavigationBarItem(
-                        selected = currentTab == tab,
-                        onClick = { currentTab = tab },
-                        icon = {
-                            Icon(
-                                imageVector = if (currentTab == tab) tab.activeIcon else tab.inactiveIcon,
-                                contentDescription = label
-                            )
-                        },
-                        label = { Text(label, maxLines = 1) },
-                        modifier = Modifier.testTag("guest_nav_${tab.name.lowercase()}")
-                    )
                 }
             }
         }
@@ -449,14 +457,10 @@ fun GuestWorkspaceScreen(
                             ) {
                                 items(filteredNotes, key = { it.id }) { note ->
                                     Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (note.pinned) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                        else MaterialTheme.colorScheme.surfaceContainerLow,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (note.pinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                                            else MaterialTheme.colorScheme.outlineVariant
-                                        ),
+                                        shape = WhatsAppBubbleShape(isMine = true, showTail = true),
+                                        color = if (note.pinned) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                        else extras.sentBubble,
+                                        shadowElevation = 0.7.dp,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Column(
@@ -600,7 +604,7 @@ fun GuestWorkspaceScreen(
                                         value = draft,
                                         onValueChange = { draft = it },
                                         placeholder = { Text(strings.typeMessage, maxLines = 1) },
-                                        shape = RoundedCornerShape(22.dp),
+                                        shape = RoundedCornerShape(999.dp),
                                         maxLines = 4,
                                         modifier = Modifier.weight(1f).testTag("guest_note_input")
                                     )
@@ -658,8 +662,8 @@ fun GuestWorkspaceScreen(
                                     Text(strings.guestExploreCloudBody, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Button(
                                         onClick = onRequestSignIn,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth().testTag("guest_explore_sign_in")
+                                        shape = RoundedCornerShape(999.dp),
+                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("guest_explore_sign_in")
                                     ) {
                                         Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
@@ -759,8 +763,8 @@ fun GuestWorkspaceScreen(
                                             onUpdateGuestProfile(editingName.ifBlank { strings.guestDefaultName }, selectedColor)
                                             Toast.makeText(context, strings.savedSuccess, Toast.LENGTH_SHORT).show()
                                         },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp)
+                                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                                        shape = RoundedCornerShape(999.dp)
                                     ) {
                                         Text(strings.save)
                                     }
@@ -818,8 +822,8 @@ fun GuestWorkspaceScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
                                 OutlinedButton(
                                     onClick = { showDiagnostics = true },
-                                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                                    shape = RoundedCornerShape(14.dp)
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    shape = RoundedCornerShape(999.dp)
                                 ) {
                                     Icon(Icons.Outlined.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
@@ -827,8 +831,8 @@ fun GuestWorkspaceScreen(
                                 }
                                 Button(
                                     onClick = onRequestSignIn,
-                                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("guest_exit_to_auth"),
-                                    shape = RoundedCornerShape(14.dp)
+                                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("guest_exit_to_auth"),
+                                    shape = RoundedCornerShape(999.dp)
                                 ) {
                                     Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))

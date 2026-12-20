@@ -115,7 +115,7 @@ fun MediaViewerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(Color(0xFF0B1014))
         ) {
             // Top bar
             Row(
@@ -138,10 +138,10 @@ fun MediaViewerDialog(
                     )
                     if (message.viewOnce) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color(0xFF25D366), modifier = Modifier.size(13.dp))
+                            Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color(0xFF21C063), modifier = Modifier.size(13.dp))
                             Text(
                                 text = if (isAr) "عرض لمرة واحدة • حظر اللقطات مفعّل" else "View Once • Screenshots blocked",
-                                color = Color(0xFF25D366),
+                                color = Color(0xFF21C063),
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
@@ -164,11 +164,11 @@ fun MediaViewerDialog(
             // Center content
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when {
-                    loading -> CircularProgressIndicator(color = Color(0xFF25D366))
+                    loading -> CircularProgressIndicator(color = Color(0xFF21C063))
                     errorMsg != null -> {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = Color(0xFF1F2C34),
+                            color = Color(0xFF12181C),
                             modifier = Modifier.padding(24.dp)
                         ) {
                             Column(
@@ -178,7 +178,7 @@ fun MediaViewerDialog(
                             ) {
                                 Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(36.dp))
                                 Text(errorMsg.orEmpty(), color = Color.White, textAlign = TextAlign.Center)
-                                Button(onClick = onDismiss) { Text(if (isAr) "إغلاق" else "Close") }
+                                Button(shape = RoundedCornerShape(999.dp), onClick = onDismiss) { Text(if (isAr) "إغلاق" else "Close") }
                             }
                         }
                     }
@@ -195,7 +195,7 @@ fun MediaViewerDialog(
                     else -> {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = Color(0xFF1F2C34),
+                            color = Color(0xFF12181C),
                             modifier = Modifier.padding(24.dp)
                         ) {
                             Column(
@@ -203,7 +203,7 @@ fun MediaViewerDialog(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Outlined.Description, contentDescription = null, tint = Color(0xFF25D366), modifier = Modifier.size(48.dp))
+                                Icon(Icons.Outlined.Description, contentDescription = null, tint = Color(0xFF21C063), modifier = Modifier.size(48.dp))
                                 Text(message.mediaName.ifBlank { "Document" }, color = Color.White, fontWeight = FontWeight.Bold)
                                 Text(
                                     text = "$mimeType • ${SecurityUtils.formatBytes(message.mediaSize.takeIf { it > 0 } ?: (imageBytes?.size?.toLong() ?: 0L))}",
@@ -212,7 +212,7 @@ fun MediaViewerDialog(
                                 )
                                 Text(
                                     text = if (isAr) "تم التحقق من الملف وتنزيله بنجاح." else "File verified and downloaded successfully.",
-                                    color = Color(0xFF25D366),
+                                    color = Color(0xFF21C063),
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
