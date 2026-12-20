@@ -1,43 +1,51 @@
 package com.example.data
 
-import com.example.core.SupabaseRestClient
-import com.example.core.SupabaseRestClient.Companion.toJsonArray
+import com.example.core.LocalAuthManager
+import com.example.data.local.CallEntity
+import com.example.data.local.ChannelEntity
+import com.example.data.local.ChannelPostEntity
+import com.example.data.local.CommunityChannelDao
+import com.example.data.local.CommunityEntity
+import com.example.data.local.InviteCodeEntity
+import com.example.data.local.JsonCodec
+import com.example.data.local.MessagingDao
+import com.example.data.local.StatusEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import org.json.JSONObject
-import java.time.Instant
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 
-class CommunityChannelRepository(private val client: SupabaseRestClient) {
+class CommunityChannelRepository(
+    private val authManager: LocalAuthManager,
+    private val dao: CommunityChannelDao,
+    private val messagingDao: MessagingDao
+) {
 
-    fun observeCommunities(): Flow<List<Community>> = client.observeTable("communities", pollIntervalMs = 6000L) {
-        val uid = client.currentUserId() ?: return@observeTable emptyList()
-        client.getArray("communities", "member_uids=cs.{${client.encode(uid)}}&order=updated_at.desc")
-            .mapObjects { it.toCommunity() }
+    fun observeCommunities(): Flow<List<Community>> {
+        val uid = authManager.currentUserId() ?: return flowOf(emptyList())
+        return dao.observeCommunities().map { list ->
+            list.filter { uid in it.memberUids() }.map { it.toModel() }
+        }
     }
 
-    fun observeChannels(): Flow<List<Channel>> = client.observeTable("channels", pollIntervalMs = 7000L) {
-        client.getArray("channels", "public_flag=eq.true&order=follower_count.desc&limit=100")
-            .mapObjects { it.toChannel() }
+    fun observeChannels(): Flow<List<Channel>> =
+        dao.observePublicChannels().map { list -> list.map { it.toModel() } }
+
+    fun observeChannelPosts(channelId: String): Flow<List<ChannelPost>> {
+        if (channelId.isBlank()) return flowOf(emptyList())
+        return dao.observeChannelPosts(channelId).map { list -> list.map { it.toModel() } }
     }
 
-    fun observeChannelPosts(channelId: String): Flow<List<ChannelPost>> = client.observeTable("channel_posts", pollIntervalMs = 4000L) {
-        if (channelId.isBlank()) return@observeTable emptyList()
-        client.getArray("channel_posts", "channel_id=eq.$channelId&order=created_at.desc&limit=100")
-            .mapObjects { it.toChannelPost() }
-    }
+    fun observeStatuses(): Flow<List<StatusUpdate>> =
+        dao.observeStatuses().map { list ->
+            val now = System.currentTimeMillis()
+            list.map { it.toModel() }.filter { it.expiresAtMillis == 0L || it.expiresAtMillis > now }
+        }
 
-    fun observeStatuses(): Flow<List<StatusUpdate>> = client.observeTable("statuses", pollIntervalMs = 6000L) {
-        val now = System.currentTimeMillis()
-        client.getArray("statuses", "active_flag=eq.true&order=created_at.desc&limit=100")
-            .mapObjects { it.toStatusUpdate() }
-            .filter { it.expiresAtMillis == 0L || it.expiresAtMillis > now }
-    }
-
-    fun observeCallLogs(): Flow<List<CallLog>> = client.observeTable("calls", pollIntervalMs = 8000L) {
-        val uid = client.currentUserId() ?: return@observeTable emptyList()
-        client.getArray("calls", "user_id=eq.$uid&order=created_at.desc&limit=100")
-            .mapObjects { it.toCallLog() }
+    fun observeCallLogs(): Flow<List<CallLog>> {
+        val uid = authManager.currentUserId() ?: return flowOf(emptyList())
+        return dao.observeCalls(uid).map { list -> list.map { it.toModel() } }
     }
 
     suspend fun createCommunity(
@@ -46,43 +54,44 @@ class CommunityChannelRepository(private val client: SupabaseRestClient) {
         announcement: String,
         colorHex: String
     ): Result<String> = runCatching {
-        val uid = client.requireUserId()
+        val uid = authManager.requireUserId()
         val cleanName = name.trim().take(80)
         require(cleanName.isNotEmpty()) { "Community name cannot be empty" }
+        val commId = "comm_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val inviteCode = "CM-${UUID.randomUUID().toString().replace("-", "").take(6).uppercase()}"
-        val payload = JSONObject()
-            .put("name", cleanName)
-            .put("description", description.trim().take(240))
-            .put("announcement_text", announcement.trim().take(300))
-            .put("creator_uid", uid)
-            .put("admin_uids", toJsonArray(listOf(uid)))
-            .put("member_uids", toJsonArray(listOf(uid)))
-            .put("invite_code", inviteCode)
-            .put("avatar_color_hex", colorHex)
-        val created = client.insertRow("communities", payload)
-        val commId = created.getString("id")
-        client.insertRow(
-            "invite_codes",
-            JSONObject()
-                .put("code", inviteCode)
-                .put("target_type", "community")
-                .put("target_id", commId)
-                .put("creator_uid", uid)
-                .put("active_flag", true)
+        val now = System.currentTimeMillis()
+
+        dao.upsertCommunity(
+            CommunityEntity(
+                id = commId,
+                name = cleanName,
+                description = description.trim().take(240),
+                announcementText = announcement.trim().take(300),
+                creatorUid = uid,
+                adminUidsJson = JsonCodec.encodeList(listOf(uid)),
+                memberUidsJson = JsonCodec.encodeList(listOf(uid)),
+                inviteCode = inviteCode,
+                avatarColorHex = colorHex,
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
+        )
+        messagingDao.upsertInviteCode(
+            InviteCodeEntity(
+                code = inviteCode,
+                targetType = "community",
+                targetId = commId,
+                creatorUid = uid,
+                activeFlag = true,
+                createdAtMillis = now
+            )
         )
         commId
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun updateCommunityAnnouncement(communityId: String, announcement: String): Result<Unit> = runCatching {
-        client.requireUserId()
-        client.patchRows(
-            "communities",
-            "id=eq.$communityId",
-            JSONObject()
-                .put("announcement_text", announcement.trim().take(300))
-                .put("updated_at", Instant.now().toString())
-        )
-        Unit
+        authManager.requireUserId()
+        dao.updateAnnouncement(communityId, announcement.trim().take(300), System.currentTimeMillis())
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun createChannel(
@@ -91,71 +100,74 @@ class CommunityChannelRepository(private val client: SupabaseRestClient) {
         category: String,
         colorHex: String
     ): Result<String> = runCatching {
-        val uid = client.requireUserId()
+        val uid = authManager.requireUserId()
         val cleanName = name.trim().take(80)
         require(cleanName.isNotEmpty()) { "Channel name cannot be empty" }
-        val payload = JSONObject()
-            .put("name", cleanName)
-            .put("description", description.trim().take(240))
-            .put("category", category.trim().ifBlank { "General" })
-            .put("creator_uid", uid)
-            .put("admin_uids", toJsonArray(listOf(uid)))
-            .put("follower_uids", toJsonArray(listOf(uid)))
-            .put("follower_count", 1L)
-            .put("public_flag", true)
-            .put("verified_flag", false)
-            .put("avatar_color_hex", colorHex)
-        client.insertRow("channels", payload).getString("id")
+        val chId = "ch_${UUID.randomUUID().toString().replace("-", "").take(14)}"
+        val now = System.currentTimeMillis()
+
+        dao.upsertChannel(
+            ChannelEntity(
+                id = chId,
+                name = cleanName,
+                description = description.trim().take(240),
+                category = category.trim().ifBlank { "General" },
+                creatorUid = uid,
+                adminUidsJson = JsonCodec.encodeList(listOf(uid)),
+                followerUidsJson = JsonCodec.encodeList(listOf(uid)),
+                followerCount = 1L,
+                publicFlag = true,
+                verifiedFlag = false,
+                avatarColorHex = colorHex,
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
+        )
+        chId
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun toggleFollowChannel(channel: Channel): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
-        val updated = channel.followerUids.toMutableList()
+        val uid = authManager.requireUserId()
+        val current = dao.getChannel(channel.id)?.let { JsonCodec.decodeList(it.followerUidsJson) }
+            ?: channel.followerUids
+        val updated = current.toMutableList()
         if (uid in updated) updated.remove(uid) else updated.add(uid)
-        client.patchRows(
-            "channels",
-            "id=eq.${channel.id}",
-            JSONObject()
-                .put("follower_uids", toJsonArray(updated))
-                .put("follower_count", updated.size.toLong())
-                .put("updated_at", Instant.now().toString())
+        dao.updateChannelFollowers(
+            id = channel.id,
+            followerUidsJson = JsonCodec.encodeList(updated),
+            count = updated.size.toLong(),
+            updatedAt = System.currentTimeMillis()
         )
-        Unit
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun publishChannelPost(channelId: String, authorName: String, body: String): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
+        val uid = authManager.requireUserId()
         val clean = body.trim().take(2000)
         require(clean.isNotEmpty()) { "Post cannot be empty" }
-        client.insertRow(
-            "channel_posts",
-            JSONObject()
-                .put("channel_id", channelId)
-                .put("author_uid", uid)
-                .put("author_name", authorName.trim().ifBlank { "Admin" })
-                .put("body", clean)
-                .put("kind", "text")
-                .put("public_flag", true)
+        val now = System.currentTimeMillis()
+        dao.upsertChannelPost(
+            ChannelPostEntity(
+                id = "post_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                channelId = channelId,
+                authorUid = uid,
+                authorName = authorName.trim().ifBlank { "Admin" },
+                body = clean,
+                kind = "text",
+                publicFlag = true,
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
         )
-        Unit
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun reactToChannelPost(channelId: String, postId: String): Result<Unit> = runCatching {
-        client.requireUserId()
-        val arr = client.getArray("channel_posts", "id=eq.$postId&channel_id=eq.$channelId&select=reaction_count")
-        val current = if (arr.length() > 0) arr.getJSONObject(0).optLong("reaction_count", 0L) else 0L
-        client.patchRows(
-            "channel_posts",
-            "id=eq.$postId&channel_id=eq.$channelId",
-            JSONObject().put("reaction_count", current + 1L).put("updated_at", Instant.now().toString())
-        )
-        Unit
+        authManager.requireUserId()
+        dao.incrementChannelPostReaction(channelId, postId, System.currentTimeMillis())
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun deleteChannelPost(channelId: String, postId: String): Result<Unit> = runCatching {
-        client.requireUserId()
-        client.deleteRows("channel_posts", "id=eq.$postId&channel_id=eq.$channelId")
-        Unit
+        authManager.requireUserId()
+        dao.deleteChannelPost(channelId, postId)
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun postStatus(
@@ -164,60 +176,65 @@ class CommunityChannelRepository(private val client: SupabaseRestClient) {
         bgColorHex: String,
         privacy: String
     ): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
+        val uid = authManager.requireUserId()
         val clean = caption.trim().take(300)
         require(clean.isNotEmpty()) { "Status caption cannot be empty" }
-        val expiresAt = System.currentTimeMillis() + 24L * 60L * 60L * 1000L
-        client.insertRow(
-            "statuses",
-            JSONObject()
-                .put("author_uid", uid)
-                .put("author_name", authorName.trim().ifBlank { "Dark Chat User" })
-                .put("caption", clean)
-                .put("bg_color_hex", bgColorHex)
-                .put("privacy", privacy)
-                .put("active_flag", true)
-                .put("expires_at_millis", expiresAt)
+        val now = System.currentTimeMillis()
+        val expiresAt = now + 24L * 60L * 60L * 1000L
+        dao.upsertStatus(
+            StatusEntity(
+                id = "st_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                authorUid = uid,
+                authorName = authorName.trim().ifBlank { "Dark Chat User" },
+                caption = clean,
+                bgColorHex = bgColorHex,
+                privacy = privacy,
+                viewerUidsJson = "[]",
+                reactionCount = 0L,
+                activeFlag = true,
+                expiresAtMillis = expiresAt,
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
         )
-        Unit
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun markStatusViewedAndReact(status: StatusUpdate, addReaction: Boolean): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
+        val uid = authManager.requireUserId()
         val viewers = (status.viewerUids + uid).distinct()
-        val payload = JSONObject()
-            .put("viewer_uids", toJsonArray(viewers))
-            .put("updated_at", Instant.now().toString())
-        if (addReaction) payload.put("reaction_count", status.reactionCount + 1L)
-        client.patchRows("statuses", "id=eq.${status.id}", payload)
-        Unit
+        val newReactions = if (addReaction) status.reactionCount + 1L else status.reactionCount
+        dao.updateStatusView(
+            id = status.id,
+            viewerUidsJson = JsonCodec.encodeList(viewers),
+            reactionCount = newReactions,
+            updatedAt = System.currentTimeMillis()
+        )
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun deleteStatus(statusId: String): Result<Unit> = runCatching {
-        client.requireUserId()
-        client.deleteRows("statuses", "id=eq.$statusId")
-        Unit
+        authManager.requireUserId()
+        dao.deleteStatus(statusId)
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun logCallAttempt(peerName: String, callType: String): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
+        val uid = authManager.requireUserId()
         val cleanPeer = peerName.trim().take(80)
         require(cleanPeer.isNotEmpty()) { "Peer name cannot be empty" }
-        client.insertRow(
-            "calls",
-            JSONObject()
-                .put("user_id", uid)
-                .put("peer_name", cleanPeer)
-                .put("call_type", callType)
-                .put("direction", "outgoing")
-                .put("status_label", "Logged (TURN required for live media)")
+        dao.upsertCall(
+            CallEntity(
+                id = "call_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                userId = uid,
+                peerName = cleanPeer,
+                callType = callType,
+                direction = "outgoing",
+                statusLabel = "Logged locally (SQLite)",
+                createdAtMillis = System.currentTimeMillis()
+            )
         )
-        Unit
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun deleteCallLog(callId: String): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
-        client.deleteRows("calls", "id=eq.$callId&user_id=eq.$uid")
-        Unit
+        val uid = authManager.requireUserId()
+        dao.deleteCall(callId, uid)
     }.onFailure { if (it is CancellationException) throw it }
 }

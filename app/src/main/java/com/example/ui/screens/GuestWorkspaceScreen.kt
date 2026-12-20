@@ -100,7 +100,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.core.SupabaseConfig
+import com.example.data.local.AppDatabase
+import com.example.data.local.LocalDbSummary
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
@@ -668,10 +669,10 @@ fun GuestWorkspaceScreen(
                             }
                         }
                         val cloudItems = listOf(
-                            Triple(Icons.Outlined.ChatBubbleOutline, strings.tabChats, if (isArabic) "محادثات فورية ومجموعات برموز دعوة آمنة وتصويت حي" else "Real-time 1:1 chats, invite-code groups, and live polls"),
+                            Triple(Icons.Outlined.ChatBubbleOutline, strings.tabChats, if (isArabic) "محادثات فورية ومجموعات برموز دعوة وتصويت حي داخل SQLite" else "Direct chats, invite-code groups, and polls stored in SQLite"),
                             Triple(Icons.Outlined.AutoStories, strings.tabUpdates, if (isArabic) "حالات 24 ساعة وقنوات بث عامة موثّقة" else "24-hour statuses and verified public broadcast channels"),
                             Triple(Icons.Outlined.Diversity3, strings.tabCommunities, if (isArabic) "مجتمعات مترابطة وإعلانات مركزية ومجموعات مرتبطة" else "Connected communities with announcements and linked groups"),
-                            Triple(Icons.Outlined.Call, strings.tabCalls, if (isArabic) "سجل مكالمات متزامن عبر Firestore" else "Synced call history backed by Firestore")
+                            Triple(Icons.Outlined.Call, strings.tabCalls, if (isArabic) "سجل مكالمات محفوظ محلياً داخل Room/SQLite" else "Call history saved locally in Room/SQLite")
                         )
                         items(cloudItems) { (icon, title, desc) ->
                             Surface(
@@ -916,36 +917,31 @@ fun GuestWorkspaceScreen(
     }
 
     if (showDiagnostics) {
-        var health by remember { mutableStateOf<SupabaseConfig.HealthReport?>(null) }
-        var checking by remember { mutableStateOf(true) }
+        var summary by remember { mutableStateOf<LocalDbSummary?>(null) }
         LaunchedEffect(showDiagnostics) {
-            checking = true
-            health = SupabaseConfig.checkHealth()
-            checking = false
+            summary = runCatching { AppDatabase.getInstance(context).getSummary(context) }.getOrNull()
         }
         AlertDialog(
             onDismissRequest = { showDiagnostics = false },
-            title = { Text(if (isArabic) "حالة ربط Supabase" else "Supabase Connection Diagnostics") },
+            title = { Text(if (isArabic) "حالة قاعدة البيانات المحلية" else "Local Database Status") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("URL: ${SupabaseConfig.url}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
-                    Text("Key: ${SupabaseConfig.maskedKey()}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
+                    Text("Engine: Room 2.7 / SQLite", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
+                    Text("DB: ${summary?.dbName ?: AppDatabase.DB_NAME}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
                     Text("Package: ${context.packageName}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
                     HorizontalDivider()
-                    if (checking) {
-                        Text(if (isArabic) "جارٍ الفحص..." else "Checking...", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        val h = health
-                        Text("Auth: ${if (h?.authReachable == true) "✓" else "✗"} ${h?.authDetail ?: ""}", style = MaterialTheme.typography.bodySmall)
-                        Text("DB/RLS: ${if (h?.schemaReady == true) "✓" else "⚠"} ${h?.restDetail ?: ""}", style = MaterialTheme.typography.bodySmall)
-                    }
+                    Text(
+                        text = if (isArabic) "الحسابات: ${summary?.accountsCount ?: 0} • المحادثات: ${summary?.conversationsCount ?: 0} • الرسائل: ${summary?.messagesCount ?: 0}"
+                        else "Accounts: ${summary?.accountsCount ?: 0} • Chats: ${summary?.conversationsCount ?: 0} • Messages: ${summary?.messagesCount ?: 0}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val report = "URL: ${SupabaseConfig.url}\nKey: ${SupabaseConfig.maskedKey()}\nAuth: ${health?.authDetail}\nDB: ${health?.restDetail}"
+                    val report = "Engine: Room/SQLite\nDB: ${summary?.dbName ?: AppDatabase.DB_NAME}\nAccounts: ${summary?.accountsCount ?: 0}\nChats: ${summary?.conversationsCount ?: 0}\nMessages: ${summary?.messagesCount ?: 0}"
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("Supabase Diagnostics", report))
+                    cb.setPrimaryClip(ClipData.newPlainText("Local DB Status", report))
                     Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
                 }) { Text(strings.copyBtn) }
             },

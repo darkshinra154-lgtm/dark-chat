@@ -69,15 +69,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.outlined.LockReset
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.example.core.SupabaseConfig
 import com.example.data.BlockedUser
 import com.example.data.LinkedDevice
 import com.example.data.ModerationReport
 import com.example.data.UiState
 import com.example.data.UserProfile
+import com.example.data.local.AppDatabase
+import com.example.data.local.LocalDbSummary
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.parseHexColor
 import com.example.ui.i18n.LocalStrings
@@ -102,6 +104,9 @@ fun SettingsTab(
     onUpdateProfile: (name: String, username: String, bio: String, colorHex: String) -> Unit,
     onUpdatePrivacy: (lastSeen: String, photo: String, about: String, readReceipts: Boolean, groups: String, silenceUnknown: Boolean, discoverable: Boolean) -> Unit,
     onChangePassword: (newPassword: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "Unavailable") },
+    onLoadDbSummary: suspend () -> LocalDbSummary? = { null },
+    onExportBackupJson: suspend () -> String = { "{}" },
+    onImportBackupJson: suspend (String) -> Result<Int> = { Result.failure(UnsupportedOperationException()) },
     onUnblockUser: (String) -> Unit,
     onAddDevice: (String) -> Unit,
     onRevokeDevice: (String) -> Unit,
@@ -122,7 +127,7 @@ fun SettingsTab(
     var showBlockedDialog by remember { mutableStateOf(false) }
     var showDevicesDialog by remember { mutableStateOf(false) }
     var showReportsDialog by remember { mutableStateOf(false) }
-    var showFirebaseInfo by remember { mutableStateOf(false) }
+    var showLocalDbInfo by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -271,7 +276,7 @@ fun SettingsTab(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(Icons.Outlined.LockReset, if (language == AppLanguage.AR) "تغيير كلمة المرور" else "Change Password") { showPasswordDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.CloudDone, if (language == AppLanguage.AR) "حالة ربط Supabase" else "Supabase Status") { showFirebaseInfo = true }
+                    SettingsRow(Icons.Outlined.Storage, strings.firebaseStatus) { showLocalDbInfo = true }
                 }
             }
         }
@@ -529,54 +534,97 @@ fun SettingsTab(
         )
     }
 
-    if (showFirebaseInfo) {
-        var health by remember { mutableStateOf<SupabaseConfig.HealthReport?>(null) }
-        var checking by remember { mutableStateOf(true) }
-        LaunchedEffect(showFirebaseInfo) {
-            checking = true
-            health = SupabaseConfig.checkHealth()
-            checking = false
+    if (showLocalDbInfo) {
+        var summary by remember { mutableStateOf<LocalDbSummary?>(null) }
+        var backupStatusMsg by remember { mutableStateOf<String?>(null) }
+        var importText by remember { mutableStateOf("") }
+        var showImportField by remember { mutableStateOf(false) }
+
+        LaunchedEffect(showLocalDbInfo) {
+            summary = onLoadDbSummary()
         }
         AlertDialog(
-            onDismissRequest = { showFirebaseInfo = false },
-            title = { Text(if (isAr) "حالة ربط Supabase" else "Supabase Connection Status") },
+            onDismissRequest = { showLocalDbInfo = false; backupStatusMsg = null; showImportField = false },
+            title = { Text(if (isAr) "قاعدة Room / SQLite والنسخ الاحتياطي" else "Local SQLite DB & JSON Backup") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("• URL: ${SupabaseConfig.url}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    Text("• Key: ${SupabaseConfig.maskedKey()}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val s = summary
+                    Text("• Engine: Room 2.7 / SQLite", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• File: ${s?.dbName ?: AppDatabase.DB_NAME}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
                     Text("• UID: ${profile?.userId ?: "-"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
                     HorizontalDivider()
-                    if (checking) {
-                        Text(if (isAr) "جارٍ فحص الاتصال..." else "Checking connection...", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        val h = health
-                        Text("• Auth: ${if (h?.authReachable == true) "✓" else "✗"} ${h?.authDetail ?: ""}", style = MaterialTheme.typography.bodySmall)
-                        Text("• Postgres/RLS: ${if (h?.schemaReady == true) "✓" else "⚠"} ${h?.restDetail ?: ""}", style = MaterialTheme.typography.bodySmall)
+                    if (s != null) {
+                        Text(
+                            text = if (isAr) {
+                                "• الحسابات: ${s.accountsCount} | المحادثات: ${s.conversationsCount}\n• الرسائل: ${s.messagesCount} | المجتمعات: ${s.communitiesCount}\n• القنوات: ${s.channelsCount} | الحجم: ${s.sizeBytes / 1024} KB"
+                            } else {
+                                "• Accounts: ${s.accountsCount} | Chats: ${s.conversationsCount}\n• Messages: ${s.messagesCount} | Communities: ${s.communitiesCount}\n• Channels: ${s.channelsCount} | Size: ${s.sizeBytes / 1024} KB"
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                uiScope.launch {
+                                    val json = onExportBackupJson()
+                                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Backup", json))
+                                    backupStatusMsg = if (isAr) "تم نسخ النسخة الاحتياطية JSON إلى الحافظة (${json.length} حرف)." else "JSON backup copied to clipboard (${json.length} chars)."
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isAr) "نسخ JSON" else "Export", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = { showImportField = !showImportField },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isAr) "استعادة" else "Import", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    if (showImportField) {
+                        OutlinedTextField(
+                            value = importText,
+                            onValueChange = { importText = it },
+                            label = { Text(if (isAr) "ألصق نسخة JSON الاحتياطية" else "Paste JSON Backup") },
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = {
+                                uiScope.launch {
+                                    onImportBackupJson(importText)
+                                        .onSuccess { restoredCount ->
+                                            backupStatusMsg = if (isAr) "تم استعادة $restoredCount عنصر بنجاح." else "Restored $restoredCount items successfully."
+                                            importText = ""
+                                            summary = onLoadDbSummary()
+                                        }
+                                        .onFailure { err ->
+                                            backupStatusMsg = "${strings.errorPrefix} ${err.localizedMessage}"
+                                        }
+                                }
+                            },
+                            enabled = importText.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (isAr) "تنفيذ الاستعادة" else "Restore Backup")
+                        }
+                    }
+                    backupStatusMsg?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val report = "Supabase URL: ${SupabaseConfig.url}\nKey: ${SupabaseConfig.maskedKey()}\nAuth: ${health?.authDetail}\nDB: ${health?.restDetail}"
-                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("Supabase Status", report))
-                    Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
-                }) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.copyBtn)
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        uiScope.launch {
-                            checking = true
-                            health = SupabaseConfig.checkHealth()
-                            checking = false
-                        }
-                    }) { Text(strings.retry) }
-                    TextButton(onClick = { showFirebaseInfo = false }) { Text(strings.close) }
+                TextButton(onClick = { showLocalDbInfo = false; backupStatusMsg = null; showImportField = false }) {
+                    Text(strings.close)
                 }
             }
         )

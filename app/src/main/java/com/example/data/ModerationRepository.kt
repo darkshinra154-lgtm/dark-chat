@@ -1,33 +1,37 @@
 package com.example.data
 
-import com.example.core.SupabaseRestClient
+import com.example.core.LocalAuthManager
+import com.example.data.local.AccountDao
+import com.example.data.local.AdminLogEntity
+import com.example.data.local.CommunityChannelDao
+import com.example.data.local.ModerationDao
+import com.example.data.local.ReportEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import org.json.JSONObject
-import java.time.Instant
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import java.util.UUID
 
-class ModerationRepository(private val client: SupabaseRestClient) {
+class ModerationRepository(
+    private val authManager: LocalAuthManager,
+    private val moderationDao: ModerationDao,
+    private val accountDao: AccountDao,
+    private val communityDao: CommunityChannelDao
+) {
 
-    fun observeMyReports(): Flow<List<ModerationReport>> = client.observeTable("reports", pollIntervalMs = 10000L) {
-        val uid = client.currentUserId() ?: return@observeTable emptyList()
-        client.getArray("reports", "reporter_uid=eq.$uid&order=created_at.desc&limit=50")
-            .mapObjects { it.toModerationReport() }
+    fun observeMyReports(): Flow<List<ModerationReport>> {
+        val uid = authManager.currentUserId() ?: return flowOf(emptyList())
+        return moderationDao.observeMyReports(uid).map { list -> list.map { it.toModel() } }
     }
 
-    fun observeAllReportsAdmin(): Flow<List<ModerationReport>> = client.observeTable("reports", pollIntervalMs = 8000L) {
-        client.getArray("reports", "order=created_at.desc&limit=150")
-            .mapObjects { it.toModerationReport() }
-    }
+    fun observeAllReportsAdmin(): Flow<List<ModerationReport>> =
+        moderationDao.observeAllReports().map { list -> list.map { it.toModel() } }
 
-    fun observeAllUsersAdmin(): Flow<List<UserProfile>> = client.observeTable("profiles", pollIntervalMs = 10000L) {
-        client.getArray("profiles", "order=updated_at.desc&limit=150")
-            .mapObjects { it.toUserProfile() }
-    }
+    fun observeAllUsersAdmin(): Flow<List<UserProfile>> =
+        accountDao.observeAll().map { list -> list.map { it.toUserProfile() } }
 
-    fun observeAdminLogs(): Flow<List<AdminLog>> = client.observeTable("admin_logs", pollIntervalMs = 10000L) {
-        client.getArray("admin_logs", "order=created_at.desc&limit=150")
-            .mapObjects { it.toAdminLog() }
-    }
+    fun observeAdminLogs(): Flow<List<AdminLog>> =
+        moderationDao.observeAdminLogs().map { list -> list.map { it.toModel() } }
 
     suspend fun submitReport(
         reporterName: String,
@@ -38,21 +42,24 @@ class ModerationRepository(private val client: SupabaseRestClient) {
         details: String,
         attachedSnippet: String?
     ): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
-        client.insertRow(
-            "reports",
-            JSONObject()
-                .put("reporter_uid", uid)
-                .put("reporter_name", reporterName.trim().ifBlank { "Dark Chat User" })
-                .put("target_type", targetType)
-                .put("target_id", targetId)
-                .put("target_label", targetLabel.take(80))
-                .put("reason", reason)
-                .put("details", details.trim().take(500))
-                .put("attached_snippet", attachedSnippet.orEmpty().take(200))
-                .put("review_status", "open")
+        val uid = authManager.requireUserId()
+        val now = System.currentTimeMillis()
+        moderationDao.upsertReport(
+            ReportEntity(
+                id = "rep_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                reporterUid = uid,
+                reporterName = reporterName.trim().ifBlank { "Dark Chat User" },
+                targetType = targetType,
+                targetId = targetId,
+                targetLabel = targetLabel.take(80),
+                reason = reason,
+                details = details.trim().take(500),
+                attachedSnippet = attachedSnippet.orEmpty().take(200),
+                reviewStatus = "open",
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
         )
-        Unit
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun resolveReportAdmin(
@@ -60,28 +67,28 @@ class ModerationRepository(private val client: SupabaseRestClient) {
         newStatus: String,
         decisionNote: String
     ): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
-        val email = client.authManager.session.value?.email.orEmpty()
-        client.patchRows(
-            "reports",
-            "id=eq.$reportId",
-            JSONObject()
-                .put("review_status", newStatus)
-                .put("decision_note", decisionNote.trim().take(300))
-                .put("reviewer_uid", uid)
-                .put("updated_at", Instant.now().toString())
+        val uid = authManager.requireUserId()
+        val email = authManager.currentEmail()
+        val now = System.currentTimeMillis()
+        moderationDao.resolveReport(
+            reportId = reportId,
+            newStatus = newStatus,
+            decisionNote = decisionNote.trim().take(300),
+            reviewerUid = uid,
+            updatedAt = now
         )
-        client.insertRow(
-            "admin_logs",
-            JSONObject()
-                .put("actor_uid", uid)
-                .put("actor_email", email)
-                .put("action", "report_$newStatus")
-                .put("target_type", "report")
-                .put("target_id", reportId)
-                .put("note", decisionNote.trim().take(200))
+        moderationDao.upsertAdminLog(
+            AdminLogEntity(
+                id = "log_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                actorUid = uid,
+                actorEmail = email,
+                action = "report_$newStatus",
+                targetType = "report",
+                targetId = reportId,
+                note = decisionNote.trim().take(200),
+                createdAtMillis = now
+            )
         )
-        Unit
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun updateUserAccountStatusAdmin(
@@ -89,48 +96,40 @@ class ModerationRepository(private val client: SupabaseRestClient) {
         newStatus: String,
         reasonNote: String
     ): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
-        val email = client.authManager.session.value?.email.orEmpty()
-        client.patchRows(
-            "profiles",
-            "user_id=eq.$targetUid",
-            JSONObject()
-                .put("account_status", newStatus)
-                .put("updated_at", Instant.now().toString())
+        val uid = authManager.requireUserId()
+        val email = authManager.currentEmail()
+        val now = System.currentTimeMillis()
+        accountDao.updateStatus(targetUid, newStatus, now)
+        moderationDao.upsertAdminLog(
+            AdminLogEntity(
+                id = "log_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                actorUid = uid,
+                actorEmail = email,
+                action = "user_status_$newStatus",
+                targetType = "user",
+                targetId = targetUid,
+                note = reasonNote.trim().take(200),
+                createdAtMillis = now
+            )
         )
-        client.insertRow(
-            "admin_logs",
-            JSONObject()
-                .put("actor_uid", uid)
-                .put("actor_email", email)
-                .put("action", "user_status_$newStatus")
-                .put("target_type", "user")
-                .put("target_id", targetUid)
-                .put("note", reasonNote.trim().take(200))
-        )
-        Unit
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun toggleChannelVerifiedAdmin(channelId: String, verified: Boolean): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
-        val email = client.authManager.session.value?.email.orEmpty()
-        client.patchRows(
-            "channels",
-            "id=eq.$channelId",
-            JSONObject()
-                .put("verified_flag", verified)
-                .put("updated_at", Instant.now().toString())
+        val uid = authManager.requireUserId()
+        val email = authManager.currentEmail()
+        val now = System.currentTimeMillis()
+        communityDao.updateChannelVerified(channelId, verified, now)
+        moderationDao.upsertAdminLog(
+            AdminLogEntity(
+                id = "log_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                actorUid = uid,
+                actorEmail = email,
+                action = if (verified) "channel_verified" else "channel_unverified",
+                targetType = "channel",
+                targetId = channelId,
+                note = "",
+                createdAtMillis = now
+            )
         )
-        client.insertRow(
-            "admin_logs",
-            JSONObject()
-                .put("actor_uid", uid)
-                .put("actor_email", email)
-                .put("action", if (verified) "channel_verified" else "channel_unverified")
-                .put("target_type", "channel")
-                .put("target_id", channelId)
-                .put("note", "")
-        )
-        Unit
     }.onFailure { if (it is CancellationException) throw it }
 }

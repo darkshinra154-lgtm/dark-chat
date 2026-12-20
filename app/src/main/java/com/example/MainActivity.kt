@@ -60,15 +60,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.core.SupabaseAuthManager
-import com.example.core.SupabaseConfig
-import com.example.core.SupabaseRestClient
+import com.example.core.LocalAuthManager
 import com.example.data.AuthProfileRepository
 import com.example.data.CommunityChannelRepository
 import com.example.data.MessagingRepository
 import com.example.data.ModerationRepository
 import com.example.data.PreferencesRepository
 import com.example.data.UiState
+import com.example.data.local.AppDatabase
 import com.example.ui.DarkChatViewModel
 import com.example.ui.components.CreateChannelDialog
 import com.example.ui.components.CreateCommunityDialog
@@ -127,8 +126,10 @@ private fun DarkChatAppRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { PreferencesRepository(context.applicationContext) }
-    val authManager = remember { SupabaseAuthManager(context.applicationContext) }
-    val restClient = remember(authManager) { SupabaseRestClient(authManager) }
+    val database = remember { AppDatabase.getInstance(context.applicationContext) }
+    val authManager = remember(database) {
+        LocalAuthManager(context.applicationContext, database.accountDao(), database.messagingDao())
+    }
 
     val themeMode by prefs.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.DARK)
     val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.AR)
@@ -136,15 +137,9 @@ private fun DarkChatAppRoot() {
     val guestDisplayName by prefs.guestDisplayName.collectAsStateWithLifecycle(initialValue = "")
     val guestAvatarColor by prefs.guestAvatarColor.collectAsStateWithLifecycle(initialValue = "#0EA5E9")
     val guestNotesJson by prefs.guestNotesJson.collectAsStateWithLifecycle(initialValue = "[]")
-    val customUrl by prefs.customSupabaseUrl.collectAsStateWithLifecycle(initialValue = "")
-    val customKey by prefs.customSupabaseKey.collectAsStateWithLifecycle(initialValue = "")
 
     val session by authManager.session.collectAsStateWithLifecycle()
     val restored by authManager.restored.collectAsStateWithLifecycle()
-
-    LaunchedEffect(customUrl, customKey) {
-        SupabaseConfig.applyOverrides(customUrl, customKey)
-    }
 
     LaunchedEffect(Unit) {
         authManager.restoreSession()
@@ -164,14 +159,12 @@ private fun DarkChatAppRoot() {
                         AuthenticatedAppShell(
                             currentUserId = uid,
                             authManager = authManager,
-                            restClient = restClient,
+                            database = database,
                             themeMode = themeMode,
                             language = language,
                             onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
                             onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
-                            onSignedOut = {
-                                restClient.realtime.disconnect()
-                            }
+                            onSignedOut = {}
                         )
                     }
                 }
@@ -194,6 +187,7 @@ private fun DarkChatAppRoot() {
                 else -> {
                     AuthScreen(
                         authManager = authManager,
+                        database = database,
                         language = language,
                         themeMode = themeMode,
                         onToggleLanguage = {
@@ -224,14 +218,15 @@ private fun DarkChatAppRoot() {
 @Composable
 private fun AuthenticatedAppShell(
     currentUserId: String,
-    authManager: SupabaseAuthManager,
-    restClient: SupabaseRestClient,
+    authManager: LocalAuthManager,
+    database: AppDatabase,
     themeMode: ThemeMode,
     language: AppLanguage,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onSignedOut: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val strings = LocalStrings.current
     val isAr = language == AppLanguage.AR
@@ -242,10 +237,27 @@ private fun AuthenticatedAppShell(
             initializer {
                 DarkChatViewModel(
                     currentUserId = currentUserId,
-                    profileRepo = AuthProfileRepository(restClient),
-                    messagingRepo = MessagingRepository(restClient),
-                    communityRepo = CommunityChannelRepository(restClient),
-                    moderationRepo = ModerationRepository(restClient)
+                    profileRepo = AuthProfileRepository(
+                        authManager = authManager,
+                        accountDao = database.accountDao(),
+                        extrasDao = database.profileExtrasDao()
+                    ),
+                    messagingRepo = MessagingRepository(
+                        authManager = authManager,
+                        messagingDao = database.messagingDao(),
+                        communityDao = database.communityChannelDao()
+                    ),
+                    communityRepo = CommunityChannelRepository(
+                        authManager = authManager,
+                        dao = database.communityChannelDao(),
+                        messagingDao = database.messagingDao()
+                    ),
+                    moderationRepo = ModerationRepository(
+                        authManager = authManager,
+                        moderationDao = database.moderationDao(),
+                        accountDao = database.accountDao(),
+                        communityDao = database.communityChannelDao()
+                    )
                 )
             }
         }
@@ -515,6 +527,9 @@ private fun AuthenticatedAppShell(
                                             .onFailure { onDone(false, it.localizedMessage ?: "Failed") }
                                     }
                                 },
+                                onLoadDbSummary = { runCatching { database.getSummary(context) }.getOrNull() },
+                                onExportBackupJson = { database.exportWorkspaceAsJson() },
+                                onImportBackupJson = { raw -> database.importWorkspaceFromJson(raw, currentUserId) },
                                 onUnblockUser = { vm.unblockUser(it) },
                                 onAddDevice = { vm.linkNewDevice(it) },
                                 onRevokeDevice = { vm.revokeDevice(it) },

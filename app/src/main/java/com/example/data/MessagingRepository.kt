@@ -1,26 +1,34 @@
 package com.example.data
 
-import com.example.core.SupabaseRestClient
-import com.example.core.SupabaseRestClient.Companion.toJsonArray
-import com.example.core.SupabaseRestClient.Companion.toJsonObject
+import com.example.core.LocalAuthManager
+import com.example.data.local.CommunityChannelDao
+import com.example.data.local.ConversationEntity
+import com.example.data.local.InviteCodeEntity
+import com.example.data.local.JsonCodec
+import com.example.data.local.MessageEntity
+import com.example.data.local.MessagingDao
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import org.json.JSONObject
-import java.time.Instant
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 
-class MessagingRepository(private val client: SupabaseRestClient) {
+class MessagingRepository(
+    private val authManager: LocalAuthManager,
+    private val messagingDao: MessagingDao,
+    private val communityDao: CommunityChannelDao
+) {
 
-    fun observeConversations(): Flow<List<Conversation>> = client.observeTable("conversations", pollIntervalMs = 4000L) {
-        val uid = client.currentUserId() ?: return@observeTable emptyList()
-        val filter = "member_uids=cs.{${client.encode(uid)}}&order=updated_at.desc&limit=100"
-        client.getArray("conversations", filter).mapObjects { it.toConversation() }
+    fun observeConversations(): Flow<List<Conversation>> {
+        val uid = authManager.currentUserId() ?: return flowOf(emptyList())
+        return messagingDao.observeAllConversations().map { entities ->
+            entities.filter { uid in it.memberUids() }.map { it.toModel() }
+        }
     }
 
-    fun observeMessages(conversationId: String): Flow<List<ChatMessage>> = client.observeTable("messages", pollIntervalMs = 2500L) {
-        if (conversationId.isBlank()) return@observeTable emptyList()
-        val filter = "conversation_id=eq.$conversationId&order=created_at.asc&limit=300"
-        client.getArray("messages", filter).mapObjects { it.toChatMessage() }
+    fun observeMessages(conversationId: String): Flow<List<ChatMessage>> {
+        if (conversationId.isBlank()) return flowOf(emptyList())
+        return messagingDao.observeMessages(conversationId).map { list -> list.map { it.toModel() } }
     }
 
     suspend fun createConversation(
@@ -30,35 +38,44 @@ class MessagingRepository(private val client: SupabaseRestClient) {
         description: String,
         avatarColorHex: String
     ): Result<String> = runCatching {
-        val uid = client.requireUserId()
+        val uid = authManager.requireUserId()
         val cleanTitle = title.trim().take(80)
         require(cleanTitle.isNotEmpty()) { "Title cannot be empty" }
         val members = (memberUids + uid).distinct()
+        val convId = "conv_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        val now = System.currentTimeMillis()
         val inviteCode = if (type == "group" || type == "announcement") {
             "DC-${UUID.randomUUID().toString().replace("-", "").take(6).uppercase()}"
         } else ""
-        val payload = JSONObject()
-            .put("conversation_type", type)
-            .put("title", cleanTitle)
-            .put("description", description.trim().take(240))
-            .put("member_uids", toJsonArray(members))
-            .put("admin_uids", toJsonArray(listOf(uid)))
-            .put("creator_uid", uid)
-            .put("invite_code", inviteCode)
-            .put("avatar_color_hex", avatarColorHex)
-            .put("last_message_text", "")
-            .put("last_message_kind", "text")
-            .put("updated_at", Instant.now().toString())
-        val created = client.insertRow("conversations", payload)
-        val convId = created.getString("id")
+
+        messagingDao.upsertConversation(
+            ConversationEntity(
+                id = convId,
+                conversationType = type,
+                title = cleanTitle,
+                description = description.trim().take(240),
+                memberUidsJson = JsonCodec.encodeList(members),
+                adminUidsJson = JsonCodec.encodeList(listOf(uid)),
+                creatorUid = uid,
+                inviteCode = inviteCode,
+                avatarColorHex = avatarColorHex,
+                lastMessageText = "",
+                lastMessageKind = "text",
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
+        )
         if (inviteCode.isNotEmpty()) {
-            val inv = JSONObject()
-                .put("code", inviteCode)
-                .put("target_type", "group")
-                .put("target_id", convId)
-                .put("creator_uid", uid)
-                .put("active_flag", true)
-            client.insertRow("invite_codes", inv)
+            messagingDao.upsertInviteCode(
+                InviteCodeEntity(
+                    code = inviteCode,
+                    targetType = "group",
+                    targetId = convId,
+                    creatorUid = uid,
+                    activeFlag = true,
+                    createdAtMillis = now
+                )
+            )
         }
         convId
     }.onFailure { if (it is CancellationException) throw it }
@@ -73,112 +90,92 @@ class MessagingRepository(private val client: SupabaseRestClient) {
         pollQuestion: String? = null,
         pollOptions: List<String>? = null
     ): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
+        val uid = authManager.requireUserId()
         val cleanBody = body.trim().take(2000)
         require(cleanBody.isNotEmpty() || kind == "poll") { "Message cannot be empty" }
         val members = (conversation.memberUids + uid).distinct()
-        val payload = JSONObject()
-            .put("conversation_id", conversation.id)
-            .put("sender_uid", uid)
-            .put("sender_name", senderName.trim().ifBlank { "Dark Chat User" })
-            .put("member_uids", toJsonArray(members))
-            .put("body", if (kind == "poll") pollQuestion.orEmpty().trim() else cleanBody)
-            .put("kind", kind)
-            .put("reply_to_message_id", replyToId.orEmpty())
-            .put("reply_to_preview", replyToPreview.orEmpty().take(120))
-            .put("delivery_state", "sent")
-            .put("poll_question", pollQuestion.orEmpty().trim())
-            .put("poll_options", toJsonArray(pollOptions ?: emptyList()))
-            .put("poll_voter_map", JSONObject())
-            .put("reactions", JSONObject())
-        client.insertRow("messages", payload)
+        val now = System.currentTimeMillis()
+        val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+
+        messagingDao.upsertMessage(
+            MessageEntity(
+                id = msgId,
+                conversationId = conversation.id,
+                senderUid = uid,
+                senderName = senderName.trim().ifBlank { "Dark Chat User" },
+                memberUidsJson = JsonCodec.encodeList(members),
+                body = if (kind == "poll") pollQuestion.orEmpty().trim() else cleanBody,
+                kind = kind,
+                replyToMessageId = replyToId.orEmpty(),
+                replyToPreview = replyToPreview.orEmpty().take(120),
+                deliveryState = "delivered",
+                pollQuestion = pollQuestion.orEmpty().trim(),
+                pollOptionsJson = JsonCodec.encodeList(pollOptions ?: emptyList()),
+                pollVoterMapJson = "{}",
+                reactionsJson = "{}",
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
+        )
         val preview = if (kind == "poll") "📊 ${pollQuestion.orEmpty().trim()}" else cleanBody
-        val convUpdate = JSONObject()
-            .put("last_message_text", preview.take(120))
-            .put("last_message_sender_uid", uid)
-            .put("last_message_kind", kind)
-            .put("unread_count", conversation.unreadCount + 1L)
-            .put("updated_at", Instant.now().toString())
-        client.patchRows("conversations", "id=eq.${conversation.id}", convUpdate)
-        Unit
+        messagingDao.updateConversationPreview(
+            id = conversation.id,
+            lastText = preview.take(120),
+            senderUid = uid,
+            kind = kind,
+            unreadCount = 0L,
+            updatedAt = now
+        )
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun editMessage(conversationId: String, messageId: String, newBody: String): Result<Unit> = runCatching {
-        client.requireUserId()
+        authManager.requireUserId()
         val clean = newBody.trim().take(2000)
         require(clean.isNotEmpty()) { "Message cannot be empty" }
-        client.patchRows(
-            "messages",
-            "id=eq.$messageId&conversation_id=eq.$conversationId",
-            JSONObject()
-                .put("body", clean)
-                .put("edited_flag", true)
-                .put("updated_at", Instant.now().toString())
-        )
-        Unit
+        messagingDao.editMessage(messageId, conversationId, clean, System.currentTimeMillis())
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun deleteMessageForAll(conversationId: String, messageId: String): Result<Unit> = runCatching {
-        client.requireUserId()
-        client.patchRows(
-            "messages",
-            "id=eq.$messageId&conversation_id=eq.$conversationId",
-            JSONObject()
-                .put("body", "")
-                .put("deleted_for_all", true)
-                .put("updated_at", Instant.now().toString())
-        )
-        Unit
+        authManager.requireUserId()
+        messagingDao.deleteMessageForAll(messageId, conversationId, System.currentTimeMillis())
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun togglePinMessage(conversationId: String, messageId: String, pinned: Boolean): Result<Unit> = runCatching {
-        client.requireUserId()
-        client.patchRows(
-            "messages",
-            "id=eq.$messageId&conversation_id=eq.$conversationId",
-            JSONObject()
-                .put("pinned_flag", pinned)
-                .put("updated_at", Instant.now().toString())
-        )
-        Unit
+        authManager.requireUserId()
+        messagingDao.togglePinMessage(messageId, conversationId, pinned, System.currentTimeMillis())
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun reactToMessage(conversationId: String, message: ChatMessage, emoji: String): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
-        val updated = message.reactions.toMutableMap()
+        val uid = authManager.requireUserId()
+        val current = messagingDao.getMessage(message.id, conversationId)?.let { JsonCodec.decodeMap(it.reactionsJson) }
+            ?: message.reactions
+        val updated = current.toMutableMap()
         if (updated[uid] == emoji) updated.remove(uid) else updated[uid] = emoji
-        client.patchRows(
-            "messages",
-            "id=eq.${message.id}&conversation_id=eq.$conversationId",
-            JSONObject()
-                .put("reactions", toJsonObject(updated))
-                .put("updated_at", Instant.now().toString())
+        messagingDao.updateReactions(
+            id = message.id,
+            conversationId = conversationId,
+            reactionsJson = JsonCodec.encodeMap(updated),
+            updatedAt = System.currentTimeMillis()
         )
-        Unit
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun voteOnPoll(conversationId: String, message: ChatMessage, optionIndex: Int): Result<Unit> = runCatching {
-        val uid = client.requireUserId()
-        val updated = message.pollVoterMap.toMutableMap()
+        val uid = authManager.requireUserId()
+        val current = messagingDao.getMessage(message.id, conversationId)?.let { JsonCodec.decodeMap(it.pollVoterMapJson) }
+            ?: message.pollVoterMap
+        val updated = current.toMutableMap()
         updated[uid] = optionIndex.toString()
-        client.patchRows(
-            "messages",
-            "id=eq.${message.id}&conversation_id=eq.$conversationId",
-            JSONObject()
-                .put("poll_voter_map", toJsonObject(updated))
-                .put("updated_at", Instant.now().toString())
+        messagingDao.updatePollVotes(
+            id = message.id,
+            conversationId = conversationId,
+            voterMapJson = JsonCodec.encodeMap(updated),
+            updatedAt = System.currentTimeMillis()
         )
-        Unit
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun markConversationRead(conversationId: String): Result<Unit> = runCatching {
-        client.requireUserId()
-        client.patchRows(
-            "conversations",
-            "id=eq.$conversationId",
-            JSONObject().put("unread_count", 0L).put("updated_at", Instant.now().toString())
-        )
-        Unit
+        authManager.requireUserId()
+        messagingDao.markConversationRead(conversationId, System.currentTimeMillis())
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun updateConversationFlags(
@@ -188,14 +185,17 @@ class MessagingRepository(private val client: SupabaseRestClient) {
         archived: Boolean? = null,
         favorite: Boolean? = null
     ): Result<Unit> = runCatching {
-        client.requireUserId()
-        val payload = JSONObject().put("updated_at", Instant.now().toString())
-        pinned?.let { payload.put("pinned_flag", it) }
-        muted?.let { payload.put("muted_flag", it) }
-        archived?.let { payload.put("archived_flag", it) }
-        favorite?.let { payload.put("favorite_flag", it) }
-        client.patchRows("conversations", "id=eq.$conversationId", payload)
-        Unit
+        authManager.requireUserId()
+        val existing = messagingDao.getConversation(conversationId) ?: error("Conversation not found")
+        messagingDao.upsertConversation(
+            existing.copy(
+                pinnedFlag = pinned ?: existing.pinnedFlag,
+                mutedFlag = muted ?: existing.mutedFlag,
+                archivedFlag = archived ?: existing.archivedFlag,
+                favoriteFlag = favorite ?: existing.favoriteFlag,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun updateConversationSettings(
@@ -204,31 +204,41 @@ class MessagingRepository(private val client: SupabaseRestClient) {
         onlyAdminsPost: Boolean,
         description: String
     ): Result<Unit> = runCatching {
-        client.requireUserId()
-        client.patchRows(
-            "conversations",
-            "id=eq.$conversationId",
-            JSONObject()
-                .put("disappearing_hours", disappearingHours)
-                .put("only_admins_post", onlyAdminsPost)
-                .put("description", description.trim().take(240))
-                .put("updated_at", Instant.now().toString())
+        authManager.requireUserId()
+        messagingDao.updateConversationSettings(
+            id = conversationId,
+            disappearingHours = disappearingHours,
+            onlyAdminsPost = onlyAdminsPost,
+            description = description.trim().take(240),
+            updatedAt = System.currentTimeMillis()
         )
-        Unit
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun joinByInviteCode(rawCode: String): Result<Pair<String, String>> = runCatching {
-        client.requireUserId()
+        val uid = authManager.requireUserId()
         val code = rawCode.trim().uppercase()
         require(code.length >= 4) { "Invalid invite code" }
-        val raw = client.rpc("join_by_invite_code", JSONObject().put("raw_code", code))
-        val obj = JSONObject(raw)
-        obj.optString("target_type", "group") to obj.optString("target_id", "")
+        val invite = messagingDao.findInviteCode(code) ?: error("Invite code not found")
+        val now = System.currentTimeMillis()
+        if (invite.targetType == "community") {
+            val community = communityDao.getCommunity(invite.targetId) ?: error("Community not found")
+            val members = (community.memberUids() + uid).distinct()
+            communityDao.upsertCommunity(
+                community.copy(memberUidsJson = JsonCodec.encodeList(members), updatedAtMillis = now)
+            )
+        } else {
+            val conv = messagingDao.getConversation(invite.targetId) ?: error("Group not found")
+            val members = (conv.memberUids() + uid).distinct()
+            messagingDao.upsertConversation(
+                conv.copy(memberUidsJson = JsonCodec.encodeList(members), updatedAtMillis = now)
+            )
+        }
+        invite.targetType to invite.targetId
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun deleteConversation(conversationId: String): Result<Unit> = runCatching {
-        client.requireUserId()
-        client.deleteRows("conversations", "id=eq.$conversationId")
-        Unit
+        authManager.requireUserId()
+        messagingDao.deleteMessagesForConversation(conversationId)
+        messagingDao.deleteConversation(conversationId)
     }.onFailure { if (it is CancellationException) throw it }
 }
