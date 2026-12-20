@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -84,6 +85,7 @@ import com.example.ui.screens.CallsTab
 import com.example.ui.screens.ChatDetailScreen
 import com.example.ui.screens.ChatsTab
 import com.example.ui.screens.CommunitiesTab
+import com.example.ui.screens.GuestWorkspaceScreen
 import com.example.ui.screens.SettingsTab
 import com.example.ui.screens.UpdatesTab
 import com.example.ui.theme.AppLanguage
@@ -93,15 +95,36 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val incomingEmailLink = MutableStateFlow<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        captureEmailLink(intent)
         enableEdgeToEdge()
         setContent {
-            DarkChatAppRoot()
+            DarkChatAppRoot(
+                incomingEmailLinkFlow = incomingEmailLink,
+                onConsumeEmailLink = { incomingEmailLink.value = null }
+            )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        captureEmailLink(intent)
+    }
+
+    private fun captureEmailLink(intent: Intent?) {
+        val link = intent?.data?.toString() ?: return
+        try {
+            if (Firebase.auth.isSignInWithEmailLink(link)) {
+                incomingEmailLink.value = link
+            }
+        } catch (_: Exception) { }
     }
 }
 
@@ -124,12 +147,21 @@ private data class PendingReport(
 )
 
 @Composable
-private fun DarkChatAppRoot() {
+private fun DarkChatAppRoot(
+    incomingEmailLinkFlow: MutableStateFlow<String?>,
+    onConsumeEmailLink: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { PreferencesRepository(context.applicationContext) }
     val themeMode by prefs.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.DARK)
     val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.AR)
+    val guestModeActive by prefs.guestModeActive.collectAsStateWithLifecycle(initialValue = false)
+    val guestDisplayName by prefs.guestDisplayName.collectAsStateWithLifecycle(initialValue = "")
+    val guestAvatarColor by prefs.guestAvatarColor.collectAsStateWithLifecycle(initialValue = "#0EA5E9")
+    val guestNotesJson by prefs.guestNotesJson.collectAsStateWithLifecycle(initialValue = "[]")
+    val pendingEmailLink by prefs.pendingEmailLink.collectAsStateWithLifecycle(initialValue = "")
+    val incomingEmailLink by incomingEmailLinkFlow.collectAsStateWithLifecycle()
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     DisposableEffect(Unit) {
@@ -142,33 +174,62 @@ private fun DarkChatAppRoot() {
 
     DarkChatTheme(themeMode = themeMode, language = language) {
         CompositionLocalProvider(LocalStrings provides stringsFor(language)) {
-            if (currentUser == null) {
-                AuthScreen(
-                    language = language,
-                    themeMode = themeMode,
-                    onToggleLanguage = {
-                        scope.launch {
-                            prefs.setLanguage(if (language == AppLanguage.AR) AppLanguage.EN else AppLanguage.AR)
-                        }
-                    },
-                    onToggleTheme = {
-                        scope.launch {
-                            val next = if (themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
-                            prefs.setThemeMode(next)
-                        }
-                    },
-                    onAuthSuccess = { user -> currentUser = user }
-                )
-            } else {
-                val uid = currentUser!!.uid
-                key(uid) {
-                    AuthenticatedAppShell(
-                        currentUserId = uid,
+            when {
+                currentUser != null -> {
+                    val uid = currentUser!!.uid
+                    key(uid) {
+                        AuthenticatedAppShell(
+                            currentUserId = uid,
+                            themeMode = themeMode,
+                            language = language,
+                            onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
+                            onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
+                            onSignedOut = { currentUser = null }
+                        )
+                    }
+                }
+                guestModeActive -> {
+                    GuestWorkspaceScreen(
+                        guestName = guestDisplayName,
+                        guestAvatarColor = guestAvatarColor,
+                        persistedNotesJson = guestNotesJson,
                         themeMode = themeMode,
                         language = language,
+                        onSaveNotesJson = { json -> scope.launch { prefs.setGuestNotesJson(json) } },
+                        onUpdateGuestProfile = { name, color ->
+                            scope.launch { prefs.setGuestProfile(name, color) }
+                        },
                         onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
                         onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
-                        onSignedOut = { currentUser = null }
+                        onRequestSignIn = { scope.launch { prefs.setGuestMode(false) } }
+                    )
+                }
+                else -> {
+                    AuthScreen(
+                        language = language,
+                        themeMode = themeMode,
+                        initialPendingEmail = pendingEmailLink,
+                        incomingEmailLink = incomingEmailLink,
+                        onSavePendingEmail = { scope.launch { prefs.setPendingEmailLink(it) } },
+                        onConsumeIncomingEmailLink = onConsumeEmailLink,
+                        onToggleLanguage = {
+                            scope.launch {
+                                prefs.setLanguage(if (language == AppLanguage.AR) AppLanguage.EN else AppLanguage.AR)
+                            }
+                        },
+                        onToggleTheme = {
+                            scope.launch {
+                                val next = if (themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
+                                prefs.setThemeMode(next)
+                            }
+                        },
+                        onContinueAsGuest = { name ->
+                            scope.launch { prefs.setGuestMode(true, name) }
+                        },
+                        onAuthSuccess = { user ->
+                            scope.launch { prefs.setGuestMode(false) }
+                            currentUser = user
+                        }
                     )
                 }
             }

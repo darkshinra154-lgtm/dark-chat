@@ -86,6 +86,7 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.core.AuthStepStatus
 import com.example.core.attemptAutoSignIn
+import com.example.core.completeEmailLinkSignIn
 import com.example.core.computeAuthDiagnostics
 import com.example.core.findActivity
 import com.example.core.onGoogleSignInClicked
@@ -99,6 +100,8 @@ import com.example.ui.theme.ThemeMode
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.Job
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Link
 
 private enum class AuthMethod { GOOGLE, PHONE, EMAIL }
 
@@ -106,8 +109,13 @@ private enum class AuthMethod { GOOGLE, PHONE, EMAIL }
 fun AuthScreen(
     language: AppLanguage,
     themeMode: ThemeMode,
+    initialPendingEmail: String = "",
+    incomingEmailLink: String? = null,
+    onSavePendingEmail: (String) -> Unit = {},
+    onConsumeIncomingEmailLink: () -> Unit = {},
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
+    onContinueAsGuest: (String) -> Unit = {},
     onAuthSuccess: (FirebaseUser) -> Unit
 ) {
     val strings = LocalStrings.current
@@ -128,6 +136,8 @@ fun AuthScreen(
     var autoSignInJob by remember { mutableStateOf<Job?>(null) }
     var activeAuthJob by remember { mutableStateOf<Job?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
+    var showGuestDialog by remember { mutableStateOf(false) }
+    var guestNameInput by remember { mutableStateOf("") }
 
     // Phone OTP state
     var phoneNumber by remember { mutableStateOf("+20") }
@@ -136,8 +146,10 @@ fun AuthScreen(
     var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
 
     // Email link state
-    var emailInput by remember { mutableStateOf("") }
+    var emailInput by remember(initialPendingEmail) { mutableStateOf(initialPendingEmail) }
     var emailLinkSent by remember { mutableStateOf(false) }
+    var showEmailLinkPaste by remember { mutableStateOf(false) }
+    var emailLinkInput by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         autoSignInJob = attemptAutoSignIn(
@@ -147,6 +159,43 @@ fun AuthScreen(
             onAuthSuccess = { user -> onAuthSuccess(user) },
             onUnauthenticated = { }
         )
+    }
+
+    LaunchedEffect(incomingEmailLink) {
+        if (!incomingEmailLink.isNullOrBlank()) {
+            selectedMethod = AuthMethod.EMAIL
+            showEmailLinkPaste = true
+            emailLinkInput = incomingEmailLink
+            if (emailInput.contains("@") && emailInput.contains(".")) {
+                isLoading = true
+                authStep = AuthStepStatus.VERIFYING_FIREBASE
+                completeEmailLinkSignIn(
+                    context = context,
+                    email = emailInput,
+                    emailLink = incomingEmailLink,
+                    scope = scope,
+                    isArabic = isArabic,
+                    onAuthSuccess = { user ->
+                        isLoading = false
+                        authStep = AuthStepStatus.IDLE
+                        onSavePendingEmail("")
+                        onConsumeIncomingEmailLink()
+                        onAuthSuccess(user)
+                    },
+                    onAuthError = { msg ->
+                        isLoading = false
+                        authStep = AuthStepStatus.IDLE
+                        errorMessage = msg
+                        lastDiagnosticError = msg
+                        onConsumeIncomingEmailLink()
+                    }
+                )
+            } else {
+                infoMessage = if (isArabic) "أدخل بريدك الإلكتروني ثم اضغط «إكمال الدخول بالرابط»."
+                else "Enter your email address, then tap Complete Sign-In with Link."
+                onConsumeIncomingEmailLink()
+            }
+        }
     }
 
     fun launchGoogleFlow(clearCache: Boolean, oneTapAll: Boolean) {
@@ -643,41 +692,143 @@ fun AuthScreen(
                                                 email = emailInput,
                                                 scope = scope,
                                                 isArabic = isArabic,
-                                                onSent = {
-                                                    isLoading = false
-                                                    authStep = AuthStepStatus.IDLE
-                                                    emailLinkSent = true
-                                                },
-                                                onError = { msg ->
-                                                    isLoading = false
-                                                    authStep = AuthStepStatus.IDLE
-                                                    errorMessage = msg
-                                                    lastDiagnosticError = msg
-                                                }
-                                            )
-                                        },
-                                        enabled = !isLoading,
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("send_email_link_button")
-                                    ) {
-                                        if (isLoading) {
-                                            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                                        } else {
-                                            Text(strings.sendEmailLinkBtn)
+                                                    onSent = {
+                                                        isLoading = false
+                                                        authStep = AuthStepStatus.IDLE
+                                                        emailLinkSent = true
+                                                        showEmailLinkPaste = true
+                                                        onSavePendingEmail(emailInput)
+                                                    },
+                                                    onError = { msg ->
+                                                        isLoading = false
+                                                        authStep = AuthStepStatus.IDLE
+                                                        errorMessage = msg
+                                                        lastDiagnosticError = msg
+                                                    }
+                                                )
+                                            },
+                                            enabled = !isLoading,
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("send_email_link_button")
+                                        ) {
+                                            if (isLoading) {
+                                                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                                            } else {
+                                                Text(strings.sendEmailLinkBtn)
+                                            }
                                         }
+                                        TextButton(
+                                            onClick = { showEmailLinkPaste = !showEmailLinkPaste },
+                                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                                        ) {
+                                            Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(strings.emailLinkTogglePaste, style = MaterialTheme.typography.labelMedium)
+                                        }
+                                        if (showEmailLinkPaste) {
+                                            OutlinedTextField(
+                                                value = emailLinkInput,
+                                                onValueChange = { emailLinkInput = it },
+                                                label = { Text(strings.emailLinkPasteLabel) },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth().testTag("auth_email_link_input")
+                                            )
+                                            OutlinedButton(
+                                                onClick = {
+                                                    errorMessage = null
+                                                    isLoading = true
+                                                    authStep = AuthStepStatus.VERIFYING_FIREBASE
+                                                    completeEmailLinkSignIn(
+                                                        context = context,
+                                                        email = emailInput,
+                                                        emailLink = emailLinkInput,
+                                                        scope = scope,
+                                                        isArabic = isArabic,
+                                                        onAuthSuccess = { user ->
+                                                            isLoading = false
+                                                            authStep = AuthStepStatus.IDLE
+                                                            onSavePendingEmail("")
+                                                            onAuthSuccess(user)
+                                                        },
+                                                        onAuthError = { msg ->
+                                                            isLoading = false
+                                                            authStep = AuthStepStatus.IDLE
+                                                            errorMessage = msg
+                                                            lastDiagnosticError = msg
+                                                        }
+                                                    )
+                                                },
+                                                enabled = !isLoading && emailLinkInput.isNotBlank(),
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("complete_email_link_button")
+                                            ) {
+                                                Text(strings.emailLinkCompleteBtn)
+                                            }
+                                        }
+                                        Text(
+                                            text = strings.authConsoleNoteEmail,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                    Text(
-                                        text = strings.authConsoleNoteEmail,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
                             }
                         }
                     }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Local Guest Mode Entry Card (zero anonymous Firebase auth)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable {
+                            guestNameInput = strings.guestDefaultName
+                            showGuestDialog = true
+                        }
+                        .testTag("auth_guest_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PersonOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.continueAsGuest,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = strings.guestSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(8.dp))
 
                 // Diagnostics link button
                 TextButton(
@@ -728,6 +879,43 @@ fun AuthScreen(
         }
     }
 
+    if (showGuestDialog) {
+        AlertDialog(
+            onDismissRequest = { showGuestDialog = false },
+            title = { Text(strings.guestDialogTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = strings.guestDialogBody,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = guestNameInput,
+                        onValueChange = { guestNameInput = it.take(32) },
+                        label = { Text(strings.guestNameLabel) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("guest_name_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val finalName = guestNameInput.trim().ifBlank { strings.guestDefaultName }
+                        showGuestDialog = false
+                        onContinueAsGuest(finalName)
+                    },
+                    modifier = Modifier.testTag("guest_confirm_button")
+                ) { Text(strings.guestEnterBtn) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGuestDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+
     if (showDiagnostics) {
         val diag = remember(showDiagnostics) { computeAuthDiagnostics(context) }
         AlertDialog(
@@ -737,6 +925,8 @@ fun AuthScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DiagRow("Package", diag.packageName)
                     DiagRow("SHA-1", diag.sha1Fingerprint, mono = true)
+                    DiagRow("Project ID", diag.projectId, mono = true)
+                    DiagRow("Auth Domain", diag.authDomain, mono = true)
                     DiagRow("Database ID", diag.databaseId, mono = true)
                     DiagRow("Web Client ID", if (diag.hasWebClientId) diag.maskedWebClientId else "MISSING")
                     DiagRow("Platform", diag.androidVersion)
@@ -756,6 +946,8 @@ fun AuthScreen(
                     val report = buildString {
                         appendLine("Package: ${diag.packageName}")
                         appendLine("SHA-1: ${diag.sha1Fingerprint}")
+                        appendLine("ProjectId: ${diag.projectId}")
+                        appendLine("AuthDomain: ${diag.authDomain}")
                         appendLine("DB: ${diag.databaseId}")
                         appendLine("WebClientId: ${if (diag.hasWebClientId) "OK (${diag.maskedWebClientId})" else "MISSING"}")
                         appendLine("Platform: ${diag.androidVersion}")

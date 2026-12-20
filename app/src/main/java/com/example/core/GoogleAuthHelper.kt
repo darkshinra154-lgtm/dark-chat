@@ -46,6 +46,8 @@ import java.util.concurrent.TimeUnit
 data class AuthDiagnosticInfo(
     val packageName: String,
     val sha1Fingerprint: String,
+    val projectId: String,
+    val authDomain: String,
     val databaseId: String,
     val hasWebClientId: Boolean,
     val maskedWebClientId: String,
@@ -67,6 +69,23 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+fun resolveFirebaseProjectId(context: Context): String {
+    return try {
+        Firebase.auth.app.options.projectId?.takeIf { it.isNotBlank() }
+    } catch (_: Exception) {
+        null
+    } ?: try {
+        context.getString(R.string.project_id).takeIf { it.isNotBlank() }
+    } catch (_: Exception) {
+        null
+    } ?: "Unavailable"
+}
+
+fun resolveFirebaseAuthDomain(context: Context): String {
+    val pid = resolveFirebaseProjectId(context)
+    return if (pid != "Unavailable" && pid.isNotBlank()) "$pid.firebaseapp.com" else "Unavailable"
 }
 
 fun computeAuthDiagnostics(context: Context): AuthDiagnosticInfo {
@@ -92,6 +111,9 @@ fun computeAuthDiagnostics(context: Context): AuthDiagnosticInfo {
         "Error: ${e.message}"
     }
 
+    val projectId = resolveFirebaseProjectId(context)
+    val authDomain = resolveFirebaseAuthDomain(context)
+
     val dbId = try {
         context.getString(R.string.firestore_database_id)
     } catch (_: Exception) {
@@ -111,6 +133,8 @@ fun computeAuthDiagnostics(context: Context): AuthDiagnosticInfo {
     return AuthDiagnosticInfo(
         packageName = pkg,
         sha1Fingerprint = sha1,
+        projectId = projectId,
+        authDomain = authDomain,
         databaseId = dbId,
         hasWebClientId = rawClientId.isNotBlank(),
         maskedWebClientId = maskedClient,
@@ -120,7 +144,7 @@ fun computeAuthDiagnostics(context: Context): AuthDiagnosticInfo {
     )
 }
 
-fun formatAuthError(error: Throwable, isArabic: Boolean): String {
+fun formatAuthError(error: Throwable, isArabic: Boolean, authDomainHint: String? = null): String {
     return when (error) {
         is NoCredentialException -> if (isArabic) {
             "لم يتم العثور على حساب Google متاح عبر Credential Manager. أضف حساب Google للجهاز أو جرّب «اختيار حساب سريع» أو تحقق من بصمة SHA-1 في Firebase."
@@ -154,6 +178,20 @@ fun formatAuthError(error: Throwable, isArabic: Boolean): String {
                     "طريقة الدخول هذه غير مفعّلة بعد في Firebase Console (Authentication → Sign-in method)."
                 } else {
                     "This sign-in method is not enabled yet in Firebase Console (Authentication → Sign-in method)."
+                }
+                "ERROR_UNAUTHORIZED_DOMAIN" -> {
+                    val domainText = authDomainHint?.takeIf { it.isNotBlank() && it != "Unavailable" }
+                        ?: "<project-id>.firebaseapp.com"
+                    if (isArabic) {
+                        "النطاق ($domainText) غير مضاف إلى القائمة المسموح بها. أضفه في Firebase Console → Authentication → Settings → Authorized domains."
+                    } else {
+                        "Domain ($domainText) is not allowlisted. Add it in Firebase Console → Authentication → Settings → Authorized domains."
+                    }
+                }
+                "ERROR_INVALID_ACTION_CODE" -> if (isArabic) {
+                    "رابط الدخول غير صالح أو منتهي الصلاحية أو استُخدم مسبقاً. أرسل رابطاً جديداً."
+                } else {
+                    "This sign-in link is invalid, expired, or already used. Request a new link."
                 }
                 "ERROR_INVALID_CREDENTIAL" -> if (isArabic) {
                     "رمز التحقق غير صالح أو منتهي الصلاحية ($code). تأكد من تطابق بصمة SHA-1 وWeb Client ID في Firebase."
@@ -341,9 +379,22 @@ fun onGoogleSignInClicked(
 
             val cred = try {
                 credentialManager.getCredential(activity, request).credential
-            } catch (primaryErr: NoCredentialException) {
-                if (!useOneTapAllAccounts) {
-                    Log.w("Auth", "GetSignInWithGoogleOption returned NoCredentialException; trying GetGoogleIdOption fallback")
+            } catch (primaryErr: Exception) {
+                val errDetail = (primaryErr as? GetCredentialCancellationException)?.errorMessage?.toString().orEmpty()
+                val isReauthFailure = primaryErr is GetCredentialCancellationException &&
+                    (errDetail.contains("reauth", ignoreCase = true) || errDetail.contains("[16]"))
+                val shouldFallback = !useOneTapAllAccounts && (primaryErr is NoCredentialException || isReauthFailure)
+                if (shouldFallback) {
+                    Log.w("Auth", "Primary Google Sign-In failed (${primaryErr.javaClass.simpleName}: $errDetail); clearing cache and trying GetGoogleIdOption fallback")
+                    if (isReauthFailure) {
+                        onStepChange(AuthStepStatus.CLEARING_STATE)
+                        try {
+                            credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Exception) { }
+                        onStepChange(AuthStepStatus.OPENING_PICKER)
+                    }
                     val fallbackOption = GetGoogleIdOption.Builder()
                         .setFilterByAuthorizedAccounts(false)
                         .setServerClientId(clientId)
@@ -381,16 +432,28 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() }
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message} / detail=$detail", e)
-            val userHint = if (detail != null && !detail.contains("cancel", ignoreCase = true)) {
-                if (isArabic) "أُغلق اختيار الحساب مع رسالة من Google: $detail — تأكد من تطابق بصمة SHA-1 في Firebase Console."
-                else "Google picker closed with: $detail — verify SHA-1 in Firebase Console."
-            } else null
+            val isReauth = detail != null && (detail.contains("reauth", ignoreCase = true) || detail.contains("[16]"))
+            val userHint = when {
+                isReauth -> {
+                    val diag = computeAuthDiagnostics(context)
+                    if (isArabic) {
+                        "رفضت Google المصادقة برسالة ($detail). تأكد أن الحزمة الفعلية (${diag.packageName}) مع البصمة (${diag.sha1Fingerprint.take(20)}...) مضافة في مشروع Firebase (${diag.projectId}) وأن جلسة حساب Google على الجهاز محدّثة، أو ادخل الآن «كضيف محلي»."
+                    } else {
+                        "Google rejected auth ($detail). Verify that package (${diag.packageName}) + SHA-1 (${diag.sha1Fingerprint.take(20)}...) are registered in Firebase project (${diag.projectId}) and your device Google session is active — or use Local Guest Mode."
+                    }
+                }
+                detail != null && !detail.contains("cancel", ignoreCase = true) -> {
+                    if (isArabic) "أُغلق اختيار الحساب مع رسالة من Google: $detail — تأكد من تطابق بصمة SHA-1 في Firebase Console."
+                    else "Google picker closed with: $detail — verify SHA-1 in Firebase Console."
+                }
+                else -> null
+            }
             onAuthCancelled(userHint)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed: ${e.javaClass.simpleName}", e)
-            onAuthError(formatAuthError(e, isArabic))
+            onAuthError(formatAuthError(e, isArabic, resolveFirebaseAuthDomain(context)))
         }
     }
 }
@@ -501,8 +564,16 @@ fun sendPasswordlessEmailLink(
         onError(if (isArabic) "أدخل بريداً إلكترونياً صحيحاً." else "Enter a valid email address.")
         return
     }
+    val authDomain = resolveFirebaseAuthDomain(context)
+    if (authDomain == "Unavailable") {
+        onError(
+            if (isArabic) "تعذّر تحديد نطاق Firebase لهذا المشروع من google-services.json."
+            else "Could not determine Firebase auth domain from google-services.json."
+        )
+        return
+    }
     val actionCodeSettings = ActionCodeSettings.newBuilder()
-        .setUrl("https://project-8f566857-33aa-420e-8e7.firebaseapp.com/auth-link")
+        .setUrl("https://$authDomain/__/auth/action")
         .setHandleCodeInApp(true)
         .setAndroidPackageName(context.packageName, true, "1")
         .build()
@@ -518,8 +589,44 @@ fun sendPasswordlessEmailLink(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("Auth", "Email link failed", e)
-            onError(formatAuthError(e, isArabic))
+            Log.e("Auth", "Email link failed for domain=$authDomain", e)
+            onError(formatAuthError(e, isArabic, authDomain))
+        }
+    }
+}
+
+fun completeEmailLinkSignIn(
+    context: Context,
+    email: String,
+    emailLink: String,
+    scope: CoroutineScope,
+    isArabic: Boolean,
+    onAuthSuccess: (FirebaseUser) -> Unit,
+    onAuthError: (String) -> Unit
+) {
+    val cleanEmail = email.trim()
+    val cleanLink = emailLink.trim()
+    if (!cleanEmail.contains("@") || !cleanEmail.contains(".")) {
+        onAuthError(if (isArabic) "أدخل البريد الإلكتروني الذي أرسلت إليه الرابط أولاً." else "Enter the email address used to request the link first.")
+        return
+    }
+    if (!Firebase.auth.isSignInWithEmailLink(cleanLink)) {
+        onAuthError(if (isArabic) "الرابط غير صالح كرابط دخول من Firebase." else "This URL is not a valid Firebase sign-in link.")
+        return
+    }
+    scope.launch {
+        try {
+            val result = withTimeoutOrNull(25_000L) {
+                Firebase.auth.signInWithEmailLink(cleanEmail, cleanLink).await()
+            }
+            val user = result?.user ?: Firebase.auth.currentUser
+            if (user != null) onAuthSuccess(user)
+            else onAuthError(if (isArabic) "تعذّر إنشاء جلسة المستخدم." else "Failed to create user session.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("Auth", "Complete email link sign-in failed", e)
+            onAuthError(formatAuthError(e, isArabic, resolveFirebaseAuthDomain(context)))
         }
     }
 }

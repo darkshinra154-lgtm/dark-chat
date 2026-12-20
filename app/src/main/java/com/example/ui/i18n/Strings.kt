@@ -190,7 +190,28 @@ data class DarkChatStrings(
     val savedSuccess: String,
     val reportSentSuccess: String,
     val joinedSuccess: String,
-    val avatarColorLabel: String
+    val avatarColorLabel: String,
+    val continueAsGuest: String,
+    val guestSubtitle: String,
+    val guestDialogTitle: String,
+    val guestDialogBody: String,
+    val guestNameLabel: String,
+    val guestDefaultName: String,
+    val guestEnterBtn: String,
+    val guestBannerTitle: String,
+    val guestBannerBody: String,
+    val guestSignInNow: String,
+    val guestTabNotes: String,
+    val guestTabExplore: String,
+    val guestNotesTitle: String,
+    val guestNotesEmpty: String,
+    val guestExploreCloudTitle: String,
+    val guestExploreCloudBody: String,
+    val guestClearNotes: String,
+    val guestExitToAuth: String,
+    val emailLinkPasteLabel: String,
+    val emailLinkCompleteBtn: String,
+    val emailLinkTogglePaste: String
 )
 
 private val ArabicStrings = DarkChatStrings(
@@ -378,7 +399,28 @@ private val ArabicStrings = DarkChatStrings(
     savedSuccess = "تم الحفظ بنجاح",
     reportSentSuccess = "تم إرسال البلاغ للمراجعة",
     joinedSuccess = "تم الانضمام بنجاح",
-    avatarColorLabel = "لون الصورة الشخصية"
+    avatarColorLabel = "لون الصورة الشخصية",
+    continueAsGuest = "الدخول كضيف (وضع محلي)",
+    guestSubtitle = "جرّب واجهة Dark Chat وملاحظاتك المحفوظة محلياً بدون تسجيل دخول.",
+    guestDialogTitle = "متابعة كضيف محلي",
+    guestDialogBody = "لا يستخدم التطبيق أي تسجيل دخول مجهول. في وضع الضيف تُحفظ ملاحظاتك وإعداداتك على هذا الجهاز فقط، وتحتاج لتسجيل الدخول للمزامنة السحابية والمحادثات الجماعية.",
+    guestNameLabel = "اسمك في وضع الضيف",
+    guestDefaultName = "ضيف Dark Chat",
+    guestEnterBtn = "دخول كضيف",
+    guestBannerTitle = "وضع الضيف المحلي",
+    guestBannerBody = "البيانات محفوظة على جهازك فقط • سجّل الدخول للمزامنة السحابية",
+    guestSignInNow = "تسجيل الدخول",
+    guestTabNotes = "ملاحظاتي",
+    guestTabExplore = "المزايا",
+    guestNotesTitle = "الرسائل المحفوظة (محلي)",
+    guestNotesEmpty = "مساحتك المحلية جاهزة! اكتب ملاحظة، نصاً منسّقاً (*عريض* _مائل_ `كود`) أو أنشئ استطلاع رأي محلي.",
+    guestExploreCloudTitle = "المزايا السحابية تتطلب حساباً",
+    guestExploreCloudBody = "سجّل الدخول بحساب Google أو الهاتف أو رابط البريد لتفعيل المزامنة اللحظية عبر Cloud Firestore.",
+    guestClearNotes = "مسح الملاحظات المحلية",
+    guestExitToAuth = "العودة لشاشة تسجيل الدخول",
+    emailLinkPasteLabel = "ألصق رابط الدخول من بريدك (اختياري)",
+    emailLinkCompleteBtn = "إكمال الدخول بالرابط",
+    emailLinkTogglePaste = "لدي رابط دخول من البريد"
 )
 
 private val EnglishStrings = DarkChatStrings(
@@ -566,7 +608,28 @@ private val EnglishStrings = DarkChatStrings(
     savedSuccess = "Saved successfully",
     reportSentSuccess = "Report submitted for review",
     joinedSuccess = "Joined successfully",
-    avatarColorLabel = "Avatar Color"
+    avatarColorLabel = "Avatar Color",
+    continueAsGuest = "Continue as Guest (Local)",
+    guestSubtitle = "Explore Dark Chat and keep local notes on this device without signing in.",
+    guestDialogTitle = "Continue in Local Guest Mode",
+    guestDialogBody = "Dark Chat never uses anonymous Firebase auth. In Guest Mode, notes and theme preferences stay strictly on this device. Sign in anytime for real-time Cloud Firestore sync and group chats.",
+    guestNameLabel = "Guest Display Name",
+    guestDefaultName = "Dark Chat Guest",
+    guestEnterBtn = "Enter as Guest",
+    guestBannerTitle = "Local Guest Mode",
+    guestBannerBody = "Stored on this device only • Sign in for cloud sync",
+    guestSignInNow = "Sign In",
+    guestTabNotes = "Notes",
+    guestTabExplore = "Features",
+    guestNotesTitle = "Saved Notes (Local)",
+    guestNotesEmpty = "Your local workspace is ready! Send a note, try *bold* _italic_ `code`, or create a local poll.",
+    guestExploreCloudTitle = "Cloud features require an account",
+    guestExploreCloudBody = "Sign in with Google, Phone OTP, or Email Link to unlock real-time Cloud Firestore sync.",
+    guestClearNotes = "Clear Local Notes",
+    guestExitToAuth = "Back to Sign-In",
+    emailLinkPasteLabel = "Paste sign-in link from email (optional)",
+    emailLinkCompleteBtn = "Complete Sign-In with Link",
+    emailLinkTogglePaste = "I have an email sign-in link"
 )
 
 fun stringsFor(language: AppLanguage): DarkChatStrings =
