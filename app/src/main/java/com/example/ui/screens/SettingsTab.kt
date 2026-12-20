@@ -68,7 +68,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.core.computeAuthDiagnostics
+import androidx.compose.material.icons.outlined.LockReset
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.example.core.SupabaseConfig
 import com.example.data.BlockedUser
 import com.example.data.LinkedDevice
 import com.example.data.ModerationReport
@@ -81,6 +85,7 @@ import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.AvatarColors
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsTab(
@@ -96,6 +101,7 @@ fun SettingsTab(
     onSetLanguage: (AppLanguage) -> Unit,
     onUpdateProfile: (name: String, username: String, bio: String, colorHex: String) -> Unit,
     onUpdatePrivacy: (lastSeen: String, photo: String, about: String, readReceipts: Boolean, groups: String, silenceUnknown: Boolean, discoverable: Boolean) -> Unit,
+    onChangePassword: (newPassword: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "Unavailable") },
     onUnblockUser: (String) -> Unit,
     onAddDevice: (String) -> Unit,
     onRevokeDevice: (String) -> Unit,
@@ -106,6 +112,11 @@ fun SettingsTab(
     val strings = LocalStrings.current
     val context = LocalContext.current
     val profile = (profileState as? UiState.Success)?.data
+    val isAr = language == AppLanguage.AR
+    var showPasswordDialog by remember { mutableStateOf(false) }
+    var newPassword by remember { mutableStateOf("") }
+    var passwordMsg by remember { mutableStateOf<String?>(null) }
+    val uiScope = rememberCoroutineScope()
     var showEditProfile by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showBlockedDialog by remember { mutableStateOf(false) }
@@ -258,7 +269,9 @@ fun SettingsTab(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(Icons.Outlined.Flag, strings.myReports, badge = myReports.size.takeIf { it > 0 }?.toString()) { showReportsDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.CloudDone, strings.firebaseStatus) { showFirebaseInfo = true }
+                    SettingsRow(Icons.Outlined.LockReset, if (language == AppLanguage.AR) "تغيير كلمة المرور" else "Change Password") { showPasswordDialog = true }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsRow(Icons.Outlined.CloudDone, if (language == AppLanguage.AR) "حالة ربط Supabase" else "Supabase Status") { showFirebaseInfo = true }
                 }
             }
         }
@@ -482,25 +495,71 @@ fun SettingsTab(
         )
     }
 
-    if (showFirebaseInfo) {
-        val diag = remember { computeAuthDiagnostics(context) }
+    if (showPasswordDialog) {
         AlertDialog(
-            onDismissRequest = { showFirebaseInfo = false },
-            title = { Text(strings.firebaseStatus) },
+            onDismissRequest = { showPasswordDialog = false; passwordMsg = null; newPassword = "" },
+            title = { Text(if (isAr) "تغيير كلمة المرور" else "Change Password") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("• Cloud Firestore: Connected (Named DB)", style = MaterialTheme.typography.bodySmall)
-                    Text("• DB ID: ${diag.databaseId}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    Text("• Package: ${diag.packageName}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    Text("• SHA-1: ${diag.sha1Fingerprint}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    Text("• Auth UID: ${diag.currentUid ?: "-"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    Text("• Phone OTP / Email Link / Storage / FCM: See FIREBASE_SETUP.md", style = MaterialTheme.typography.bodySmall)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newPassword,
+                        onValueChange = { newPassword = it },
+                        label = { Text(if (isAr) "كلمة المرور الجديدة (6+ أحرف)" else "New Password (6+ chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    passwordMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                 }
             },
             confirmButton = {
                 Button(onClick = {
+                    onChangePassword(newPassword) { ok, msg ->
+                        passwordMsg = msg
+                        if (ok) {
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            showPasswordDialog = false
+                            newPassword = ""
+                            passwordMsg = null
+                        }
+                    }
+                }) { Text(strings.save) }
+            },
+            dismissButton = { TextButton(onClick = { showPasswordDialog = false; passwordMsg = null }) { Text(strings.cancel) } }
+        )
+    }
+
+    if (showFirebaseInfo) {
+        var health by remember { mutableStateOf<SupabaseConfig.HealthReport?>(null) }
+        var checking by remember { mutableStateOf(true) }
+        LaunchedEffect(showFirebaseInfo) {
+            checking = true
+            health = SupabaseConfig.checkHealth()
+            checking = false
+        }
+        AlertDialog(
+            onDismissRequest = { showFirebaseInfo = false },
+            title = { Text(if (isAr) "حالة ربط Supabase" else "Supabase Connection Status") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("• URL: ${SupabaseConfig.url}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• Key: ${SupabaseConfig.maskedKey()}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    Text("• UID: ${profile?.userId ?: "-"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                    HorizontalDivider()
+                    if (checking) {
+                        Text(if (isAr) "جارٍ فحص الاتصال..." else "Checking connection...", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        val h = health
+                        Text("• Auth: ${if (h?.authReachable == true) "✓" else "✗"} ${h?.authDetail ?: ""}", style = MaterialTheme.typography.bodySmall)
+                        Text("• Postgres/RLS: ${if (h?.schemaReady == true) "✓" else "⚠"} ${h?.restDetail ?: ""}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val report = "Supabase URL: ${SupabaseConfig.url}\nKey: ${SupabaseConfig.maskedKey()}\nAuth: ${health?.authDetail}\nDB: ${health?.restDetail}"
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("SHA-1", diag.sha1Fingerprint))
+                    cb.setPrimaryClip(ClipData.newPlainText("Supabase Status", report))
                     Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
                 }) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -508,7 +567,18 @@ fun SettingsTab(
                     Text(strings.copyBtn)
                 }
             },
-            dismissButton = { TextButton(onClick = { showFirebaseInfo = false }) { Text(strings.close) } }
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        uiScope.launch {
+                            checking = true
+                            health = SupabaseConfig.checkHealth()
+                            checking = false
+                        }
+                    }) { Text(strings.retry) }
+                    TextButton(onClick = { showFirebaseInfo = false }) { Text(strings.close) }
+                }
+            }
         )
     }
 

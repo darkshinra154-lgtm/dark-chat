@@ -1,15 +1,35 @@
 package com.example.data
 
 import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
+import java.util.Date
 
 @Keep
-@IgnoreExtraProperties
+data class AppTimestamp(
+    val seconds: Long = 0L,
+    val nanoseconds: Int = 0
+) : Comparable<AppTimestamp> {
+    fun toDate(): Date = Date(seconds * 1000L + nanoseconds / 1_000_000L)
+    fun toMillis(): Long = seconds * 1000L + nanoseconds / 1_000_000L
+
+    override fun compareTo(other: AppTimestamp): Int {
+        val sec = seconds.compareTo(other.seconds)
+        return if (sec != 0) sec else nanoseconds.compareTo(other.nanoseconds)
+    }
+
+    companion object {
+        fun fromMillis(millis: Long): AppTimestamp {
+            val secs = millis / 1000L
+            val nanos = ((millis % 1000L) * 1_000_000L).toInt()
+            return AppTimestamp(secs, nanos)
+        }
+
+        fun now(): AppTimestamp = fromMillis(System.currentTimeMillis())
+    }
+}
+
+@Keep
 data class UserProfile(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val displayName: String = "",
     val username: String = "",
@@ -25,14 +45,13 @@ data class UserProfile(
     val privacyGroups: String = "everyone",
     val silenceUnknownCalls: Boolean = false,
     val discoverable: Boolean = true,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class PublicProfile(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val displayName: String = "",
     val username: String = "",
@@ -40,35 +59,32 @@ data class PublicProfile(
     val avatarColorHex: String = "#00A884",
     val onlineState: String = "online",
     val discoverable: Boolean = true,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class BlockedUser(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val blockedUid: String = "",
     val displayName: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class LinkedDevice(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val deviceName: String = "",
     val platform: String = "Android",
-    val appVersion: String = "1.0",
+    val appVersion: String = "2.0",
     val activeSession: Boolean = true,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val lastActiveAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val lastActiveAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class Conversation(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val conversationType: String = "direct",
     val title: String = "",
     val description: String = "",
@@ -88,14 +104,13 @@ data class Conversation(
     val onlyAdminsPost: Boolean = false,
     val disappearingHours: Long = 0L,
     val avatarColorHex: String = "#00A884",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class ChatMessage(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val conversationId: String = "",
     val senderUid: String = "",
     val senderName: String = "",
@@ -113,14 +128,13 @@ data class ChatMessage(
     val pollQuestion: String = "",
     val pollOptions: List<String> = emptyList(),
     val pollVoterMap: Map<String, String> = emptyMap(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class Community(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val name: String = "",
     val description: String = "",
     val creatorUid: String = "",
@@ -130,14 +144,13 @@ data class Community(
     val inviteCode: String = "",
     val avatarColorHex: String = "#2B7DE9",
     val announcementText: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class Channel(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val name: String = "",
     val description: String = "",
     val creatorUid: String = "",
@@ -148,14 +161,13 @@ data class Channel(
     val verifiedFlag: Boolean = false,
     val category: String = "General",
     val avatarColorHex: String = "#8B5CF6",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class ChannelPost(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val channelId: String = "",
     val authorUid: String = "",
     val authorName: String = "",
@@ -165,14 +177,13 @@ data class ChannelPost(
     val pinnedFlag: Boolean = false,
     val reactionCount: Long = 0L,
     val publicFlag: Boolean = true,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class StatusUpdate(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val authorUid: String = "",
     val authorName: String = "",
     val caption: String = "",
@@ -182,14 +193,13 @@ data class StatusUpdate(
     val reactionCount: Long = 0L,
     val activeFlag: Boolean = true,
     val expiresAtMillis: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class CallLog(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val peerName: String = "",
     val peerUid: String = "",
@@ -197,13 +207,12 @@ data class CallLog(
     val direction: String = "outgoing",
     val durationSeconds: Long = 0L,
     val statusLabel: String = "Ready",
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class ModerationReport(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val reporterUid: String = "",
     val reporterName: String = "",
     val targetType: String = "user",
@@ -215,19 +224,18 @@ data class ModerationReport(
     val reviewStatus: String = "open",
     val decisionNote: String = "",
     val reviewerUid: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class AdminLog(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val actorUid: String = "",
     val actorEmail: String = "",
     val action: String = "",
     val targetType: String = "",
     val targetId: String = "",
     val note: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null
 )

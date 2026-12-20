@@ -35,23 +35,27 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.SwitchAccount
-import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.outlined.Pin
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,168 +84,65 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import com.example.R
-import com.example.core.AuthStepStatus
-import com.example.core.attemptAutoSignIn
-import com.example.core.completeEmailLinkSignIn
-import com.example.core.computeAuthDiagnostics
-import com.example.core.findActivity
-import com.example.core.onGoogleSignInClicked
-import com.example.core.sendPasswordlessEmailLink
-import com.example.core.startPhoneVerification
-import com.example.core.verifyPhoneOtpCode
+import com.example.core.AuthResult
+import com.example.core.SupabaseAuthManager
+import com.example.core.SupabaseConfig
+import com.example.core.SupabaseSession
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ThemeMode
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.PhoneAuthProvider
-import kotlinx.coroutines.Job
-import androidx.compose.material.icons.outlined.PersonOutline
-import androidx.compose.material.icons.outlined.Link
+import kotlinx.coroutines.launch
 
-private enum class AuthMethod { GOOGLE, PHONE, EMAIL }
+private enum class SupabaseAuthTab { SIGN_IN, SIGN_UP, OTP, GUEST }
 
 @Composable
 fun AuthScreen(
+    authManager: SupabaseAuthManager,
     language: AppLanguage,
     themeMode: ThemeMode,
-    initialPendingEmail: String = "",
-    incomingEmailLink: String? = null,
-    onSavePendingEmail: (String) -> Unit = {},
-    onConsumeIncomingEmailLink: () -> Unit = {},
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
-    onContinueAsGuest: (String) -> Unit = {},
-    onAuthSuccess: (FirebaseUser) -> Unit
+    onContinueAsLocalGuest: (String) -> Unit,
+    onAuthSuccess: (SupabaseSession) -> Unit
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
-    val isArabic = language == AppLanguage.AR
     val scope = rememberCoroutineScope()
-    val hostActivity = remember(context) { context.findActivity() }
-    val credentialManager = remember(hostActivity) {
-        CredentialManager.create(hostActivity ?: context)
-    }
+    val isAr = language == AppLanguage.AR
 
-    var selectedMethod by remember { mutableStateOf(AuthMethod.GOOGLE) }
+    var activeTab by remember { mutableStateOf(SupabaseAuthTab.SIGN_IN) }
     var isLoading by remember { mutableStateOf(false) }
-    var authStep by remember { mutableStateOf(AuthStepStatus.IDLE) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var lastDiagnosticError by remember { mutableStateOf<String?>(null) }
-    var infoMessage by remember { mutableStateOf<String?>(null) }
-    var autoSignInJob by remember { mutableStateOf<Job?>(null) }
-    var activeAuthJob by remember { mutableStateOf<Job?>(null) }
-    var showDiagnostics by remember { mutableStateOf(false) }
-    var showGuestDialog by remember { mutableStateOf(false) }
-    var guestNameInput by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var infoMsg by remember { mutableStateOf<String?>(null) }
+    var showHealthDialog by remember { mutableStateOf(false) }
+    var showForgotDialog by remember { mutableStateOf(false) }
 
-    // Phone OTP state
-    var phoneNumber by remember { mutableStateOf("+20") }
+    // Email + Password
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+
+    // OTP (Email or Phone)
+    var usePhoneOtp by remember { mutableStateOf(false) }
+    var phone by remember { mutableStateOf("+20") }
+    var otpEmail by remember { mutableStateOf("") }
     var otpCode by remember { mutableStateOf("") }
-    var verificationId by remember { mutableStateOf<String?>(null) }
-    var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
+    var otpSent by remember { mutableStateOf(false) }
 
-    // Email link state
-    var emailInput by remember(initialPendingEmail) { mutableStateOf(initialPendingEmail) }
-    var emailLinkSent by remember { mutableStateOf(false) }
-    var showEmailLinkPaste by remember { mutableStateOf(false) }
-    var emailLinkInput by remember { mutableStateOf("") }
+    // Guest
+    var guestName by remember { mutableStateOf("") }
 
+    // Live health status dot on header
+    var healthBadge by remember { mutableStateOf<SupabaseConfig.HealthReport?>(null) }
     LaunchedEffect(Unit) {
-        autoSignInJob = attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            scope = scope,
-            onAuthSuccess = { user -> onAuthSuccess(user) },
-            onUnauthenticated = { }
-        )
-    }
-
-    LaunchedEffect(incomingEmailLink) {
-        if (!incomingEmailLink.isNullOrBlank()) {
-            selectedMethod = AuthMethod.EMAIL
-            showEmailLinkPaste = true
-            emailLinkInput = incomingEmailLink
-            if (emailInput.contains("@") && emailInput.contains(".")) {
-                isLoading = true
-                authStep = AuthStepStatus.VERIFYING_FIREBASE
-                completeEmailLinkSignIn(
-                    context = context,
-                    email = emailInput,
-                    emailLink = incomingEmailLink,
-                    scope = scope,
-                    isArabic = isArabic,
-                    onAuthSuccess = { user ->
-                        isLoading = false
-                        authStep = AuthStepStatus.IDLE
-                        onSavePendingEmail("")
-                        onConsumeIncomingEmailLink()
-                        onAuthSuccess(user)
-                    },
-                    onAuthError = { msg ->
-                        isLoading = false
-                        authStep = AuthStepStatus.IDLE
-                        errorMessage = msg
-                        lastDiagnosticError = msg
-                        onConsumeIncomingEmailLink()
-                    }
-                )
-            } else {
-                infoMessage = if (isArabic) "أدخل بريدك الإلكتروني ثم اضغط «إكمال الدخول بالرابط»."
-                else "Enter your email address, then tap Complete Sign-In with Link."
-                onConsumeIncomingEmailLink()
-            }
-        }
-    }
-
-    fun launchGoogleFlow(clearCache: Boolean, oneTapAll: Boolean) {
-        autoSignInJob?.cancel()
-        activeAuthJob?.cancel()
-        errorMessage = null
-        infoMessage = null
-        isLoading = true
-        authStep = if (clearCache) AuthStepStatus.CLEARING_STATE else AuthStepStatus.OPENING_PICKER
-        activeAuthJob = onGoogleSignInClicked(
-            context = context,
-            credentialManager = credentialManager,
-            scope = scope,
-            isArabic = isArabic,
-            clearCachedStateFirst = clearCache,
-            useOneTapAllAccounts = oneTapAll,
-            onStepChange = { authStep = it },
-            onAuthSuccess = { user ->
-                isLoading = false
-                authStep = AuthStepStatus.IDLE
-                onAuthSuccess(user)
-            },
-            onAuthError = { msg ->
-                isLoading = false
-                authStep = AuthStepStatus.IDLE
-                errorMessage = msg
-                lastDiagnosticError = msg
-            },
-            onAuthCancelled = { hint ->
-                isLoading = false
-                authStep = AuthStepStatus.IDLE
-                if (!hint.isNullOrBlank()) {
-                    infoMessage = hint
-                    lastDiagnosticError = hint
-                }
-            }
-        )
-    }
-
-    val stepLabel = when (authStep) {
-        AuthStepStatus.OPENING_PICKER -> strings.authStepOpening
-        AuthStepStatus.VERIFYING_FIREBASE -> strings.authStepVerifying
-        AuthStepStatus.CLEARING_STATE -> strings.authStepClearing
-        AuthStepStatus.SENDING_CODE -> strings.authStepSendingCode
-        AuthStepStatus.VERIFYING_CODE -> strings.authStepVerifying
-        AuthStepStatus.IDLE -> strings.signingIn
+        healthBadge = SupabaseConfig.checkHealth()
     }
 
     Box(
@@ -255,13 +156,13 @@ fun AuthScreen(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(310.dp)
+                .height(300.dp)
                 .align(Alignment.TopCenter)
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(330.dp)
+                .height(320.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
@@ -280,10 +181,9 @@ fun AuthScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top bar controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -294,19 +194,23 @@ fun AuthScreen(
                     modifier = Modifier.testTag("auth_language_toggle")
                 ) {
                     Icon(Icons.Rounded.Language, contentDescription = strings.languageLabel, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text(if (language == AppLanguage.AR) "English" else "العربية")
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isAr) "English" else "العربية")
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { showDiagnostics = true },
+                        onClick = { showHealthDialog = true },
                         modifier = Modifier.testTag("auth_diagnostics_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.BugReport,
-                            contentDescription = strings.authDiagnosticsTitle,
-                            tint = MaterialTheme.colorScheme.primary
+                            imageVector = Icons.Outlined.CloudDone,
+                            contentDescription = "Supabase Health",
+                            tint = when {
+                                healthBadge?.authReachable == true -> MaterialTheme.colorScheme.primary
+                                healthBadge != null -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                     }
                     IconButton(
@@ -315,14 +219,13 @@ fun AuthScreen(
                     ) {
                         Icon(
                             imageVector = if (themeMode == ThemeMode.LIGHT) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                            contentDescription = strings.themeLabel,
-                            tint = MaterialTheme.colorScheme.onSurface
+                            contentDescription = strings.themeLabel
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(14.dp))
 
             Column(
                 modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
@@ -332,11 +235,9 @@ fun AuthScreen(
                     painter = painterResource(id = R.drawable.img_darkchat_icon_1797699721375),
                     contentDescription = strings.appName,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(84.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                    modifier = Modifier.size(78.dp).clip(RoundedCornerShape(22.dp))
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = strings.appName,
                     style = MaterialTheme.typography.displaySmall,
@@ -345,22 +246,36 @@ fun AuthScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = strings.tagline,
-                    style = MaterialTheme.typography.titleMedium,
+                    text = if (isAr) "مدعوم بـ Supabase • تسجيل دخول فوري وآمن" else "Powered by Supabase • Fast & Reliable Auth",
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = strings.authSubtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
+                Spacer(Modifier.height(6.dp))
+                healthBadge?.let { h ->
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (h.authReachable) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.clickable { showHealthDialog = true }
+                    ) {
+                        Text(
+                            text = when {
+                                h.authReachable && h.schemaReady -> if (isAr) "● Supabase متصل والقاعدة جاهزة" else "● Supabase Connected & Ready"
+                                h.authReachable && !h.schemaReady -> if (isAr) "● Supabase متصل — نفّذ supabase_schema.sql" else "● Supabase Connected — run supabase_schema.sql"
+                                else -> if (isAr) "● تعذّر الاتصال بـ Supabase — اضغط للفحص" else "● Cannot reach Supabase — tap to inspect"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (h.authReachable) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+                }
 
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
 
-                // Method selector pill bar
+                // 4-tab bar
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -369,77 +284,66 @@ fun AuthScreen(
                 ) {
                     Row(
                         modifier = Modifier.padding(4.dp).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        AuthMethodTab(
-                            selected = selectedMethod == AuthMethod.GOOGLE,
-                            label = strings.authTabGoogle,
-                            icon = Icons.Rounded.AccountCircle,
-                            modifier = Modifier.weight(1f).testTag("auth_tab_google"),
-                            onClick = {
-                                selectedMethod = AuthMethod.GOOGLE
-                                errorMessage = null
-                                infoMessage = null
-                            }
-                        )
-                        AuthMethodTab(
-                            selected = selectedMethod == AuthMethod.PHONE,
-                            label = strings.authTabPhone,
-                            icon = Icons.Outlined.PhoneAndroid,
-                            modifier = Modifier.weight(1f).testTag("auth_tab_phone"),
-                            onClick = {
-                                selectedMethod = AuthMethod.PHONE
-                                errorMessage = null
-                                infoMessage = null
-                            }
-                        )
-                        AuthMethodTab(
-                            selected = selectedMethod == AuthMethod.EMAIL,
-                            label = strings.authTabEmail,
+                        AuthPillTab(
+                            selected = activeTab == SupabaseAuthTab.SIGN_IN,
+                            label = if (isAr) "دخول" else "Sign In",
                             icon = Icons.Outlined.Email,
-                            modifier = Modifier.weight(1f).testTag("auth_tab_email"),
-                            onClick = {
-                                selectedMethod = AuthMethod.EMAIL
-                                errorMessage = null
-                                infoMessage = null
-                            }
+                            modifier = Modifier.weight(1f).testTag("auth_tab_signin"),
+                            onClick = { activeTab = SupabaseAuthTab.SIGN_IN; errorMsg = null; infoMsg = null }
+                        )
+                        AuthPillTab(
+                            selected = activeTab == SupabaseAuthTab.SIGN_UP,
+                            label = if (isAr) "جديد" else "Sign Up",
+                            icon = Icons.Outlined.PersonAdd,
+                            modifier = Modifier.weight(1f).testTag("auth_tab_signup"),
+                            onClick = { activeTab = SupabaseAuthTab.SIGN_UP; errorMsg = null; infoMsg = null }
+                        )
+                        AuthPillTab(
+                            selected = activeTab == SupabaseAuthTab.OTP,
+                            label = "OTP",
+                            icon = Icons.Outlined.Pin,
+                            modifier = Modifier.weight(1f).testTag("auth_tab_otp"),
+                            onClick = { activeTab = SupabaseAuthTab.OTP; errorMsg = null; infoMsg = null }
+                        )
+                        AuthPillTab(
+                            selected = activeTab == SupabaseAuthTab.GUEST,
+                            label = if (isAr) "ضيف" else "Guest",
+                            icon = Icons.Outlined.PersonOutline,
+                            modifier = Modifier.weight(1f).testTag("auth_tab_guest"),
+                            onClick = { activeTab = SupabaseAuthTab.GUEST; errorMsg = null; infoMsg = null }
                         )
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
 
-                // Error / Info feedback banners
-                errorMessage?.let { msg ->
+                errorMsg?.let { msg ->
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = msg,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = { errorMessage = null }) {
+                            Text(msg, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { errorMsg = null }) {
                                 Icon(Icons.Rounded.Close, contentDescription = strings.close, tint = MaterialTheme.colorScheme.onErrorContainer)
                             }
                         }
                     }
                 }
 
-                infoMessage?.let { msg ->
+                infoMsg?.let { msg ->
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -447,20 +351,14 @@ fun AuthScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = msg,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = { infoMessage = null }) {
+                            Text(msg, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { infoMsg = null }) {
                                 Icon(Icons.Rounded.Close, contentDescription = strings.close, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                             }
                         }
                     }
                 }
 
-                // Active Method Card
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -468,195 +366,24 @@ fun AuthScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     AnimatedContent(
-                        targetState = selectedMethod,
+                        targetState = activeTab,
                         transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "auth_method_switch"
-                    ) { method ->
+                        label = "supabase_auth_tab"
+                    ) { tab ->
                         Column(
                             modifier = Modifier.padding(18.dp).fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            when (method) {
-                                AuthMethod.GOOGLE -> {
-                                    Button(
-                                        onClick = { launchGoogleFlow(clearCache = false, oneTapAll = false) },
-                                        enabled = !isLoading,
-                                        shape = RoundedCornerShape(16.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(52.dp)
-                                            .testTag("google_sign_in_button")
-                                    ) {
-                                        if (isLoading) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(20.dp),
-                                                color = MaterialTheme.colorScheme.onPrimary,
-                                                strokeWidth = 2.dp
-                                            )
-                                            Spacer(Modifier.width(10.dp))
-                                            Text(stepLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                                        } else {
-                                            Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(22.dp))
-                                            Spacer(Modifier.width(10.dp))
-                                            Text(strings.signInWithGoogle, style = MaterialTheme.typography.labelLarge)
-                                        }
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = { launchGoogleFlow(clearCache = false, oneTapAll = true) },
-                                        enabled = !isLoading,
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(50.dp)
-                                            .testTag("google_onetap_button")
-                                    ) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(strings.signInGoogleOneTap, style = MaterialTheme.typography.labelMedium)
-                                    }
-
-                                    TextButton(
-                                        onClick = { launchGoogleFlow(clearCache = true, oneTapAll = false) },
-                                        enabled = !isLoading,
-                                        modifier = Modifier
-                                            .align(Alignment.CenterHorizontally)
-                                            .testTag("google_switch_account_button")
-                                    ) {
-                                        Icon(Icons.Outlined.SwitchAccount, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(strings.signInSwitchAccount, style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
-
-                                AuthMethod.PHONE -> {
+                            when (tab) {
+                                SupabaseAuthTab.SIGN_IN -> {
                                     Text(
-                                        text = strings.signInWithPhone,
+                                        text = if (isAr) "تسجيل الدخول بالبريد وكلمة المرور" else "Sign in with Email & Password",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     OutlinedTextField(
-                                        value = phoneNumber,
-                                        onValueChange = { phoneNumber = it },
-                                        label = { Text(strings.phoneNumberLabel) },
-                                        placeholder = { Text(strings.phoneHint) },
-                                        leadingIcon = { Icon(Icons.Outlined.PhoneAndroid, contentDescription = null) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth().testTag("auth_phone_input")
-                                    )
-
-                                    if (verificationId == null) {
-                                        Button(
-                                            onClick = {
-                                                autoSignInJob?.cancel()
-                                                errorMessage = null
-                                                infoMessage = null
-                                                isLoading = true
-                                                authStep = AuthStepStatus.SENDING_CODE
-                                                startPhoneVerification(
-                                                    context = context,
-                                                    phoneNumber = phoneNumber,
-                                                    isArabic = isArabic,
-                                                    resendToken = resendToken,
-                                                    onCodeSent = { vId, token ->
-                                                        verificationId = vId
-                                                        resendToken = token
-                                                        isLoading = false
-                                                        authStep = AuthStepStatus.IDLE
-                                                        infoMessage = if (isArabic) "تم إرسال رمز التحقق SMS." else "Verification SMS sent."
-                                                    },
-                                                    onAutoVerified = { user ->
-                                                        isLoading = false
-                                                        authStep = AuthStepStatus.IDLE
-                                                        onAuthSuccess(user)
-                                                    },
-                                                    onError = { msg ->
-                                                        isLoading = false
-                                                        authStep = AuthStepStatus.IDLE
-                                                        errorMessage = msg
-                                                        lastDiagnosticError = msg
-                                                    }
-                                                )
-                                            },
-                                            enabled = !isLoading,
-                                            shape = RoundedCornerShape(16.dp),
-                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("send_otp_button")
-                                        ) {
-                                            if (isLoading) {
-                                                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                                            } else {
-                                                Text(strings.sendOtpBtn)
-                                            }
-                                        }
-                                    } else {
-                                        OutlinedTextField(
-                                            value = otpCode,
-                                            onValueChange = { otpCode = it.filter { ch -> ch.isDigit() }.take(8) },
-                                            label = { Text(strings.otpCodeLabel) },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.fillMaxWidth().testTag("auth_otp_input")
-                                        )
-                                        Button(
-                                            onClick = {
-                                                val vId = verificationId ?: return@Button
-                                                errorMessage = null
-                                                isLoading = true
-                                                authStep = AuthStepStatus.VERIFYING_CODE
-                                                verifyPhoneOtpCode(
-                                                    verificationId = vId,
-                                                    smsCode = otpCode,
-                                                    scope = scope,
-                                                    isArabic = isArabic,
-                                                    onAuthSuccess = { user ->
-                                                        isLoading = false
-                                                        authStep = AuthStepStatus.IDLE
-                                                        onAuthSuccess(user)
-                                                    },
-                                                    onAuthError = { msg ->
-                                                        isLoading = false
-                                                        authStep = AuthStepStatus.IDLE
-                                                        errorMessage = msg
-                                                        lastDiagnosticError = msg
-                                                    }
-                                                )
-                                            },
-                                            enabled = !isLoading,
-                                            shape = RoundedCornerShape(16.dp),
-                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("verify_otp_button")
-                                        ) {
-                                            Text(strings.verifyOtpBtn)
-                                        }
-                                        TextButton(
-                                            onClick = { verificationId = null; otpCode = "" },
-                                            modifier = Modifier.align(Alignment.CenterHorizontally)
-                                        ) {
-                                            Text(strings.resendOtpBtn)
-                                        }
-                                    }
-                                    Text(
-                                        text = strings.authConsoleNotePhone,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                AuthMethod.EMAIL -> {
-                                    Text(
-                                        text = strings.signInWithEmailLink,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    OutlinedTextField(
-                                        value = emailInput,
-                                        onValueChange = { emailInput = it; emailLinkSent = false },
+                                        value = email,
+                                        onValueChange = { email = it },
                                         label = { Text(strings.emailLabel) },
                                         leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -664,185 +391,278 @@ fun AuthScreen(
                                         shape = RoundedCornerShape(14.dp),
                                         modifier = Modifier.fillMaxWidth().testTag("auth_email_input")
                                     )
-                                    if (emailLinkSent) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                                Text(strings.emailLinkSentMsg, style = MaterialTheme.typography.bodySmall)
+                                    OutlinedTextField(
+                                        value = password,
+                                        onValueChange = { password = it },
+                                        label = { Text(if (isAr) "كلمة المرور" else "Password") },
+                                        leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                                        trailingIcon = {
+                                            IconButton(onClick = { showPassword = !showPassword }) {
+                                                Icon(
+                                                    if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                                    contentDescription = "Toggle password"
+                                                )
                                             }
-                                        }
-                                    }
+                                        },
+                                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("auth_password_input")
+                                    )
                                     Button(
                                         onClick = {
-                                            autoSignInJob?.cancel()
-                                            errorMessage = null
-                                            infoMessage = null
-                                            isLoading = true
-                                            authStep = AuthStepStatus.SENDING_CODE
-                                            sendPasswordlessEmailLink(
-                                                context = context,
-                                                email = emailInput,
-                                                scope = scope,
-                                                isArabic = isArabic,
-                                                    onSent = {
-                                                        isLoading = false
-                                                        authStep = AuthStepStatus.IDLE
-                                                        emailLinkSent = true
-                                                        showEmailLinkPaste = true
-                                                        onSavePendingEmail(emailInput)
-                                                    },
-                                                    onError = { msg ->
-                                                        isLoading = false
-                                                        authStep = AuthStepStatus.IDLE
-                                                        errorMessage = msg
-                                                        lastDiagnosticError = msg
-                                                    }
+                                            errorMsg = null; infoMsg = null; isLoading = true
+                                            scope.launch {
+                                                authManager.signInWithEmailPassword(email, password, isAr)
+                                                    .onSuccess { session -> isLoading = false; onAuthSuccess(session) }
+                                                    .onFailure { e -> isLoading = false; errorMsg = e.localizedMessage }
+                                            }
+                                        },
+                                        enabled = !isLoading,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("auth_sign_in_button")
+                                    ) {
+                                        if (isLoading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                        else Text(if (isAr) "تسجيل الدخول" else "Sign In")
+                                    }
+                                    TextButton(
+                                        onClick = { showForgotDialog = true },
+                                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                                    ) {
+                                        Text(if (isAr) "نسيت كلمة المرور؟" else "Forgot password?")
+                                    }
+                                }
+
+                                SupabaseAuthTab.SIGN_UP -> {
+                                    Text(
+                                        text = if (isAr) "إنشاء حساب جديد" else "Create a New Account",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    OutlinedTextField(
+                                        value = displayName,
+                                        onValueChange = { displayName = it.take(40) },
+                                        label = { Text(strings.displayNameLabel) },
+                                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("auth_name_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = email,
+                                        onValueChange = { email = it },
+                                        label = { Text(strings.emailLabel) },
+                                        leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = password,
+                                        onValueChange = { password = it },
+                                        label = { Text(if (isAr) "كلمة المرور (6+ أحرف)" else "Password (6+ chars)") },
+                                        leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                                        trailingIcon = {
+                                            IconButton(onClick = { showPassword = !showPassword }) {
+                                                Icon(
+                                                    if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                                    contentDescription = "Toggle password"
                                                 )
+                                            }
+                                        },
+                                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Button(
+                                        onClick = {
+                                            errorMsg = null; infoMsg = null; isLoading = true
+                                            scope.launch {
+                                                authManager.signUpWithEmailPassword(email, password, displayName, isAr)
+                                                    .onSuccess { res ->
+                                                        isLoading = false
+                                                        when (res) {
+                                                            is AuthResult.Authenticated -> onAuthSuccess(res.session)
+                                                            is AuthResult.MessageSent -> infoMsg = res.message
+                                                        }
+                                                    }
+                                                    .onFailure { e -> isLoading = false; errorMsg = e.localizedMessage }
+                                            }
+                                        },
+                                        enabled = !isLoading,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("auth_sign_up_button")
+                                    ) {
+                                        if (isLoading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                        else Text(if (isAr) "إنشاء الحساب" else "Create Account")
+                                    }
+                                }
+
+                                SupabaseAuthTab.OTP -> {
+                                    Text(
+                                        text = if (isAr) "الدخول برمز تحقق سريع (OTP)" else "Passwordless OTP Sign-In",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = !usePhoneOtp,
+                                            onClick = { usePhoneOtp = false; otpSent = false; otpCode = ""; errorMsg = null },
+                                            label = { Text(if (isAr) "رمز بريد إلكتروني" else "Email OTP") },
+                                            leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                        )
+                                        FilterChip(
+                                            selected = usePhoneOtp,
+                                            onClick = { usePhoneOtp = true; otpSent = false; otpCode = ""; errorMsg = null },
+                                            label = { Text(if (isAr) "رمز هاتف SMS" else "Phone SMS") },
+                                            leadingIcon = { Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                        )
+                                    }
+                                    if (!usePhoneOtp) {
+                                        OutlinedTextField(
+                                            value = otpEmail,
+                                            onValueChange = { otpEmail = it },
+                                            label = { Text(strings.emailLabel) },
+                                            leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    } else {
+                                        OutlinedTextField(
+                                            value = phone,
+                                            onValueChange = { phone = it },
+                                            label = { Text(strings.phoneNumberLabel) },
+                                            placeholder = { Text(strings.phoneHint) },
+                                            leadingIcon = { Icon(Icons.Outlined.PhoneAndroid, contentDescription = null) },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    if (otpSent) {
+                                        OutlinedTextField(
+                                            value = otpCode,
+                                            onValueChange = { otpCode = it.filter { c -> c.isDigit() }.take(8) },
+                                            label = { Text(strings.otpCodeLabel) },
+                                            leadingIcon = { Icon(Icons.Outlined.Pin, contentDescription = null) },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Button(
+                                            onClick = {
+                                                errorMsg = null; isLoading = true
+                                                scope.launch {
+                                                    val res = if (usePhoneOtp) authManager.verifyPhoneOtp(phone, otpCode, isAr)
+                                                    else authManager.verifyEmailOtp(otpEmail, otpCode, isAr)
+                                                    res.onSuccess { session -> isLoading = false; onAuthSuccess(session) }
+                                                        .onFailure { e -> isLoading = false; errorMsg = e.localizedMessage }
+                                                }
                                             },
                                             enabled = !isLoading,
                                             shape = RoundedCornerShape(16.dp),
-                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("send_email_link_button")
+                                            modifier = Modifier.fillMaxWidth().height(50.dp)
                                         ) {
-                                            if (isLoading) {
-                                                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                                            } else {
-                                                Text(strings.sendEmailLinkBtn)
-                                            }
+                                            if (isLoading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                            else Text(strings.verifyOtpBtn)
                                         }
-                                        TextButton(
-                                            onClick = { showEmailLinkPaste = !showEmailLinkPaste },
-                                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                                        TextButton(onClick = { otpSent = false; otpCode = "" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                                            Text(strings.resendOtpBtn)
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = {
+                                                errorMsg = null; infoMsg = null; isLoading = true
+                                                scope.launch {
+                                                    val res = if (usePhoneOtp) authManager.sendPhoneOtp(phone, isAr)
+                                                    else authManager.sendEmailOtp(otpEmail, isAr)
+                                                    res.onSuccess { msg -> isLoading = false; otpSent = true; infoMsg = msg }
+                                                        .onFailure { e -> isLoading = false; errorMsg = e.localizedMessage }
+                                                }
+                                            },
+                                            enabled = !isLoading,
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.fillMaxWidth().height(50.dp)
                                         ) {
-                                            Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(strings.emailLinkTogglePaste, style = MaterialTheme.typography.labelMedium)
+                                            if (isLoading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                            else Text(if (isAr) "إرسال رمز التحقق" else "Send OTP Code")
                                         }
-                                        if (showEmailLinkPaste) {
-                                            OutlinedTextField(
-                                                value = emailLinkInput,
-                                                onValueChange = { emailLinkInput = it },
-                                                label = { Text(strings.emailLinkPasteLabel) },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(14.dp),
-                                                modifier = Modifier.fillMaxWidth().testTag("auth_email_link_input")
-                                            )
-                                            OutlinedButton(
-                                                onClick = {
-                                                    errorMessage = null
-                                                    isLoading = true
-                                                    authStep = AuthStepStatus.VERIFYING_FIREBASE
-                                                    completeEmailLinkSignIn(
-                                                        context = context,
-                                                        email = emailInput,
-                                                        emailLink = emailLinkInput,
-                                                        scope = scope,
-                                                        isArabic = isArabic,
-                                                        onAuthSuccess = { user ->
-                                                            isLoading = false
-                                                            authStep = AuthStepStatus.IDLE
-                                                            onSavePendingEmail("")
-                                                            onAuthSuccess(user)
-                                                        },
-                                                        onAuthError = { msg ->
-                                                            isLoading = false
-                                                            authStep = AuthStepStatus.IDLE
-                                                            errorMessage = msg
-                                                            lastDiagnosticError = msg
-                                                        }
-                                                    )
-                                                },
-                                                enabled = !isLoading && emailLinkInput.isNotBlank(),
-                                                shape = RoundedCornerShape(14.dp),
-                                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("complete_email_link_button")
-                                            ) {
-                                                Text(strings.emailLinkCompleteBtn)
-                                            }
-                                        }
-                                        Text(
-                                            text = strings.authConsoleNoteEmail,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
                                     }
+                                }
+
+                                SupabaseAuthTab.GUEST -> {
+                                    Text(
+                                        text = if (isAr) "الدخول السريع كضيف" else "Quick Guest Access",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    OutlinedTextField(
+                                        value = guestName,
+                                        onValueChange = { guestName = it.take(32) },
+                                        label = { Text(strings.guestNameLabel) },
+                                        placeholder = { Text(strings.guestDefaultName) },
+                                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("guest_name_input")
+                                    )
+                                    Button(
+                                        onClick = {
+                                            val name = guestName.trim().ifBlank { strings.guestDefaultName }
+                                            onContinueAsLocalGuest(name)
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("guest_local_enter_button")
+                                    ) {
+                                        Text(if (isAr) "دخول محلي فوري (مضمون بدون إنترنت)" else "Instant Local Guest Mode (Offline Ready)")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val name = guestName.trim().ifBlank { strings.guestDefaultName }
+                                            errorMsg = null; infoMsg = null; isLoading = true
+                                            scope.launch {
+                                                authManager.signInAnonymouslyCloud(name, isAr)
+                                                    .onSuccess { session -> isLoading = false; onAuthSuccess(session) }
+                                                    .onFailure { e -> isLoading = false; errorMsg = e.localizedMessage }
+                                            }
+                                        },
+                                        enabled = !isLoading,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("guest_cloud_enter_button")
+                                    ) {
+                                        if (isLoading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        else Text(if (isAr) "دخول ضيف سحابي (Supabase Anonymous)" else "Cloud Guest (Supabase Anonymous)")
+                                    }
+                                    Text(
+                                        text = if (isAr) "الضيف المحلي يعمل فوراً دون الحاجة لتفعيل أي إعداد، بينما الضيف السحابي يتطلب تفعيل Anonymous Sign-Ins في Supabase."
+                                        else "Local Guest works instantly with zero setup. Cloud Guest requires enabling Anonymous Sign-Ins in Supabase.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
                     }
-
-                Spacer(Modifier.height(12.dp))
-
-                // Local Guest Mode Entry Card (zero anonymous Firebase auth)
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable {
-                            guestNameInput = strings.guestDefaultName
-                            showGuestDialog = true
-                        }
-                        .testTag("auth_guest_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Outlined.PersonOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.continueAsGuest,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = strings.guestSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
 
-                // Diagnostics link button
-                TextButton(
-                    onClick = { showDiagnostics = true },
-                    modifier = Modifier.testTag("auth_diagnostics_link")
-                ) {
+                TextButton(onClick = { showHealthDialog = true }) {
                     Icon(Icons.Outlined.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(strings.authDiagnosticsBtn, style = MaterialTheme.typography.labelMedium)
+                    Text(if (isAr) "فحص اتصال Supabase والقاعدة" else "Test Supabase Connection & Schema", style = MaterialTheme.typography.labelMedium)
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
 
-                // Security Note
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -859,16 +679,12 @@ fun AuthScreen(
                             modifier = Modifier.size(30.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shield,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                             }
                         }
                         Text(
-                            text = strings.authSecurityNote,
+                            text = if (isAr) "حماية PostgreSQL RLS + جلسات Supabase Auth بدون أخطاء SHA-1."
+                            else "Protected by PostgreSQL RLS + Supabase Auth with zero SHA-1 errors.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -879,82 +695,74 @@ fun AuthScreen(
         }
     }
 
-    if (showGuestDialog) {
+    if (showForgotDialog) {
+        var resetEmail by remember { mutableStateOf(email) }
         AlertDialog(
-            onDismissRequest = { showGuestDialog = false },
-            title = { Text(strings.guestDialogTitle) },
+            onDismissRequest = { showForgotDialog = false },
+            title = { Text(if (isAr) "استعادة كلمة المرور" else "Reset Password") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = strings.guestDialogBody,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = guestNameInput,
-                        onValueChange = { guestNameInput = it.take(32) },
-                        label = { Text(strings.guestNameLabel) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("guest_name_input")
-                    )
-                }
+                OutlinedTextField(
+                    value = resetEmail,
+                    onValueChange = { resetEmail = it },
+                    label = { Text(strings.emailLabel) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        val finalName = guestNameInput.trim().ifBlank { strings.guestDefaultName }
-                        showGuestDialog = false
-                        onContinueAsGuest(finalName)
-                    },
-                    modifier = Modifier.testTag("guest_confirm_button")
-                ) { Text(strings.guestEnterBtn) }
+                Button(onClick = {
+                    showForgotDialog = false
+                    scope.launch {
+                        authManager.sendPasswordReset(resetEmail, isAr)
+                            .onSuccess { infoMsg = it }
+                            .onFailure { errorMsg = it.localizedMessage }
+                    }
+                }) { Text(strings.send) }
             },
-            dismissButton = {
-                TextButton(onClick = { showGuestDialog = false }) { Text(strings.cancel) }
-            }
+            dismissButton = { TextButton(onClick = { showForgotDialog = false }) { Text(strings.cancel) } }
         )
     }
 
-    if (showDiagnostics) {
-        val diag = remember(showDiagnostics) { computeAuthDiagnostics(context) }
+    if (showHealthDialog) {
+        var report by remember { mutableStateOf<SupabaseConfig.HealthReport?>(healthBadge) }
+        var checking by remember { mutableStateOf(false) }
+        LaunchedEffect(showHealthDialog) {
+            checking = true
+            val res = SupabaseConfig.checkHealth()
+            report = res
+            healthBadge = res
+            checking = false
+        }
         AlertDialog(
-            onDismissRequest = { showDiagnostics = false },
-            title = { Text(strings.authDiagnosticsTitle) },
+            onDismissRequest = { showHealthDialog = false },
+            title = { Text(if (isAr) "تشخيص اتصال Supabase" else "Supabase Connection Diagnostics") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DiagRow("Package", diag.packageName)
-                    DiagRow("SHA-1", diag.sha1Fingerprint, mono = true)
-                    DiagRow("Project ID", diag.projectId, mono = true)
-                    DiagRow("Auth Domain", diag.authDomain, mono = true)
-                    DiagRow("Database ID", diag.databaseId, mono = true)
-                    DiagRow("Web Client ID", if (diag.hasWebClientId) diag.maskedWebClientId else "MISSING")
-                    DiagRow("Platform", diag.androidVersion)
-                    DiagRow("Auth Session", diag.currentEmail ?: diag.currentUid ?: "Signed out")
-                    if (!lastDiagnosticError.isNullOrBlank()) {
-                        HorizontalDivider()
-                        Text(
-                            text = "Last Error:\n$lastDiagnosticError",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("URL: ${SupabaseConfig.url}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
+                    Text("Publishable Key: ${SupabaseConfig.maskedKey()}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
+                    HorizontalDivider()
+                    if (checking) {
+                        Text(if (isAr) "جارٍ الاختبار..." else "Testing...", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        val h = report
+                        Text("Auth (GoTrue): ${if (h?.authReachable == true) "✓" else "✗"} ${h?.authDetail ?: ""}", style = MaterialTheme.typography.bodySmall)
+                        Text("Database (RLS): ${if (h?.schemaReady == true) "✓" else "⚠"} ${h?.restDetail ?: ""}", style = MaterialTheme.typography.bodySmall)
+                        if (h?.schemaReady == false) {
+                            Text(
+                                text = if (isAr) "ملاحظة: شغّل ملف supabase_schema.sql مرة واحدة في Supabase Dashboard → SQL Editor لإنشاء الجداول وتفعيل RLS."
+                                else "Tip: Run supabase_schema.sql once in Supabase Dashboard → SQL Editor to create tables and RLS policies.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val report = buildString {
-                        appendLine("Package: ${diag.packageName}")
-                        appendLine("SHA-1: ${diag.sha1Fingerprint}")
-                        appendLine("ProjectId: ${diag.projectId}")
-                        appendLine("AuthDomain: ${diag.authDomain}")
-                        appendLine("DB: ${diag.databaseId}")
-                        appendLine("WebClientId: ${if (diag.hasWebClientId) "OK (${diag.maskedWebClientId})" else "MISSING"}")
-                        appendLine("Platform: ${diag.androidVersion}")
-                        if (!lastDiagnosticError.isNullOrBlank()) appendLine("LastError: $lastDiagnosticError")
-                    }
+                    val txt = "Supabase URL: ${SupabaseConfig.url}\nKey: ${SupabaseConfig.maskedKey()}\nAuth: ${report?.authDetail}\nDB: ${report?.restDetail}"
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Diagnostics", report))
+                    cb.setPrimaryClip(ClipData.newPlainText("Supabase Diagnostics", txt))
                     Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
                 }) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -963,14 +771,14 @@ fun AuthScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDiagnostics = false }) { Text(strings.close) }
+                TextButton(onClick = { showHealthDialog = false }) { Text(strings.close) }
             }
         )
     }
 }
 
 @Composable
-private fun AuthMethodTab(
+private fun AuthPillTab(
     selected: Boolean,
     label: String,
     icon: ImageVector,
@@ -985,38 +793,24 @@ private fun AuthMethodTab(
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 6.dp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 2.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
-            Spacer(Modifier.width(5.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
         }
-    }
-}
-
-@Composable
-private fun DiagRow(label: String, value: String, mono: Boolean = false) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = if (mono) JetBrainsMonoFamily else null,
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }

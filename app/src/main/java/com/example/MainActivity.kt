@@ -1,6 +1,5 @@
 package com.example
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -26,6 +25,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Diversity3
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -42,7 +42,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -50,18 +49,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.core.signOutFromFirebase
+import com.example.core.SupabaseAuthManager
+import com.example.core.SupabaseConfig
+import com.example.core.SupabaseRestClient
 import com.example.data.AuthProfileRepository
 import com.example.data.CommunityChannelRepository
 import com.example.data.MessagingRepository
@@ -91,40 +92,15 @@ import com.example.ui.screens.UpdatesTab
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.DarkChatTheme
 import com.example.ui.theme.ThemeMode
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private val incomingEmailLink = MutableStateFlow<String?>(null)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        captureEmailLink(intent)
         enableEdgeToEdge()
         setContent {
-            DarkChatAppRoot(
-                incomingEmailLinkFlow = incomingEmailLink,
-                onConsumeEmailLink = { incomingEmailLink.value = null }
-            )
+            DarkChatAppRoot()
         }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        captureEmailLink(intent)
-    }
-
-    private fun captureEmailLink(intent: Intent?) {
-        val link = intent?.data?.toString() ?: return
-        try {
-            if (Firebase.auth.isSignInWithEmailLink(link)) {
-                incomingEmailLink.value = link
-            }
-        } catch (_: Exception) { }
     }
 }
 
@@ -147,44 +123,55 @@ private data class PendingReport(
 )
 
 @Composable
-private fun DarkChatAppRoot(
-    incomingEmailLinkFlow: MutableStateFlow<String?>,
-    onConsumeEmailLink: () -> Unit
-) {
+private fun DarkChatAppRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { PreferencesRepository(context.applicationContext) }
+    val authManager = remember { SupabaseAuthManager(context.applicationContext) }
+    val restClient = remember(authManager) { SupabaseRestClient(authManager) }
+
     val themeMode by prefs.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.DARK)
     val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.AR)
     val guestModeActive by prefs.guestModeActive.collectAsStateWithLifecycle(initialValue = false)
     val guestDisplayName by prefs.guestDisplayName.collectAsStateWithLifecycle(initialValue = "")
     val guestAvatarColor by prefs.guestAvatarColor.collectAsStateWithLifecycle(initialValue = "#0EA5E9")
     val guestNotesJson by prefs.guestNotesJson.collectAsStateWithLifecycle(initialValue = "[]")
-    val pendingEmailLink by prefs.pendingEmailLink.collectAsStateWithLifecycle(initialValue = "")
-    val incomingEmailLink by incomingEmailLinkFlow.collectAsStateWithLifecycle()
+    val customUrl by prefs.customSupabaseUrl.collectAsStateWithLifecycle(initialValue = "")
+    val customKey by prefs.customSupabaseKey.collectAsStateWithLifecycle(initialValue = "")
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    val session by authManager.session.collectAsStateWithLifecycle()
+    val restored by authManager.restored.collectAsStateWithLifecycle()
+
+    LaunchedEffect(customUrl, customKey) {
+        SupabaseConfig.applyOverrides(customUrl, customKey)
+    }
+
+    LaunchedEffect(Unit) {
+        authManager.restoreSession()
     }
 
     DarkChatTheme(themeMode = themeMode, language = language) {
         CompositionLocalProvider(LocalStrings provides stringsFor(language)) {
             when {
-                currentUser != null -> {
-                    val uid = currentUser!!.uid
+                !restored -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                session != null -> {
+                    val uid = session!!.userId
                     key(uid) {
                         AuthenticatedAppShell(
                             currentUserId = uid,
+                            authManager = authManager,
+                            restClient = restClient,
                             themeMode = themeMode,
                             language = language,
                             onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
                             onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
-                            onSignedOut = { currentUser = null }
+                            onSignedOut = {
+                                restClient.realtime.disconnect()
+                            }
                         )
                     }
                 }
@@ -206,12 +193,9 @@ private fun DarkChatAppRoot(
                 }
                 else -> {
                     AuthScreen(
+                        authManager = authManager,
                         language = language,
                         themeMode = themeMode,
-                        initialPendingEmail = pendingEmailLink,
-                        incomingEmailLink = incomingEmailLink,
-                        onSavePendingEmail = { scope.launch { prefs.setPendingEmailLink(it) } },
-                        onConsumeIncomingEmailLink = onConsumeEmailLink,
                         onToggleLanguage = {
                             scope.launch {
                                 prefs.setLanguage(if (language == AppLanguage.AR) AppLanguage.EN else AppLanguage.AR)
@@ -223,12 +207,11 @@ private fun DarkChatAppRoot(
                                 prefs.setThemeMode(next)
                             }
                         },
-                        onContinueAsGuest = { name ->
+                        onContinueAsLocalGuest = { name ->
                             scope.launch { prefs.setGuestMode(true, name) }
                         },
-                        onAuthSuccess = { user ->
+                        onAuthSuccess = {
                             scope.launch { prefs.setGuestMode(false) }
-                            currentUser = user
                         }
                     )
                 }
@@ -241,20 +224,17 @@ private fun DarkChatAppRoot(
 @Composable
 private fun AuthenticatedAppShell(
     currentUserId: String,
+    authManager: SupabaseAuthManager,
+    restClient: SupabaseRestClient,
     themeMode: ThemeMode,
     language: AppLanguage,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onSignedOut: () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val strings = LocalStrings.current
-    val credentialManager = remember { CredentialManager.create(context) }
-
-    val db = remember {
-        FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
-    }
+    val isAr = language == AppLanguage.AR
 
     val vm: DarkChatViewModel = viewModel(
         key = currentUserId,
@@ -262,10 +242,10 @@ private fun AuthenticatedAppShell(
             initializer {
                 DarkChatViewModel(
                     currentUserId = currentUserId,
-                    profileRepo = AuthProfileRepository(db),
-                    messagingRepo = MessagingRepository(db),
-                    communityRepo = CommunityChannelRepository(db),
-                    moderationRepo = ModerationRepository(db)
+                    profileRepo = AuthProfileRepository(restClient),
+                    messagingRepo = MessagingRepository(restClient),
+                    communityRepo = CommunityChannelRepository(restClient),
+                    moderationRepo = ModerationRepository(restClient)
                 )
             }
         }
@@ -306,7 +286,6 @@ private fun AuthenticatedAppShell(
     val activeConversation = (conversationsState as? UiState.Success)?.data
         ?.firstOrNull { it.id == activeConversationId }
 
-    // Full-screen sub-views with BackHandler
     if (showAdminCenter && isAdmin) {
         Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             AdminCenterScreen(
@@ -529,6 +508,13 @@ private fun AuthenticatedAppShell(
                                 onUpdatePrivacy = { ls, ph, ab, rr, gr, su, disc ->
                                     vm.updatePrivacy(ls, ph, ab, rr, gr, su, disc, strings.savedSuccess)
                                 },
+                                onChangePassword = { newPass, onDone ->
+                                    scope.launch {
+                                        authManager.updatePassword(newPass, isAr)
+                                            .onSuccess { onDone(true, strings.savedSuccess) }
+                                            .onFailure { onDone(false, it.localizedMessage ?: "Failed") }
+                                    }
+                                },
                                 onUnblockUser = { vm.unblockUser(it) },
                                 onAddDevice = { vm.linkNewDevice(it) },
                                 onRevokeDevice = { vm.revokeDevice(it) },
@@ -537,7 +523,8 @@ private fun AuthenticatedAppShell(
                                     pendingReport = PendingReport("user", "general_issue", "Dark Chat User", null)
                                 },
                                 onSignOut = {
-                                    signOutFromFirebase(credentialManager, scope) {
+                                    scope.launch {
+                                        authManager.signOut()
                                         onSignedOut()
                                     }
                                 }

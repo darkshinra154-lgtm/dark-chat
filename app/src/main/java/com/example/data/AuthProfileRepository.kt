@@ -1,221 +1,94 @@
 package com.example.data
 
-import com.example.core.OperationType
-import com.example.core.extractFirestoreRootError
-import com.example.core.handleFirestoreError
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.SetOptions
-import com.google.firebase.firestore.snapshots
+import com.example.core.SupabaseRestClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
-import java.util.UUID
+import org.json.JSONObject
+import java.time.Instant
 
-class AuthProfileRepository(private val db: FirebaseFirestore) {
+class AuthProfileRepository(private val client: SupabaseRestClient) {
 
-    private val auth = Firebase.auth
-
-    private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
-
-    fun isVerifiedOwnerAdmin(): Boolean {
-        val user = auth.currentUser ?: return false
-        return user.isEmailVerified && user.email?.equals(OWNER_ADMIN_EMAIL, ignoreCase = true) == true
-    }
+    fun isVerifiedOwnerAdmin(): Boolean = client.authManager.session.value?.isAdminOwner() == true
 
     suspend fun checkIsAdmin(): Boolean {
         if (isVerifiedOwnerAdmin()) return true
-        val uid = auth.currentUser?.uid ?: return false
-        val path = "admins/$uid"
+        val uid = client.currentUserId() ?: return false
         return try {
-            db.document(path).get().await().exists()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, path)
+            val arr = client.getArray("admins", "user_id=eq.$uid&select=user_id")
+            arr.length() > 0
+        } catch (_: Exception) {
             false
         }
     }
 
     suspend fun ensureUserProfileExists(): Result<Unit> = runCatching {
-        val user = auth.currentUser ?: error("Not signed in")
-        val uid = user.uid
-        val profileRef = db.collection("users").document(uid)
-        val pubRef = db.collection("publicProfiles").document(uid)
-        val snap = profileRef.get().await()
-        val pubSnap = pubRef.get().await()
-        if (snap.exists() && pubSnap.exists()) return@runCatching
-
-        val rawName = user.displayName?.takeIf { it.isNotBlank() }
-            ?: user.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
-            ?: user.phoneNumber?.takeIf { it.isNotBlank() }
-            ?: "Dark Chat User"
-        val baseUsername = rawName.lowercase()
-            .replace(Regex("[^a-z0-9_]"), "")
-            .take(16)
-            .ifBlank { "user" }
-        val username = "${baseUsername}_${uid.take(6).lowercase()}".take(30)
-        val displayName = rawName.take(60)
-
-        if (!snap.exists()) {
-            val profileData = mapOf(
-                "userId" to uid,
-                "displayName" to displayName,
-                "username" to username,
-                "bio" to "",
-                "email" to (user.email ?: user.phoneNumber ?: "").take(120),
-                "photoUrl" to (user.photoUrl?.toString() ?: "").take(500),
-                "avatarColorHex" to "#00A884",
-                "accountStatus" to "active",
-                "privacyLastSeen" to "everyone",
-                "privacyPhoto" to "everyone",
-                "privacyAbout" to "everyone",
-                "privacyReadReceipts" to true,
-                "privacyGroups" to "everyone",
-                "silenceUnknownCalls" to false,
-                "discoverable" to true,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            profileRef.set(profileData).await()
-        }
-
-        if (!pubSnap.exists()) {
-            val publicData = mapOf(
-                "userId" to uid,
-                "displayName" to (snap.getString("displayName") ?: displayName),
-                "username" to (snap.getString("username") ?: username),
-                "bio" to (snap.getString("bio") ?: ""),
-                "avatarColorHex" to (snap.getString("avatarColorHex") ?: "#00A884"),
-                "onlineState" to "online",
-                "discoverable" to (snap.getBoolean("discoverable") ?: true),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            pubRef.set(publicData).await()
+        val session = client.authManager.session.value ?: error("Authentication required")
+        val existing = client.getArray("profiles", "user_id=eq.${session.userId}&limit=1")
+        if (existing.length() == 0) {
+            val fallbackName = session.displayName
+                .ifBlank { session.email.substringBefore("@") }
+                .ifBlank { session.phone }
+                .ifBlank { "Dark Chat User" }
+            val username = fallbackName.lowercase()
+                .replace(Regex("[^a-z0-9_]"), "")
+                .take(18)
+                .ifBlank { "user_${session.userId.take(6)}" }
+            val row = JSONObject()
+                .put("user_id", session.userId)
+                .put("display_name", fallbackName)
+                .put("username", username)
+                .put("bio", "Available on Dark Chat")
+                .put("email", session.email.ifBlank { session.phone })
+                .put("avatar_color_hex", "#00A884")
+                .put("account_status", "active")
+                .put("discoverable", true)
+            client.insertRow("profiles", row, upsert = true)
         }
         Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.WRITE, "users/${auth.currentUser?.uid}")
+    }.onFailure { if (it is CancellationException) throw it }
+
+    fun observeMyProfile(): Flow<UserProfile?> = client.observeTable("profiles") {
+        val uid = client.currentUserId() ?: return@observeTable null
+        val arr = client.getArray("profiles", "user_id=eq.$uid&limit=1")
+        if (arr.length() > 0) arr.getJSONObject(0).toUserProfile() else null
     }
 
-    fun observeMyProfile(): Flow<UserProfile?> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid"
-        emitAll(
-            db.collection("users").document(uid)
-                .snapshots()
-                .map { it.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .catch { error ->
-                    val root = extractFirestoreRootError(error) ?: throw error
-                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.GET, path)
-                    throw error
-                }
-        )
+    fun observePublicDirectory(): Flow<List<PublicProfile>> = client.observeTable("profiles", pollIntervalMs = 8000L) {
+        val arr = client.getArray("profiles", "discoverable=eq.true&order=display_name.asc&limit=100")
+        arr.mapObjects { it.toPublicProfile() }
     }
 
-    fun observePublicDirectory(): Flow<List<PublicProfile>> = flow {
-        val uid = requireUserId()
-        val path = "publicProfiles"
-        emitAll(
-            db.collection(path)
-                .whereEqualTo("discoverable", true)
-                .limit(100)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(PublicProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .filter { it.userId != uid }
-                        .sortedBy { it.displayName.lowercase() }
-                }
-                .catch { error ->
-                    val root = extractFirestoreRootError(error) ?: throw error
-                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
-                    throw error
-                }
-        )
+    fun observeBlockedUsers(): Flow<List<BlockedUser>> = client.observeTable("blocked_users", pollIntervalMs = 10000L) {
+        val uid = client.currentUserId() ?: return@observeTable emptyList()
+        val arr = client.getArray("blocked_users", "owner_id=eq.$uid&order=created_at.desc")
+        arr.mapObjects { it.toBlockedUser() }
     }
 
-    fun observeBlockedUsers(): Flow<List<BlockedUser>> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/blocked"
-        emitAll(
-            db.collection("users").document(uid).collection("blocked")
-                .snapshots()
-                .map { it.toObjects(BlockedUser::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .catch { error ->
-                    val root = extractFirestoreRootError(error) ?: throw error
-                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
-                    throw error
-                }
-        )
-    }
-
-    fun observeDevices(): Flow<List<LinkedDevice>> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/devices"
-        emitAll(
-            db.collection("users").document(uid).collection("devices")
-                .orderBy("lastActiveAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { it.toObjects(LinkedDevice::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .catch { error ->
-                    val root = extractFirestoreRootError(error) ?: throw error
-                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
-                    throw error
-                }
-        )
+    fun observeDevices(): Flow<List<LinkedDevice>> = client.observeTable("linked_devices", pollIntervalMs = 12000L) {
+        val uid = client.currentUserId() ?: return@observeTable emptyList()
+        val arr = client.getArray("linked_devices", "user_id=eq.$uid&order=last_active_at.desc")
+        arr.mapObjects { it.toLinkedDevice() }
     }
 
     suspend fun updateProfile(
         displayName: String,
         username: String,
         bio: String,
-        colorHex: String
+        avatarColorHex: String
     ): Result<Unit> = runCatching {
-        val uid = requireUserId()
+        val uid = client.requireUserId()
         val cleanName = displayName.trim().take(60)
-        require(cleanName.isNotEmpty()) { "Display name required" }
-        val cleanUsername = username.trim().lowercase().replace(Regex("[^a-z0-9_.]"), "").take(30)
-        require(cleanUsername.length >= 3) { "Username must be at least 3 characters" }
-        val cleanBio = bio.trim().take(200)
-        val cleanColor = colorHex.ifBlank { "#00A884" }
-
-        val updates = mapOf(
-            "displayName" to cleanName,
-            "username" to cleanUsername,
-            "bio" to cleanBio,
-            "avatarColorHex" to cleanColor,
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        db.collection("users").document(uid).update(updates).await()
-
-        val pubUpdates = mapOf(
-            "userId" to uid,
-            "displayName" to cleanName,
-            "username" to cleanUsername,
-            "bio" to cleanBio,
-            "avatarColorHex" to cleanColor,
-            "discoverable" to true,
-            "onlineState" to "online",
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        db.collection("publicProfiles").document(uid).set(pubUpdates, SetOptions.merge()).await()
+        require(cleanName.isNotEmpty()) { "Display name cannot be empty" }
+        val cleanUsername = username.trim().lowercase().replace(Regex("[^a-z0-9_.]"), "").take(24)
+        val payload = JSONObject()
+            .put("display_name", cleanName)
+            .put("username", cleanUsername)
+            .put("bio", bio.trim().take(200))
+            .put("avatar_color_hex", avatarColorHex)
+            .put("updated_at", Instant.now().toString())
+        client.patchRows("profiles", "user_id=eq.$uid", payload)
         Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.UPDATE, "users/${auth.currentUser?.uid}")
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun updatePrivacy(
         lastSeen: String,
@@ -226,83 +99,54 @@ class AuthProfileRepository(private val db: FirebaseFirestore) {
         silenceUnknownCalls: Boolean,
         discoverable: Boolean = true
     ): Result<Unit> = runCatching {
-        val uid = requireUserId()
-        val updates = mapOf(
-            "privacyLastSeen" to lastSeen,
-            "privacyPhoto" to photo,
-            "privacyAbout" to about,
-            "privacyReadReceipts" to readReceipts,
-            "privacyGroups" to groups,
-            "silenceUnknownCalls" to silenceUnknownCalls,
-            "discoverable" to discoverable,
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        db.collection("users").document(uid).update(updates).await()
-        db.collection("publicProfiles").document(uid).set(
-            mapOf(
-                "userId" to uid,
-                "discoverable" to discoverable,
-                "updatedAt" to FieldValue.serverTimestamp()
-            ),
-            SetOptions.merge()
-        ).await()
+        val uid = client.requireUserId()
+        val payload = JSONObject()
+            .put("privacy_last_seen", lastSeen)
+            .put("privacy_photo", photo)
+            .put("privacy_about", about)
+            .put("privacy_read_receipts", readReceipts)
+            .put("privacy_groups", groups)
+            .put("silence_unknown_calls", silenceUnknownCalls)
+            .put("discoverable", discoverable)
+            .put("updated_at", Instant.now().toString())
+        client.patchRows("profiles", "user_id=eq.$uid", payload)
         Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.UPDATE, "users/${auth.currentUser?.uid}")
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun blockUser(targetUid: String, displayName: String): Result<Unit> = runCatching {
-        val uid = requireUserId()
-        val data = mapOf(
-            "blockedUid" to targetUid,
-            "displayName" to displayName.trim().ifBlank { "User" }.take(60),
-            "createdAt" to FieldValue.serverTimestamp()
-        )
-        db.collection("users").document(uid).collection("blocked").document(targetUid).set(data).await()
+        val uid = client.requireUserId()
+        val payload = JSONObject()
+            .put("owner_id", uid)
+            .put("blocked_uid", targetUid)
+            .put("display_name", displayName.trim().take(60))
+        client.insertRow("blocked_users", payload, upsert = true)
         Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.WRITE, "users/${auth.currentUser?.uid}/blocked/$targetUid")
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun unblockUser(blockedUid: String): Result<Unit> = runCatching {
-        val uid = requireUserId()
-        db.collection("users").document(uid).collection("blocked").document(blockedUid).delete().await()
+        val uid = client.requireUserId()
+        client.deleteRows("blocked_users", "owner_id=eq.$uid&blocked_uid=eq.${client.encode(blockedUid)}")
         Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.DELETE, "users/${auth.currentUser?.uid}/blocked/$blockedUid")
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun linkNewDeviceSession(deviceName: String): Result<Unit> = runCatching {
-        val uid = requireUserId()
-        val deviceId = "dev_${UUID.randomUUID().toString().take(12)}"
-        val data = mapOf(
-            "deviceName" to deviceName.trim().ifBlank { "Android Device" }.take(80),
-            "platform" to "Android",
-            "appVersion" to "1.1",
-            "activeSession" to true,
-            "createdAt" to FieldValue.serverTimestamp(),
-            "lastActiveAt" to FieldValue.serverTimestamp()
-        )
-        db.collection("users").document(uid).collection("devices").document(deviceId).set(data).await()
+        val uid = client.requireUserId()
+        val clean = deviceName.trim().take(60)
+        require(clean.isNotEmpty()) { "Device name cannot be empty" }
+        val payload = JSONObject()
+            .put("user_id", uid)
+            .put("device_name", clean)
+            .put("platform", "Android")
+            .put("app_version", "2.0")
+            .put("active_session", true)
+            .put("last_active_at", Instant.now().toString())
+        client.insertRow("linked_devices", payload)
         Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.CREATE, "users/${auth.currentUser?.uid}/devices")
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun revokeDevice(deviceId: String): Result<Unit> = runCatching {
-        val uid = requireUserId()
-        db.collection("users").document(uid).collection("devices").document(deviceId).delete().await()
+        val uid = client.requireUserId()
+        client.deleteRows("linked_devices", "id=eq.$deviceId&user_id=eq.$uid")
         Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.DELETE, "users/${auth.currentUser?.uid}/devices/$deviceId")
-    }
-
-    companion object {
-        const val OWNER_ADMIN_EMAIL = "darkshinra154@gmail.com"
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 }

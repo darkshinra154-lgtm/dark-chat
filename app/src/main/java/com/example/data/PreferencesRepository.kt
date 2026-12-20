@@ -23,6 +23,8 @@ class PreferencesRepository(private val context: Context) {
         val GUEST_AVATAR_COLOR = stringPreferencesKey("guest_avatar_color")
         val PENDING_EMAIL_LINK = stringPreferencesKey("pending_email_link")
         val GUEST_NOTES_JSON = stringPreferencesKey("guest_notes_json")
+        val CUSTOM_SUPABASE_URL = stringPreferencesKey("custom_supabase_url")
+        val CUSTOM_SUPABASE_KEY = stringPreferencesKey("custom_supabase_key")
     }
 
     val themeMode: Flow<ThemeMode> = context.darkChatDataStore.data.map { prefs ->
@@ -53,6 +55,23 @@ class PreferencesRepository(private val context: Context) {
 
     val guestNotesJson: Flow<String> = context.darkChatDataStore.data.map { prefs ->
         prefs[Keys.GUEST_NOTES_JSON] ?: "[]"
+    }
+
+    val customSupabaseUrl: Flow<String> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.CUSTOM_SUPABASE_URL] ?: ""
+    }
+
+    val customSupabaseKey: Flow<String> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.CUSTOM_SUPABASE_KEY] ?: ""
+    }
+
+    suspend fun setCustomSupabase(url: String, key: String) {
+        context.darkChatDataStore.edit { prefs ->
+            if (url.isBlank()) prefs.remove(Keys.CUSTOM_SUPABASE_URL)
+            else prefs[Keys.CUSTOM_SUPABASE_URL] = url.trim().trimEnd('/')
+            if (key.isBlank()) prefs.remove(Keys.CUSTOM_SUPABASE_KEY)
+            else prefs[Keys.CUSTOM_SUPABASE_KEY] = key.trim()
+        }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

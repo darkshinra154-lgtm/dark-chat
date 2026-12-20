@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.google.firebase.Timestamp
+import com.example.data.AppTimestamp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -58,7 +58,7 @@ fun parseHexColor(hex: String?, fallback: Color = Color(0xFF00A884)): Color {
     }
 }
 
-fun formatTimestamp(ts: Timestamp?): String {
+fun formatTimestamp(ts: AppTimestamp?): String {
     if (ts == null) return ""
     val date = ts.toDate()
     val now = Date()

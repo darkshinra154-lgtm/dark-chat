@@ -1,133 +1,67 @@
 package com.example.data
 
-import com.example.core.OperationType
-import com.example.core.extractFirestoreRootError
-import com.example.core.handleFirestoreError
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.snapshots
+import com.example.core.SupabaseRestClient
+import com.example.core.SupabaseRestClient.Companion.toJsonArray
+import com.example.core.SupabaseRestClient.Companion.toJsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
+import org.json.JSONObject
+import java.time.Instant
 import java.util.UUID
 
-class MessagingRepository(private val db: FirebaseFirestore) {
+class MessagingRepository(private val client: SupabaseRestClient) {
 
-    private val auth = Firebase.auth
-
-    private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
-
-    fun observeConversations(): Flow<List<Conversation>> = flow {
-        val uid = requireUserId()
-        val path = "conversations"
-        emitAll(
-            db.collection(path)
-                .whereArrayContains("memberUids", uid)
-                .orderBy("updatedAt", Query.Direction.DESCENDING)
-                .limit(100)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(Conversation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedWith(
-                            compareByDescending<Conversation> { it.pinnedFlag }
-                                .thenByDescending { it.updatedAt?.toDate()?.time ?: 0L }
-                        )
-                }
-                .catch { error ->
-                    val root = extractFirestoreRootError(error) ?: throw error
-                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
-                    throw error
-                }
-        )
+    fun observeConversations(): Flow<List<Conversation>> = client.observeTable("conversations", pollIntervalMs = 4000L) {
+        val uid = client.currentUserId() ?: return@observeTable emptyList()
+        val filter = "member_uids=cs.{${client.encode(uid)}}&order=updated_at.desc&limit=100"
+        client.getArray("conversations", filter).mapObjects { it.toConversation() }
     }
 
-    fun observeMessages(conversationId: String): Flow<List<ChatMessage>> = flow {
-        val uid = requireUserId()
-        val path = "conversations/$conversationId/messages"
-        emitAll(
-            db.collection("conversations").document(conversationId).collection("messages")
-                .whereArrayContains("memberUids", uid)
-                .orderBy("createdAt", Query.Direction.ASCENDING)
-                .limit(300)
-                .snapshots()
-                .map { it.toObjects(ChatMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .catch { error ->
-                    val root = extractFirestoreRootError(error) ?: throw error
-                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
-                    throw error
-                }
-        )
+    fun observeMessages(conversationId: String): Flow<List<ChatMessage>> = client.observeTable("messages", pollIntervalMs = 2500L) {
+        if (conversationId.isBlank()) return@observeTable emptyList()
+        val filter = "conversation_id=eq.$conversationId&order=created_at.asc&limit=300"
+        client.getArray("messages", filter).mapObjects { it.toChatMessage() }
     }
 
     suspend fun createConversation(
         title: String,
         type: String,
         memberUids: List<String>,
-        description: String = "",
-        avatarColorHex: String = "#00A884",
-        communityId: String? = null
+        description: String,
+        avatarColorHex: String
     ): Result<String> = runCatching {
-        val uid = requireUserId()
-        val allMembers = (memberUids + uid).filter { it.isNotBlank() }.distinct()
+        val uid = client.requireUserId()
+        val cleanTitle = title.trim().take(80)
+        require(cleanTitle.isNotEmpty()) { "Title cannot be empty" }
+        val members = (memberUids + uid).distinct()
         val inviteCode = if (type == "group" || type == "announcement") {
-            "DC-${UUID.randomUUID().toString().take(6).uppercase()}"
-        } else null
-
-        val data = buildMap<String, Any> {
-            put("conversationType", type)
-            put("title", title.trim().take(80).ifBlank { "Dark Chat" })
-            put("description", description.trim().take(300))
-            put("memberUids", allMembers)
-            put("adminUids", listOf(uid))
-            put("creatorUid", uid)
-            if (inviteCode != null) put("inviteCode", inviteCode)
-            if (!communityId.isNullOrBlank()) put("communityId", communityId)
-            put("lastMessageText", "")
-            put("lastMessageKind", "text")
-            put("pinnedFlag", false)
-            put("mutedFlag", false)
-            put("archivedFlag", false)
-            put("favoriteFlag", false)
-            put("unreadCount", 0L)
-            put("onlyAdminsPost", false)
-            put("disappearingHours", 0L)
-            put("avatarColorHex", avatarColorHex.ifBlank { "#00A884" })
-            put("createdAt", FieldValue.serverTimestamp())
-            put("updatedAt", FieldValue.serverTimestamp())
+            "DC-${UUID.randomUUID().toString().replace("-", "").take(6).uppercase()}"
+        } else ""
+        val payload = JSONObject()
+            .put("conversation_type", type)
+            .put("title", cleanTitle)
+            .put("description", description.trim().take(240))
+            .put("member_uids", toJsonArray(members))
+            .put("admin_uids", toJsonArray(listOf(uid)))
+            .put("creator_uid", uid)
+            .put("invite_code", inviteCode)
+            .put("avatar_color_hex", avatarColorHex)
+            .put("last_message_text", "")
+            .put("last_message_kind", "text")
+            .put("updated_at", Instant.now().toString())
+        val created = client.insertRow("conversations", payload)
+        val convId = created.getString("id")
+        if (inviteCode.isNotEmpty()) {
+            val inv = JSONObject()
+                .put("code", inviteCode)
+                .put("target_type", "group")
+                .put("target_id", convId)
+                .put("creator_uid", uid)
+                .put("active_flag", true)
+            client.insertRow("invite_codes", inv)
         }
-
-        val ref = db.collection("conversations").document()
-        if (inviteCode != null) {
-            val inviteData = mapOf(
-                "targetType" to "conversation",
-                "targetId" to ref.id,
-                "title" to title.trim().take(80).ifBlank { "Dark Chat" },
-                "creatorUid" to uid,
-                "activeFlag" to true,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-            db.runBatch { batch ->
-                batch.set(ref, data)
-                batch.set(db.collection("inviteCodes").document(inviteCode), inviteData)
-            }.await()
-        } else {
-            ref.set(data).await()
-        }
-        ref.id
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.CREATE, "conversations")
-    }
+        convId
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun sendMessage(
         conversation: Conversation,
@@ -139,134 +73,113 @@ class MessagingRepository(private val db: FirebaseFirestore) {
         pollQuestion: String? = null,
         pollOptions: List<String>? = null
     ): Result<Unit> = runCatching {
-        val uid = requireUserId()
-        val trimmedBody = body.trim().take(2000)
-        if (trimmedBody.isEmpty() && kind == "text") error("Message cannot be empty")
+        val uid = client.requireUserId()
+        val cleanBody = body.trim().take(2000)
+        require(cleanBody.isNotEmpty() || kind == "poll") { "Message cannot be empty" }
         val members = (conversation.memberUids + uid).distinct()
-
-        val msgData = buildMap<String, Any> {
-            put("conversationId", conversation.id)
-            put("senderUid", uid)
-            put("senderName", senderName.ifBlank { "Dark Chat User" })
-            put("memberUids", members)
-            put("body", trimmedBody)
-            put("kind", kind)
-            put("mediaUri", "")
-            if (!replyToId.isNullOrBlank()) put("replyToMessageId", replyToId)
-            if (!replyToPreview.isNullOrBlank()) put("replyToPreview", replyToPreview.take(120))
-            put("deliveryState", "sent")
-            put("editedFlag", false)
-            put("deletedForAll", false)
-            put("pinnedFlag", false)
-            put("reactions", emptyMap<String, String>())
-            if (!pollQuestion.isNullOrBlank()) put("pollQuestion", pollQuestion.trim().take(200))
-            if (!pollOptions.isNullOrEmpty()) {
-                put("pollOptions", pollOptions.map { it.trim() }.filter { it.isNotEmpty() })
-                put("pollVoterMap", emptyMap<String, String>())
-            }
-            put("createdAt", FieldValue.serverTimestamp())
-            put("updatedAt", FieldValue.serverTimestamp())
-        }
-
-        val convRef = db.collection("conversations").document(conversation.id)
-        val msgRef = convRef.collection("messages").document()
-        val preview = if (kind == "poll" && !pollQuestion.isNullOrBlank()) {
-            "Poll: ${pollQuestion.take(80)}"
-        } else {
-            trimmedBody.take(100)
-        }
-
-        db.runBatch { batch ->
-            batch.set(msgRef, msgData)
-            batch.update(
-                convRef,
-                mapOf(
-                    "lastMessageText" to preview,
-                    "lastMessageSenderUid" to uid,
-                    "lastMessageKind" to kind,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-        }.await()
+        val payload = JSONObject()
+            .put("conversation_id", conversation.id)
+            .put("sender_uid", uid)
+            .put("sender_name", senderName.trim().ifBlank { "Dark Chat User" })
+            .put("member_uids", toJsonArray(members))
+            .put("body", if (kind == "poll") pollQuestion.orEmpty().trim() else cleanBody)
+            .put("kind", kind)
+            .put("reply_to_message_id", replyToId.orEmpty())
+            .put("reply_to_preview", replyToPreview.orEmpty().take(120))
+            .put("delivery_state", "sent")
+            .put("poll_question", pollQuestion.orEmpty().trim())
+            .put("poll_options", toJsonArray(pollOptions ?: emptyList()))
+            .put("poll_voter_map", JSONObject())
+            .put("reactions", JSONObject())
+        client.insertRow("messages", payload)
+        val preview = if (kind == "poll") "📊 ${pollQuestion.orEmpty().trim()}" else cleanBody
+        val convUpdate = JSONObject()
+            .put("last_message_text", preview.take(120))
+            .put("last_message_sender_uid", uid)
+            .put("last_message_kind", kind)
+            .put("unread_count", conversation.unreadCount + 1L)
+            .put("updated_at", Instant.now().toString())
+        client.patchRows("conversations", "id=eq.${conversation.id}", convUpdate)
         Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.WRITE, "conversations/${conversation.id}/messages")
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun editMessage(conversationId: String, messageId: String, newBody: String): Result<Unit> =
-        runCatching {
-            requireUserId()
-            val clean = newBody.trim().take(2000)
-            require(clean.isNotEmpty()) { "Message cannot be empty" }
-            db.collection("conversations").document(conversationId)
-                .collection("messages").document(messageId)
-                .update(
-                    mapOf(
-                        "body" to clean,
-                        "editedFlag" to true,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            Unit
-        }.onFailure { e ->
-            if (e is CancellationException) throw e
-            handleFirestoreError(e, OperationType.UPDATE, "conversations/$conversationId/messages/$messageId")
-        }
+    suspend fun editMessage(conversationId: String, messageId: String, newBody: String): Result<Unit> = runCatching {
+        client.requireUserId()
+        val clean = newBody.trim().take(2000)
+        require(clean.isNotEmpty()) { "Message cannot be empty" }
+        client.patchRows(
+            "messages",
+            "id=eq.$messageId&conversation_id=eq.$conversationId",
+            JSONObject()
+                .put("body", clean)
+                .put("edited_flag", true)
+                .put("updated_at", Instant.now().toString())
+        )
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun deleteMessageForAll(conversationId: String, messageId: String): Result<Unit> =
-        runCatching {
-            requireUserId()
-            db.collection("conversations").document(conversationId)
-                .collection("messages").document(messageId)
-                .update(
-                    mapOf(
-                        "body" to "",
-                        "deletedForAll" to true,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            Unit
-        }.onFailure { e ->
-            if (e is CancellationException) throw e
-            handleFirestoreError(e, OperationType.UPDATE, "conversations/$conversationId/messages/$messageId")
-        }
+    suspend fun deleteMessageForAll(conversationId: String, messageId: String): Result<Unit> = runCatching {
+        client.requireUserId()
+        client.patchRows(
+            "messages",
+            "id=eq.$messageId&conversation_id=eq.$conversationId",
+            JSONObject()
+                .put("body", "")
+                .put("deleted_for_all", true)
+                .put("updated_at", Instant.now().toString())
+        )
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun togglePinMessage(conversationId: String, messageId: String, pinned: Boolean): Result<Unit> =
-        runCatching {
-            requireUserId()
-            db.collection("conversations").document(conversationId)
-                .collection("messages").document(messageId)
-                .update(
-                    mapOf(
-                        "pinnedFlag" to pinned,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            Unit
-        }.onFailure { e ->
-            if (e is CancellationException) throw e
-            handleFirestoreError(e, OperationType.UPDATE, "conversations/$conversationId/messages/$messageId")
-        }
+    suspend fun togglePinMessage(conversationId: String, messageId: String, pinned: Boolean): Result<Unit> = runCatching {
+        client.requireUserId()
+        client.patchRows(
+            "messages",
+            "id=eq.$messageId&conversation_id=eq.$conversationId",
+            JSONObject()
+                .put("pinned_flag", pinned)
+                .put("updated_at", Instant.now().toString())
+        )
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun reactToMessage(conversationId: String, message: ChatMessage, emoji: String): Result<Unit> =
-        runCatching {
-            val uid = requireUserId()
-            val updated = LinkedHashMap(message.reactions)
-            if (updated[uid] == emoji) updated.remove(uid) else updated[uid] = emoji
-            db.collection("conversations").document(conversationId)
-                .collection("messages").document(message.id)
-                .update(
-                    mapOf(
-                        "reactions" to updated,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            Unit
-        }.onFailure { e ->
-            if (e is CancellationException) throw e
-            handleFirestoreError(e, OperationType.UPDATE, "conversations/$conversationId/messages/${message.id}")
-        }
+    suspend fun reactToMessage(conversationId: String, message: ChatMessage, emoji: String): Result<Unit> = runCatching {
+        val uid = client.requireUserId()
+        val updated = message.reactions.toMutableMap()
+        if (updated[uid] == emoji) updated.remove(uid) else updated[uid] = emoji
+        client.patchRows(
+            "messages",
+            "id=eq.${message.id}&conversation_id=eq.$conversationId",
+            JSONObject()
+                .put("reactions", toJsonObject(updated))
+                .put("updated_at", Instant.now().toString())
+        )
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun voteOnPoll(conversationId: String, message: ChatMessage, optionIndex: Int): Result<Unit> = runCatching {
+        val uid = client.requireUserId()
+        val updated = message.pollVoterMap.toMutableMap()
+        updated[uid] = optionIndex.toString()
+        client.patchRows(
+            "messages",
+            "id=eq.${message.id}&conversation_id=eq.$conversationId",
+            JSONObject()
+                .put("poll_voter_map", toJsonObject(updated))
+                .put("updated_at", Instant.now().toString())
+        )
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun markConversationRead(conversationId: String): Result<Unit> = runCatching {
+        client.requireUserId()
+        client.patchRows(
+            "conversations",
+            "id=eq.$conversationId",
+            JSONObject().put("unread_count", 0L).put("updated_at", Instant.now().toString())
+        )
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun updateConversationFlags(
         conversationId: String,
@@ -275,52 +188,15 @@ class MessagingRepository(private val db: FirebaseFirestore) {
         archived: Boolean? = null,
         favorite: Boolean? = null
     ): Result<Unit> = runCatching {
-        requireUserId()
-        val updates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
-        if (pinned != null) updates["pinnedFlag"] = pinned
-        if (muted != null) updates["mutedFlag"] = muted
-        if (archived != null) updates["archivedFlag"] = archived
-        if (favorite != null) updates["favoriteFlag"] = favorite
-        db.collection("conversations").document(conversationId).update(updates).await()
+        client.requireUserId()
+        val payload = JSONObject().put("updated_at", Instant.now().toString())
+        pinned?.let { payload.put("pinned_flag", it) }
+        muted?.let { payload.put("muted_flag", it) }
+        archived?.let { payload.put("archived_flag", it) }
+        favorite?.let { payload.put("favorite_flag", it) }
+        client.patchRows("conversations", "id=eq.$conversationId", payload)
         Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.UPDATE, "conversations/$conversationId")
-    }
-
-    suspend fun voteOnPoll(
-        conversationId: String,
-        message: ChatMessage,
-        optionIndex: Int
-    ): Result<Unit> = runCatching {
-        val uid = requireUserId()
-        val updated = LinkedHashMap(message.pollVoterMap)
-        val idxStr = optionIndex.toString()
-        if (updated[uid] == idxStr) updated.remove(uid) else updated[uid] = idxStr
-        db.collection("conversations").document(conversationId)
-            .collection("messages").document(message.id)
-            .update(
-                mapOf(
-                    "pollVoterMap" to updated,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-        Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.UPDATE, "conversations/$conversationId/messages/${message.id}")
-    }
-
-    suspend fun markConversationRead(conversationId: String): Result<Unit> = runCatching {
-        requireUserId()
-        db.collection("conversations").document(conversationId)
-            .update(mapOf("unreadCount" to 0L))
-            .await()
-        Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.UPDATE, "conversations/$conversationId")
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun updateConversationSettings(
         conversationId: String,
@@ -328,51 +204,31 @@ class MessagingRepository(private val db: FirebaseFirestore) {
         onlyAdminsPost: Boolean,
         description: String
     ): Result<Unit> = runCatching {
-        requireUserId()
-        db.collection("conversations").document(conversationId)
-            .update(
-                mapOf(
-                    "disappearingHours" to disappearingHours,
-                    "onlyAdminsPost" to onlyAdminsPost,
-                    "description" to description.trim().take(300),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+        client.requireUserId()
+        client.patchRows(
+            "conversations",
+            "id=eq.$conversationId",
+            JSONObject()
+                .put("disappearing_hours", disappearingHours)
+                .put("only_admins_post", onlyAdminsPost)
+                .put("description", description.trim().take(240))
+                .put("updated_at", Instant.now().toString())
+        )
         Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.UPDATE, "conversations/$conversationId")
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun joinByInviteCode(rawCode: String): Result<Pair<String, String>> = runCatching {
-        val uid = requireUserId()
+        client.requireUserId()
         val code = rawCode.trim().uppercase()
         require(code.length >= 4) { "Invalid invite code" }
-        val inviteSnap = db.collection("inviteCodes").document(code).get().await()
-        require(inviteSnap.exists()) { "Invite code not found" }
-        require(inviteSnap.getBoolean("activeFlag") == true) { "Invite code is inactive" }
-        val targetType = inviteSnap.getString("targetType") ?: "conversation"
-        val targetId = inviteSnap.getString("targetId") ?: error("Malformed invite")
-        val collection = if (targetType == "community") "communities" else "conversations"
-        db.collection(collection).document(targetId)
-            .update(
-                mapOf(
-                    "memberUids" to FieldValue.arrayUnion(uid),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-        targetType to targetId
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.UPDATE, "inviteCodes/$rawCode")
-    }
+        val raw = client.rpc("join_by_invite_code", JSONObject().put("raw_code", code))
+        val obj = JSONObject(raw)
+        obj.optString("target_type", "group") to obj.optString("target_id", "")
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun deleteConversation(conversationId: String): Result<Unit> = runCatching {
-        requireUserId()
-        db.collection("conversations").document(conversationId).delete().await()
+        client.requireUserId()
+        client.deleteRows("conversations", "id=eq.$conversationId")
         Unit
-    }.onFailure { e ->
-        if (e is CancellationException) throw e
-        handleFirestoreError(e, OperationType.DELETE, "conversations/$conversationId")
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 }

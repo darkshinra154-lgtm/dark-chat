@@ -100,7 +100,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.core.computeAuthDiagnostics
+import com.example.core.SupabaseConfig
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
@@ -916,34 +916,36 @@ fun GuestWorkspaceScreen(
     }
 
     if (showDiagnostics) {
-        val diag = remember(showDiagnostics) { computeAuthDiagnostics(context) }
+        var health by remember { mutableStateOf<SupabaseConfig.HealthReport?>(null) }
+        var checking by remember { mutableStateOf(true) }
+        LaunchedEffect(showDiagnostics) {
+            checking = true
+            health = SupabaseConfig.checkHealth()
+            checking = false
+        }
         AlertDialog(
             onDismissRequest = { showDiagnostics = false },
-            title = { Text(strings.authDiagnosticsTitle) },
+            title = { Text(if (isArabic) "حالة ربط Supabase" else "Supabase Connection Diagnostics") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Package: ${diag.packageName}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
-                    Text("SHA-1: ${diag.sha1Fingerprint}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
-                    Text("Project ID: ${diag.projectId}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
-                    Text("Auth Domain: ${diag.authDomain}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
-                    Text("DB: ${diag.databaseId}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
-                    Text("WebClientId: ${if (diag.hasWebClientId) diag.maskedWebClientId else "MISSING"}", style = MaterialTheme.typography.bodySmall)
-                    Text("Platform: ${diag.androidVersion}", style = MaterialTheme.typography.bodySmall)
+                    Text("URL: ${SupabaseConfig.url}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
+                    Text("Key: ${SupabaseConfig.maskedKey()}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
+                    Text("Package: ${context.packageName}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
+                    HorizontalDivider()
+                    if (checking) {
+                        Text(if (isArabic) "جارٍ الفحص..." else "Checking...", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        val h = health
+                        Text("Auth: ${if (h?.authReachable == true) "✓" else "✗"} ${h?.authDetail ?: ""}", style = MaterialTheme.typography.bodySmall)
+                        Text("DB/RLS: ${if (h?.schemaReady == true) "✓" else "⚠"} ${h?.restDetail ?: ""}", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val report = buildString {
-                        appendLine("Package: ${diag.packageName}")
-                        appendLine("SHA-1: ${diag.sha1Fingerprint}")
-                        appendLine("ProjectId: ${diag.projectId}")
-                        appendLine("AuthDomain: ${diag.authDomain}")
-                        appendLine("DB: ${diag.databaseId}")
-                        appendLine("WebClientId: ${if (diag.hasWebClientId) "OK (${diag.maskedWebClientId})" else "MISSING"}")
-                        appendLine("Platform: ${diag.androidVersion}")
-                    }
+                    val report = "URL: ${SupabaseConfig.url}\nKey: ${SupabaseConfig.maskedKey()}\nAuth: ${health?.authDetail}\nDB: ${health?.restDetail}"
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Diagnostics", report))
+                    cb.setPrimaryClip(ClipData.newPlainText("Supabase Diagnostics", report))
                     Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
                 }) { Text(strings.copyBtn) }
             },
