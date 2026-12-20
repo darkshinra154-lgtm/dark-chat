@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,23 +18,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.rounded.AddIcCall
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.CallLog
 import com.example.data.PublicProfile
@@ -57,7 +62,7 @@ import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.LoadingStatePanel
 import com.example.ui.components.formatTimestamp
 import com.example.ui.i18n.LocalStrings
-import com.example.ui.theme.DarkChatThemeDefaults
+import com.example.ui.theme.AppLanguage
 
 private enum class CallFilter { ALL, VOICE, VIDEO }
 
@@ -65,13 +70,16 @@ private enum class CallFilter { ALL, VOICE, VIDEO }
 fun CallsTab(
     callLogsState: UiState<List<CallLog>>,
     directory: List<PublicProfile>,
-    onLogCall: (peerName: String, callType: String) -> Unit,
+    language: AppLanguage,
+    onStartLiveCall: (peerName: String, callType: String, roomName: String, peerUid: String) -> Unit,
     onDeleteCall: (callId: String) -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    showNewCallDialog: Boolean,
+    onDismissNewCallDialog: () -> Unit,
+    onOpenNewCallDialog: () -> Unit
 ) {
     val strings = LocalStrings.current
-    val extras = DarkChatThemeDefaults.colors
-    var showLogDialog by remember { mutableStateOf(false) }
+    val isAr = language == AppLanguage.AR
     var filter by remember { mutableStateOf(CallFilter.ALL) }
 
     val allLogs = (callLogsState as? UiState.Success)?.data ?: emptyList()
@@ -87,61 +95,126 @@ fun CallsTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(bottom = 104.dp)
     ) {
+        // Authentic WhatsApp "Create call link" row
         item {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = extras.warning.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, extras.warning.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val room = "shinra-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
+                        onStartLiveCall(if (isAr) "رابط مكالمة جماعية" else "Group Call Link", "video", room, "")
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .testTag("create_call_link_row"),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.Info, contentDescription = null, tint = extras.warning)
-                        Text(
-                            text = strings.webrtcBannerTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Link,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = strings.webrtcBannerBody,
+                        text = if (isAr) "إنشاء رابط مكالمة LiveKit" else "Create LiveKit call link",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (isAr) "شارك غرفة صوتية أو مرئية موقّعة عبر الخادم" else "Share a server-signed audio or video room",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(2.dp))
-                    OutlinedButton(
-                        onClick = { showLogDialog = true },
-                        modifier = Modifier.testTag("log_call_button")
-                    ) {
-                        Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(strings.logCallHint)
+                }
+                Icon(Icons.Rounded.AddIcCall, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
+        }
+
+        // Quick contacts strip
+        if (directory.isNotEmpty()) {
+            item {
+                Text(
+                    text = if (isAr) "جهات اتصال سريعة" else "Quick Contacts",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    directory.take(10).forEach { person ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.clickable {
+                                onStartLiveCall(person.displayName, "voice", "", person.userId)
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                InitialsAvatar(name = person.displayName, colorHex = person.avatarColorHex, size = 30.dp, onlineDot = true)
+                                Text(person.displayName, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                Icon(Icons.Rounded.Call, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            }
+                        }
                     }
                 }
+                Spacer(Modifier.height(6.dp))
             }
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = filter == CallFilter.ALL,
-                    onClick = { filter = CallFilter.ALL },
-                    label = { Text("${strings.callFilterAll} (${allLogs.size})") }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isAr) "الأخيرة" else "Recent",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
                 )
-                FilterChip(
-                    selected = filter == CallFilter.VOICE,
-                    onClick = { filter = CallFilter.VOICE },
-                    label = { Text(strings.callFilterVoice) }
-                )
-                FilterChip(
-                    selected = filter == CallFilter.VIDEO,
-                    onClick = { filter = CallFilter.VIDEO },
-                    label = { Text(strings.callFilterVideo) }
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        CallFilter.ALL to strings.callFilterAll,
+                        CallFilter.VOICE to strings.callFilterVoice,
+                        CallFilter.VIDEO to strings.callFilterVideo
+                    ).forEach { (f, label) ->
+                        FilterChip(
+                            selected = filter == f,
+                            onClick = { filter = f },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            shape = RoundedCornerShape(999.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            border = null
+                        )
+                    }
+                }
             }
         }
 
@@ -159,35 +232,62 @@ fun CallsTab(
                     }
                 } else {
                     items(filtered, key = { it.id }) { log ->
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onStartLiveCall(log.peerName, log.callType, "", log.peerUid) }
+                                .padding(start = 16.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                InitialsAvatar(name = log.peerName, colorHex = if (log.callType == "video") "#8B5CF6" else "#0EA5E9", size = 44.dp)
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(log.peerName, style = MaterialTheme.typography.titleMedium)
+                            InitialsAvatar(
+                                name = log.peerName,
+                                colorHex = if (log.callType == "video") "#008069" else "#00A884",
+                                size = 48.dp
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = log.peerName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.CallMade,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
                                     Text(
-                                        text = "${log.statusLabel} • ${formatTimestamp(log.createdAt)}",
+                                        text = "${formatTimestamp(log.createdAt)} • ${log.statusLabel}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                            IconButton(
+                                onClick = { onStartLiveCall(log.peerName, log.callType, "", log.peerUid) }
+                            ) {
                                 Icon(
                                     imageVector = if (log.callType == "video") Icons.Outlined.Videocam else Icons.Outlined.Call,
                                     contentDescription = log.callType,
                                     tint = MaterialTheme.colorScheme.primary
                                 )
-                                IconButton(onClick = { onDeleteCall(log.id) }) {
-                                    Icon(Icons.Outlined.Delete, contentDescription = strings.delete, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                                }
+                            }
+                            IconButton(onClick = { onDeleteCall(log.id) }) {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = strings.delete,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
@@ -196,11 +296,12 @@ fun CallsTab(
         }
     }
 
-    if (showLogDialog) {
+    if (showNewCallDialog) {
         var peerName by remember { mutableStateOf("") }
+        var roomDraft by remember { mutableStateOf("") }
         var callType by remember { mutableStateOf("voice") }
         AlertDialog(
-            onDismissRequest = { showLogDialog = false },
+            onDismissRequest = onDismissNewCallDialog,
             title = { Text(strings.logCallHint) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -208,7 +309,15 @@ fun CallsTab(
                         value = peerName,
                         onValueChange = { peerName = it },
                         label = { Text(strings.displayNameLabel) },
-                        singleLine = true
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = roomDraft,
+                        onValueChange = { roomDraft = it },
+                        label = { Text(if (isAr) "اسم غرفة LiveKit (اختياري)" else "LiveKit room name (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     if (directory.isNotEmpty()) {
                         Row(
@@ -242,14 +351,13 @@ fun CallsTab(
             },
             confirmButton = {
                 Button(onClick = {
-                    if (peerName.isNotBlank()) {
-                        onLogCall(peerName.trim(), callType)
-                        showLogDialog = false
-                    }
-                }) { Text(strings.save) }
+                    val target = peerName.trim().ifBlank { if (isAr) "مكالمة جديدة" else "New Call" }
+                    onStartLiveCall(target, callType, roomDraft.trim(), "")
+                    onDismissNewCallDialog()
+                }) { Text(if (isAr) "اتصال الآن" else "Call Now") }
             },
             dismissButton = {
-                TextButton(onClick = { showLogDialog = false }) { Text(strings.cancel) }
+                TextButton(onClick = onDismissNewCallDialog) { Text(strings.cancel) }
             }
         )
     }

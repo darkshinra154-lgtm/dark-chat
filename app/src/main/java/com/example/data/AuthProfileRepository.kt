@@ -224,6 +224,18 @@ class AuthProfileRepository(private val api: ServerApiClient) {
         parseAuthSession(resp)
     }
 
+    suspend fun resetPasswordWithOtp(email: String, code: String, newPassword: String): Result<String> = runCatching {
+        val resp = api.postJson(
+            "/api/auth/password/reset",
+            JSONObject()
+                .put("email", email.trim())
+                .put("code", code.trim())
+                .put("newPassword", newPassword),
+            requireAuth = false
+        )
+        resp.optString("message", "Password updated")
+    }
+
     suspend fun bootstrapAdmin(email: String, password: String, displayName: String): Result<AuthSession> = runCatching {
         val resp = api.postJson(
             "/api/auth/bootstrap-admin",

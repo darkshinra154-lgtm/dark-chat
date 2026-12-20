@@ -14,7 +14,7 @@ const {
   getClientIp,
   toSafeUser,
 } = require("./security");
-const { isResendConfigured, sendOtpEmail, verifyOtpCode } = require("./resend");
+const { isBrevoConfigured, getBrevoSenderName, sendOtpEmail, verifyOtpCode } = require("./brevo");
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 40 });
@@ -239,18 +239,47 @@ async function handleAuthRoutes({ store, req, res, pathname, readJson, sendJson,
     if (!otpLimiter(ip)) return sendJson(res, 429, { error: "تم إرسال عدة رموز مؤخراً. انتظر قليلاً." });
     const body = await readJson(req);
     const email = normalizeEmail(body.email);
-    const purpose = body.purpose === "verify" ? "verify" : "login";
-    if (!isResendConfigured()) {
+    const purpose = ["verify", "login", "reset"].includes(body.purpose) ? body.purpose : "login";
+    if (!isBrevoConfigured()) {
       return sendJson(res, 503, {
-        error: "خدمة Resend غير مُفعّلة على الخادم بعد. أضف RESEND_API_KEY في server/.env وأعد التشغيل.",
+        error: "خدمة Brevo غير مُفعّلة على الخادم بعد. أضف BREVO_API_KEY و BREVO_SENDER_EMAIL في server/.env وأعد التشغيل.",
       });
     }
     const result = await sendOtpEmail(store, email, purpose);
     return sendJson(res, 200, {
       ok: true,
-      message: "تم إرسال رمز التحقق (6 أرقام) إلى بريدك الإلكتروني عبر Resend.",
+      message: `تم إرسال رمز التحقق (6 أرقام) إلى بريدك الإلكتروني عبر Brevo (${getBrevoSenderName()}).`,
       expiresAt: result.expiresAt,
+      cooldownSeconds: result.cooldownSeconds,
+      expiryMinutes: result.expiryMinutes,
     });
+  }
+
+  if (pathname === "/api/auth/password/reset" && req.method === "POST") {
+    if (!authLimiter(ip)) return sendJson(res, 429, { error: "محاولات كثيرة جداً. حاول لاحقاً." });
+    const body = await readJson(req);
+    const email = normalizeEmail(body.email);
+    const code = cleanString(body.code, 10, "");
+    const newPassword = String(body.newPassword || "");
+    if (!isValidEmail(email)) return sendJson(res, 400, { error: "أدخل بريداً إلكترونياً صحيحاً." });
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      return sendJson(res, 400, { error: "كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل." });
+    }
+    const check = await verifyOtpCode(store, email, code, "reset");
+    if (!check.ok) return sendJson(res, 400, { error: check.error });
+
+    const user = store.findOne("users", (u) => u.email === email);
+    if (!user) return sendJson(res, 404, { error: "لا يوجد حساب مسجل بهذا البريد الإلكتروني." });
+
+    const newHash = await hashPassword(newPassword);
+    await store.replace("users", user.id, (prev) => ({
+      ...prev,
+      passwordHash: newHash,
+      emailVerified: true,
+      updatedAt: Date.now(),
+    }));
+    await store.removeWhere("sessions", (s) => s.userId === user.userId);
+    return sendJson(res, 200, { ok: true, message: "تم تحديث كلمة المرور بنجاح. يمكنك تسجيل الدخول الآن." });
   }
 
   if (pathname === "/api/auth/otp/verify" && req.method === "POST") {

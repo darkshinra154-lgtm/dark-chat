@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.core.LiveKitTokenResponse
 import com.example.core.ServerApiClient
 import com.example.core.ServerEvent
 import kotlinx.coroutines.flow.Flow
@@ -188,4 +189,29 @@ class CommunityChannelRepository(private val api: ServerApiClient) {
     suspend fun deleteCallLog(callId: String): Result<Unit> = runCatching {
         api.deleteJson("/api/calls/${ServerApiClient.encodeSegment(callId)}")
     }.map { }
+
+    suspend fun requestLiveKitToken(
+        peerName: String,
+        callType: String,
+        roomName: String = "",
+        peerUid: String = "",
+        logCall: Boolean = true
+    ): Result<LiveKitTokenResponse> = runCatching {
+        val body = JSONObject()
+            .put("peerName", peerName.trim())
+            .put("callType", if (callType == "video") "video" else "voice")
+            .put("peerUid", peerUid)
+            .put("logCall", logCall)
+        if (roomName.isNotBlank()) body.put("roomName", roomName.trim())
+        val resp = api.postJson("/api/livekit-token", body)
+        LiveKitTokenResponse(
+            url = resp.optString("url"),
+            token = resp.optString("token"),
+            roomName = resp.optString("roomName"),
+            identity = resp.optString("identity"),
+            name = resp.optString("name"),
+            callType = resp.optString("callType", callType),
+            expiresAt = resp.optLong("expiresAt", System.currentTimeMillis() + 3_600_000L)
+        )
+    }
 }

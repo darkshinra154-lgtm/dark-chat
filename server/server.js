@@ -7,7 +7,8 @@ const { loadEnvFile } = require("./lib/env");
 loadEnvFile();
 
 const { JsonStore } = require("./lib/store");
-const { isResendConfigured, getResendFromEmail } = require("./lib/resend");
+const { isBrevoConfigured, getBrevoSenderEmail, getBrevoSenderName } = require("./lib/brevo");
+const { isLiveKitConfigured, getLiveKitUrl } = require("./lib/livekit");
 const {
   authenticateRequest,
   handleAuthRoutes,
@@ -155,10 +156,13 @@ function createDarkChatServer(dataDir = DATA_DIR) {
         return sendJson(res, 200, {
           ok: true,
           service: "dark-chat-server",
-          version: "1.0.0",
+          version: "2.0.0",
           storage: "json-files",
-          resendConfigured: isResendConfigured(),
-          resendFrom: getResendFromEmail(),
+          brevoConfigured: isBrevoConfigured(),
+          brevoSenderEmail: getBrevoSenderEmail(),
+          brevoSenderName: getBrevoSenderName(),
+          livekitConfigured: isLiveKitConfigured(),
+          livekitUrl: getLiveKitUrl(),
           hasAdmin: hasAnyAdmin(store),
           uptimeSec: Math.floor(process.uptime()),
           stats: store.stats(),
@@ -251,7 +255,8 @@ if (require.main === module) {
         for (const ip of getLanAddresses()) {
           console.log(` LAN      : http://${ip}:${PORT}`);
         }
-        console.log(` Resend   : ${isResendConfigured() ? `Active (${getResendFromEmail()})` : "Not configured (add RESEND_API_KEY in server/.env)"}`);
+        console.log(` Brevo    : ${isBrevoConfigured() ? `Active (${getBrevoSenderName()} <${getBrevoSenderEmail()}>)` : "Not configured (add BREVO_API_KEY & BREVO_SENDER_EMAIL in server/.env)"}`);
+        console.log(` LiveKit  : ${isLiveKitConfigured() ? `Active (${getLiveKitUrl()})` : "Not configured (add LIVEKIT_URL/KEY/SECRET in server/.env)"}`);
         console.log("========================================");
       });
     });

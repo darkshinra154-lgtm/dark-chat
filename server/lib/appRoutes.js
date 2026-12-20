@@ -1,7 +1,8 @@
 "use strict";
 
 const { cleanString, safeColorHex, newId, newInviteCode, toSafeUser } = require("./security");
-const { sendInviteEmail } = require("./resend");
+const { sendInviteEmail } = require("./brevo");
+const { mintLiveKitToken, sanitizeRoomName } = require("./livekit");
 const { ensurePublicProfile, isUserAdmin } = require("./authRoutes");
 
 async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, authCtx }) {
@@ -284,7 +285,9 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       return sendJson(res, 403, { error: "المشرفون فقط يمكنهم الإرسال في هذه المحادثة." });
     }
     const body = await readJson(req);
-    const kind = ["text", "poll", "image", "audio", "system"].includes(body.kind) ? body.kind : "text";
+    const kind = ["text", "poll", "image", "audio", "voice", "location", "contact", "system"].includes(body.kind)
+      ? body.kind
+      : "text";
     const textBody = cleanString(kind === "poll" ? body.pollQuestion : body.body, 2000, "");
     if (!textBody) return sendJson(res, 400, { error: "الرسالة فارغة." });
     const pollOptions =
@@ -449,7 +452,39 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       senderName: authCtx.user.displayName,
       inviteCode: body.inviteCode,
     });
-    return sendJson(res, 200, { ok: true, message: "تم إرسال الدعوة البريدية بنجاح عبر Resend." });
+    return sendJson(res, 200, { ok: true, message: "تم إرسال الدعوة البريدية بنجاح عبر Brevo." });
+  }
+
+  // ---- LiveKit Voice & Video Call Token ----
+  if (pathname === "/api/livekit-token" && req.method === "POST") {
+    const body = await readJson(req);
+    const callType = body.callType === "video" ? "video" : "voice";
+    const peerName = cleanString(body.peerName, 80, "Live Call");
+    const peerUid = cleanString(body.peerUid, 80, "");
+    const requestedRoom = cleanString(body.roomName, 80, "");
+    const roomName = sanitizeRoomName(requestedRoom || `shinra-${uid.slice(-6)}-${Date.now().toString(36)}`);
+    const tokenInfo = mintLiveKitToken({
+      identity: uid,
+      name: authCtx.user.displayName || authCtx.user.email || uid,
+      roomName,
+      ttlSeconds: 3600,
+    });
+    if (body.logCall !== false) {
+      const call = {
+        id: newId("cal"),
+        userId: uid,
+        peerName,
+        peerUid,
+        callType,
+        direction: "outgoing",
+        durationSeconds: 0,
+        statusLabel: `LiveKit • ${roomName}`,
+        createdAt: Date.now(),
+      };
+      await store.insert("calls", call);
+      store.notify("calls", { targetUids: [uid] });
+    }
+    return sendJson(res, 200, { ok: true, ...tokenInfo, callType });
   }
 
   // ---- Communities ----

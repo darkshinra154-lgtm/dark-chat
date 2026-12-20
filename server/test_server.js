@@ -4,6 +4,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const crypto = require("crypto");
 const { createDarkChatServer } = require("./server");
 
 async function runTests() {
@@ -33,6 +34,9 @@ async function runTests() {
     assert.strictEqual(health.status, 200);
     assert.strictEqual(health.data.ok, true);
     assert.strictEqual(health.data.storage, "json-files");
+    assert.strictEqual(typeof health.data.brevoConfigured, "boolean");
+    assert.strictEqual(typeof health.data.livekitConfigured, "boolean");
+    assert.ok(!("brevoApiKey" in health.data) && !("livekitApiSecret" in health.data));
 
     // 2. Protected routes reject unauthenticated calls
     const unauth = await req("GET", "/api/conversations");
@@ -139,6 +143,39 @@ async function runTests() {
       body: { targetType: "user", targetId: "u2", targetLabel: "Spammer", reason: "spam" },
     });
     assert.strictEqual(rptRes.status, 201);
+
+    // 7b. LiveKit token minting (using ephemeral test-only env vars)
+    process.env.LIVEKIT_URL = "wss://test.livekit.cloud";
+    process.env.LIVEKIT_API_KEY = "APITESTKEY123";
+    process.env.LIVEKIT_API_SECRET = "TestOnlySecretValueForUnitTestVerification_123456";
+    const lkRes = await req("POST", "/api/livekit-token", {
+      token: aliceToken,
+      body: { roomName: "test room!", callType: "video", peerName: "Bob" },
+    });
+    assert.strictEqual(lkRes.status, 200);
+    assert.strictEqual(lkRes.data.ok, true);
+    assert.strictEqual(lkRes.data.url, "wss://test.livekit.cloud");
+    assert.strictEqual(lkRes.data.roomName, "test-room");
+    const jwtParts = String(lkRes.data.token).split(".");
+    assert.strictEqual(jwtParts.length, 3);
+    const expectedSig = crypto
+      .createHmac("sha256", process.env.LIVEKIT_API_SECRET)
+      .update(`${jwtParts[0]}.${jwtParts[1]}`)
+      .digest("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
+    assert.strictEqual(jwtParts[2], expectedSig);
+    const claims = JSON.parse(Buffer.from(jwtParts[1], "base64").toString("utf8"));
+    assert.strictEqual(claims.iss, "APITESTKEY123");
+    assert.strictEqual(claims.video.room, "test-room");
+    assert.strictEqual(claims.video.roomJoin, true);
+
+    // 7c. Password reset rejects invalid OTP
+    const badReset = await req("POST", "/api/auth/password/reset", {
+      body: { email: "alice@example.com", code: "000000", newPassword: "newpassword123" },
+    });
+    assert.strictEqual(badReset.status, 400);
 
     // 8. Logout revokes session token
     const logoutRes = await req("POST", "/api/auth/logout", { token: aliceToken });

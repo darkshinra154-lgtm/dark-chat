@@ -2,10 +2,9 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -15,25 +14,39 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Diversity3
+import androidx.compose.material.icons.outlined.DonutLarge
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.AddIcCall
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Diversity3
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.DonutLarge
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -59,6 +72,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -83,6 +98,7 @@ import com.example.ui.components.QuickCreateType
 import com.example.ui.components.SubmitReportDialog
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.i18n.stringsFor
+import com.example.ui.screens.ActiveCallOverlay
 import com.example.ui.screens.AdminCenterScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CallsTab
@@ -94,6 +110,7 @@ import com.example.ui.screens.SettingsTab
 import com.example.ui.screens.UpdatesTab
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.DarkChatTheme
+import com.example.ui.theme.DarkChatThemeDefaults
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -130,11 +147,10 @@ private enum class HomeTab(
     val activeIcon: ImageVector,
     val inactiveIcon: ImageVector
 ) {
-    CHATS(Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline),
-    UPDATES(Icons.Rounded.AutoStories, Icons.Outlined.AutoStories),
+    CHATS(Icons.AutoMirrored.Rounded.Chat, Icons.AutoMirrored.Outlined.Chat),
+    UPDATES(Icons.Rounded.DonutLarge, Icons.Outlined.DonutLarge),
     COMMUNITIES(Icons.Rounded.Diversity3, Icons.Outlined.Diversity3),
-    CALLS(Icons.Rounded.Call, Icons.Outlined.Call),
-    SETTINGS(Icons.Rounded.Settings, Icons.Outlined.Settings)
+    CALLS(Icons.Rounded.Call, Icons.Outlined.Call)
 }
 
 private data class PendingReport(
@@ -156,7 +172,7 @@ private fun DarkChatAppRoot() {
     val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.AR)
     val guestModeActive by prefs.guestModeActive.collectAsStateWithLifecycle(initialValue = false)
     val guestDisplayName by prefs.guestDisplayName.collectAsStateWithLifecycle(initialValue = "")
-    val guestAvatarColor by prefs.guestAvatarColor.collectAsStateWithLifecycle(initialValue = "#0EA5E9")
+    val guestAvatarColor by prefs.guestAvatarColor.collectAsStateWithLifecycle(initialValue = "#00A884")
     val guestNotesJson by prefs.guestNotesJson.collectAsStateWithLifecycle(initialValue = "[]")
     val serverUrl by api.baseUrl.collectAsStateWithLifecycle()
     val session by api.session.collectAsStateWithLifecycle()
@@ -282,6 +298,8 @@ private fun AuthenticatedAppShell(
     onSignedOut: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val isAr = language == AppLanguage.AR
+    val extras = DarkChatThemeDefaults.colors
 
     val vm: DarkChatViewModel = viewModel(
         key = "${currentUserId}_$serverUrl",
@@ -318,6 +336,7 @@ private fun AuthenticatedAppShell(
     val activeChannelPostsState by vm.activeChannelPosts.collectAsStateWithLifecycle()
     val statusesState by vm.statuses.collectAsStateWithLifecycle()
     val callLogsState by vm.callLogs.collectAsStateWithLifecycle()
+    val activeCall by vm.activeCall.collectAsStateWithLifecycle()
     val myReports by vm.myReports.collectAsStateWithLifecycle()
     val isAdmin by vm.isAdmin.collectAsStateWithLifecycle()
     val adminUsersState by vm.adminUsers.collectAsStateWithLifecycle()
@@ -325,13 +344,27 @@ private fun AuthenticatedAppShell(
     val adminLogsState by vm.adminLogs.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(HomeTab.CHATS) }
+    var showSettings by remember { mutableStateOf(false) }
     var showAdminCenter by remember { mutableStateOf(false) }
     var showQuickCreateSheet by remember { mutableStateOf(false) }
+    var showTopMenu by remember { mutableStateOf(false) }
+    var showNewCallDialog by remember { mutableStateOf(false) }
     var activeDialogType by remember { mutableStateOf<QuickCreateType?>(null) }
     var pendingReport by remember { mutableStateOf<PendingReport?>(null) }
 
-    val activeConversation = (conversationsState as? UiState.Success)?.data
-        ?.firstOrNull { it.id == activeConversationId }
+    val allConversations = (conversationsState as? UiState.Success)?.data ?: emptyList()
+    val activeConversation = allConversations.firstOrNull { it.id == activeConversationId }
+    val totalUnreadChats = allConversations.count { it.unreadCount > 0 && !it.archivedFlag }
+
+    // Full-screen LiveKit Active Call Overlay
+    activeCall?.let { call ->
+        ActiveCallOverlay(
+            call = call,
+            isAr = isAr,
+            onEndCall = { vm.endActiveCall() }
+        )
+        return
+    }
 
     if (showAdminCenter && isAdmin) {
         Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -350,15 +383,98 @@ private fun AuthenticatedAppShell(
         return
     }
 
+    if (showSettings) {
+        BackHandler { showSettings = false }
+        val openReportsCount = (adminReportsState as? UiState.Success)?.data
+            ?.count { it.reviewStatus == "open" || it.reviewStatus == "reviewing" } ?: 0
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    navigationIcon = {
+                        IconButton(onClick = { showSettings = false }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
+                        }
+                    },
+                    title = { Text(strings.tabSettings, fontWeight = FontWeight.SemiBold) }
+                )
+            }
+        ) { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                SettingsTab(
+                    serverUrl = serverUrl,
+                    streamConnected = streamConnected,
+                    onCheckServerHealth = { url -> api.checkHealth(url) },
+                    onChangeServerUrl = onChangeServerUrl,
+                    profileState = profileState,
+                    blockedUsers = blockedUsers,
+                    devices = devices,
+                    myReports = myReports,
+                    isAdmin = isAdmin,
+                    openReportsCount = openReportsCount,
+                    themeMode = themeMode,
+                    language = language,
+                    onSetThemeMode = onSetThemeMode,
+                    onSetLanguage = onSetLanguage,
+                    onUpdateProfile = { name, username, bio, color ->
+                        vm.updateProfile(name, username, bio, color, strings.savedSuccess)
+                    },
+                    onUpdatePrivacy = { ls, ph, ab, rr, gr, su, disc ->
+                        vm.updatePrivacy(ls, ph, ab, rr, gr, su, disc, strings.savedSuccess)
+                    },
+                    onUnblockUser = { vm.unblockUser(it) },
+                    onAddDevice = { vm.linkNewDevice(it) },
+                    onRevokeDevice = { vm.revokeDevice(it) },
+                    onSendEmailInvite = { to, code, cb -> vm.sendEmailInvite(to, code, cb) },
+                    onChangePassword = { cur, nxt, cb -> vm.changePassword(cur, nxt, strings.savedSuccess, cb) },
+                    onOpenAdminCenter = {
+                        showSettings = false
+                        showAdminCenter = true
+                    },
+                    onOpenReportDialog = {
+                        pendingReport = PendingReport("user", "general_issue", "ShinraChat User", null)
+                    },
+                    onSignOut = onSignedOut
+                )
+            }
+        }
+        pendingReport?.let { rep ->
+            SubmitReportDialog(
+                targetType = rep.targetType,
+                targetId = rep.targetId,
+                targetLabel = rep.targetLabel,
+                snippet = rep.snippet,
+                onDismiss = { pendingReport = null },
+                onSubmit = { reason, details ->
+                    vm.submitReport(rep.targetType, rep.targetId, rep.targetLabel, reason, details, rep.snippet, strings.reportSentSuccess)
+                }
+            )
+        }
+        return
+    }
+
     if (activeConversation != null) {
         Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             ChatDetailScreen(
                 conversation = activeConversation,
+                allConversations = allConversations,
                 messagesState = activeMessagesState,
                 currentUserId = currentUserId,
+                isAr = isAr,
                 onBack = { vm.openConversation(null) },
-                onSendMessage = { body, replyId, replyPreview ->
-                    vm.sendMessage(activeConversation, body, "text", replyId, replyPreview)
+                onStartVoiceCall = {
+                    vm.startLiveKitCall(activeConversation.title, "voice", "chat-${activeConversation.id.takeLast(8)}")
+                },
+                onStartVideoCall = {
+                    vm.startLiveKitCall(activeConversation.title, "video", "chat-${activeConversation.id.takeLast(8)}")
+                },
+                onSendMessage = { body, kind, replyId, replyPreview ->
+                    vm.sendMessage(activeConversation, body, kind, replyId, replyPreview)
+                },
+                onForwardMessage = { targetConv, body ->
+                    vm.sendMessage(targetConv, "↪ $body", "text")
                 },
                 onSendPoll = { q, opts ->
                     vm.sendMessage(activeConversation, q, "poll", pollQuestion = q, pollOptions = opts)
@@ -398,11 +514,10 @@ private fun AuthenticatedAppShell(
     }
 
     val tabTitle = when (currentTab) {
-        HomeTab.CHATS -> strings.appName
+        HomeTab.CHATS -> "ShinraChat"
         HomeTab.UPDATES -> strings.tabUpdates
         HomeTab.COMMUNITIES -> strings.tabCommunities
         HomeTab.CALLS -> strings.tabCalls
-        HomeTab.SETTINGS -> strings.tabSettings
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -414,7 +529,7 @@ private fun AuthenticatedAppShell(
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
+                        containerColor = MaterialTheme.colorScheme.surface
                     ),
                     title = {
                         Text(
@@ -422,41 +537,137 @@ private fun AuthenticatedAppShell(
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = if (currentTab == HomeTab.CHATS) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onBackground
+                            else MaterialTheme.colorScheme.onSurface
                         )
+                    },
+                    actions = {
+                        IconButton(onClick = { activeDialogType = QuickCreateType.STATUS }) {
+                            Icon(Icons.Outlined.CameraAlt, contentDescription = strings.addStatus)
+                        }
+                        IconButton(
+                            onClick = { showSettings = true },
+                            modifier = Modifier.testTag("nav_settings")
+                        ) {
+                            Icon(Icons.Outlined.Settings, contentDescription = strings.tabSettings)
+                        }
+                        Box {
+                            IconButton(onClick = { showTopMenu = true }) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "Menu")
+                            }
+                            DropdownMenu(
+                                expanded = showTopMenu,
+                                onDismissRequest = { showTopMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(strings.quickNewGroup) },
+                                    leadingIcon = { Icon(Icons.Outlined.Groups, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        activeDialogType = QuickCreateType.GROUP
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.quickJoinInvite) },
+                                    leadingIcon = { Icon(Icons.Outlined.Key, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        activeDialogType = QuickCreateType.JOIN_INVITE
+                                    }
+                                )
+                                if (isAdmin) {
+                                    DropdownMenuItem(
+                                        text = { Text(strings.adminCenter) },
+                                        leadingIcon = { Icon(Icons.Outlined.AdminPanelSettings, null) },
+                                        onClick = {
+                                            showTopMenu = false
+                                            showAdminCenter = true
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(strings.tabSettings) },
+                                    leadingIcon = { Icon(Icons.Outlined.Settings, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showSettings = true
+                                    }
+                                )
+                            }
+                        }
                     }
                 )
             },
             floatingActionButton = {
-                if (currentTab != HomeTab.SETTINGS && currentTab != HomeTab.CALLS) {
-                    FloatingActionButton(
-                        onClick = { showQuickCreateSheet = true },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.testTag("quick_create_fab")
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = strings.quickCreateTitle)
-                    }
+                FloatingActionButton(
+                    onClick = {
+                        when (currentTab) {
+                            HomeTab.CHATS -> showQuickCreateSheet = true
+                            HomeTab.UPDATES -> activeDialogType = QuickCreateType.STATUS
+                            HomeTab.COMMUNITIES -> activeDialogType = QuickCreateType.COMMUNITY
+                            HomeTab.CALLS -> showNewCallDialog = true
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag("quick_create_fab")
+                ) {
+                    Icon(
+                        imageVector = when (currentTab) {
+                            HomeTab.CHATS -> Icons.AutoMirrored.Rounded.Chat
+                            HomeTab.UPDATES -> Icons.Rounded.AddPhotoAlternate
+                            HomeTab.COMMUNITIES -> Icons.Rounded.GroupAdd
+                            HomeTab.CALLS -> Icons.Rounded.AddIcCall
+                        },
+                        contentDescription = strings.quickCreateTitle
+                    )
                 }
             },
             bottomBar = {
                 if (!useRail) {
                     NavigationBar(
                         modifier = Modifier.navigationBarsPadding(),
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
                     ) {
                         HomeTab.entries.forEach { tab ->
                             val label = tabLabel(tab)
+                            val selected = currentTab == tab
                             NavigationBarItem(
-                                selected = currentTab == tab,
+                                selected = selected,
                                 onClick = { currentTab = tab },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
                                 icon = {
-                                    Icon(
-                                        imageVector = if (currentTab == tab) tab.activeIcon else tab.inactiveIcon,
-                                        contentDescription = label
+                                    if (tab == HomeTab.CHATS && totalUnreadChats > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(
+                                                    containerColor = extras.unreadBadge,
+                                                    contentColor = extras.onUnreadBadge
+                                                ) {
+                                                    Text(totalUnreadChats.toString())
+                                                }
+                                            }
+                                        ) {
+                                            Icon(if (selected) tab.activeIcon else tab.inactiveIcon, contentDescription = label)
+                                        }
+                                    } else {
+                                        Icon(if (selected) tab.activeIcon else tab.inactiveIcon, contentDescription = label)
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        label,
+                                        maxLines = 1,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                                     )
                                 },
-                                label = { Text(label, maxLines = 1) },
                                 modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
                             )
                         }
@@ -531,46 +742,16 @@ private fun AuthenticatedAppShell(
                         HomeTab.CALLS -> CallsTab(
                             callLogsState = callLogsState,
                             directory = publicDirectory,
-                            onLogCall = { peer, type -> vm.logCallAttempt(peer, type) },
+                            language = language,
+                            onStartLiveCall = { peer, type, room, peerUid ->
+                                vm.startLiveKitCall(peer, type, room, peerUid)
+                            },
                             onDeleteCall = { vm.deleteCallLog(it) },
-                            onRetry = { vm.retryAll() }
+                            onRetry = { vm.retryAll() },
+                            showNewCallDialog = showNewCallDialog,
+                            onDismissNewCallDialog = { showNewCallDialog = false },
+                            onOpenNewCallDialog = { showNewCallDialog = true }
                         )
-                        HomeTab.SETTINGS -> {
-                            val openReportsCount = (adminReportsState as? UiState.Success)?.data
-                                ?.count { it.reviewStatus == "open" || it.reviewStatus == "reviewing" } ?: 0
-                            SettingsTab(
-                                serverUrl = serverUrl,
-                                streamConnected = streamConnected,
-                                onCheckServerHealth = { url -> api.checkHealth(url) },
-                                onChangeServerUrl = onChangeServerUrl,
-                                profileState = profileState,
-                                blockedUsers = blockedUsers,
-                                devices = devices,
-                                myReports = myReports,
-                                isAdmin = isAdmin,
-                                openReportsCount = openReportsCount,
-                                themeMode = themeMode,
-                                language = language,
-                                onSetThemeMode = onSetThemeMode,
-                                onSetLanguage = onSetLanguage,
-                                onUpdateProfile = { name, username, bio, color ->
-                                    vm.updateProfile(name, username, bio, color, strings.savedSuccess)
-                                },
-                                onUpdatePrivacy = { ls, ph, ab, rr, gr, su, disc ->
-                                    vm.updatePrivacy(ls, ph, ab, rr, gr, su, disc, strings.savedSuccess)
-                                },
-                                onUnblockUser = { vm.unblockUser(it) },
-                                onAddDevice = { vm.linkNewDevice(it) },
-                                onRevokeDevice = { vm.revokeDevice(it) },
-                                onSendEmailInvite = { to, code, cb -> vm.sendEmailInvite(to, code, cb) },
-                                onChangePassword = { cur, nxt, cb -> vm.changePassword(cur, nxt, strings.savedSuccess, cb) },
-                                onOpenAdminCenter = { showAdminCenter = true },
-                                onOpenReportDialog = {
-                                    pendingReport = PendingReport("user", "general_issue", "Dark Chat User", null)
-                                },
-                                onSignOut = onSignedOut
-                            )
-                        }
                     }
                 }
             }
@@ -658,6 +839,5 @@ private fun tabLabel(tab: HomeTab): String {
         HomeTab.UPDATES -> strings.tabUpdates
         HomeTab.COMMUNITIES -> strings.tabCommunities
         HomeTab.CALLS -> strings.tabCalls
-        HomeTab.SETTINGS -> strings.tabSettings
     }
 }

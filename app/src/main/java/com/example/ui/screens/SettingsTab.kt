@@ -562,8 +562,8 @@ fun SettingsTab(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (isAr) "تُرسل الدعوة من خادم Node.js باستخدام RESEND_API_KEY المحفوظ في server/.env."
-                        else "Sent from your Node.js server using RESEND_API_KEY inside server/.env.",
+                        text = if (isAr) "تُرسل الدعوة من خادم Node.js باستخدام إعدادات Brevo المحفوظة في server/.env."
+                        else "Sent from your Node.js server using Brevo settings inside server/.env.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -661,7 +661,7 @@ fun SettingsTab(
                     Text("• UID: ${profile?.userId ?: "-"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
                     health?.let { st ->
                         Text(
-                            text = if (st.ok) "• API: OK v${st.version} (${st.storage}, ${st.latencyMs}ms)\n• Server Resend: ${if (st.resendConfigured) "Active" else "Off"}"
+                            text = if (st.ok) "• API: OK v${st.version} (${st.storage}, ${st.latencyMs}ms)\n• Brevo: ${if (st.brevoConfigured) "Active (${st.brevoSenderName})" else "Off"}\n• LiveKit: ${if (st.livekitConfigured) "Ready" else "Off"}"
                             else "• API: Offline (${st.errorMessage})",
                             fontFamily = JetBrainsMonoFamily,
                             style = MaterialTheme.typography.labelSmall,

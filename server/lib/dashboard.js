@@ -1,7 +1,8 @@
 "use strict";
 
 const { escapeHtml } = require("./security");
-const { isResendConfigured, getResendFromEmail } = require("./resend");
+const { isBrevoConfigured, getBrevoSenderEmail, getBrevoSenderName } = require("./brevo");
+const { isLiveKitConfigured, getLiveKitUrl } = require("./livekit");
 
 function renderDashboardHtml({ port, stats, uptimeSec, hasAdmin }) {
   const rows = Object.entries(stats)
@@ -11,9 +12,13 @@ function renderDashboardHtml({ port, stats, uptimeSec, hasAdmin }) {
     )
     .join("");
 
-  const resendBadge = isResendConfigured()
-    ? `<span class="badge ok">Resend Active (${escapeHtml(getResendFromEmail())})</span>`
-    : `<span class="badge warn">Resend Not Configured (set RESEND_API_KEY in server/.env)</span>`;
+  const brevoBadge = isBrevoConfigured()
+    ? `<span class="badge ok">Brevo Active (${escapeHtml(getBrevoSenderName())} &lt;${escapeHtml(getBrevoSenderEmail())}&gt;)</span>`
+    : `<span class="badge warn">Brevo Not Configured (set BREVO_API_KEY &amp; BREVO_SENDER_EMAIL in server/.env)</span>`;
+
+  const livekitBadge = isLiveKitConfigured()
+    ? `<span class="badge ok">LiveKit Ready (${escapeHtml(getLiveKitUrl())})</span>`
+    : `<span class="badge warn">LiveKit Optional (set LIVEKIT_URL / KEY / SECRET in server/.env)</span>`;
 
   const adminBadge = hasAdmin
     ? `<span class="badge ok">Admin Claimed</span>`
@@ -50,7 +55,8 @@ function renderDashboardHtml({ port, stats, uptimeSec, hasAdmin }) {
       <p>خادم محلي جاهز للعمل على Termux أو السحابة بقاعدة بيانات ملفات JSON وتحديثات لحظية عبر SSE.</p>
       <div class="badges">
         <span class="badge ok">Online • Port ${Number(port)} • Uptime ${Number(uptimeSec)}s</span>
-        ${resendBadge}
+        ${brevoBadge}
+        ${livekitBadge}
         ${adminBadge}
       </div>
     </div>
@@ -65,7 +71,8 @@ function renderDashboardHtml({ port, stats, uptimeSec, hasAdmin }) {
       <ul>
         <li>GET /api/health</li>
         <li>POST /api/auth/register | /api/auth/login | /api/auth/logout</li>
-        <li>POST /api/auth/otp/send | /api/auth/otp/verify</li>
+        <li>POST /api/auth/otp/send | /api/auth/otp/verify | /api/auth/password/reset</li>
+        <li>POST /api/livekit-token (LiveKit HS256 JWT token signing)</li>
         <li>GET /api/events (Real-time SSE stream)</li>
         <li>GET/POST /api/conversations &amp; /api/conversations/:id/messages</li>
         <li>GET/POST /api/communities | /api/channels | /api/statuses | /api/calls</li>

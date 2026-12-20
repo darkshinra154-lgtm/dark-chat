@@ -489,22 +489,42 @@ fun AuthScreen(
                                 }
 
                                 AuthTab.OTP -> {
+                                    var isResetMode by remember { mutableStateOf(false) }
+                                    var newPassReset by remember { mutableStateOf("") }
+
                                     Text(
-                                        text = if (isAr) "الدخول برمز تحقق عبر Resend (من الخادم)" else "Email OTP via Server-side Resend",
+                                        text = if (isResetMode) {
+                                            if (isAr) "استعادة كلمة المرور عبر Brevo" else "Reset Password via Brevo"
+                                        } else {
+                                            if (isAr) "الدخول برمز تحقق عبر Brevo" else "Email OTP via Server-side Brevo"
+                                        },
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
                                         text = if (isAr) {
-                                            "مفتاح Resend محفوظ بأمان داخل server/.env على الخادم فقط ولا يُضمَّن داخل التطبيق."
+                                            "مفاتيح Brevo محفوظة بأمان داخل server/.env على الخادم فقط ولا تُضمَّن داخل التطبيق."
                                         } else {
-                                            "The Resend API key stays safely inside server/.env and is never packaged in the APK."
+                                            "Brevo API keys stay safely inside server/.env and are never packaged in the APK."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
 
-                                    if (health?.ok == true && health?.resendConfigured == false) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = !isResetMode,
+                                            onClick = { isResetMode = false; otpSent = false; errorMsg = null },
+                                            label = { Text(if (isAr) "دخول بالرمز" else "OTP Login") }
+                                        )
+                                        FilterChip(
+                                            selected = isResetMode,
+                                            onClick = { isResetMode = true; otpSent = false; errorMsg = null },
+                                            label = { Text(if (isAr) "نسيت كلمة المرور" else "Reset Password") }
+                                        )
+                                    }
+
+                                    if (health?.ok == true && health?.brevoConfigured == false) {
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
                                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
@@ -512,9 +532,9 @@ fun AuthScreen(
                                         ) {
                                             Text(
                                                 text = if (isAr) {
-                                                    "لتفعيل OTP: أضف RESEND_API_KEY في ملف server/.env ثم أعد تشغيل الخادم."
+                                                    "لتفعيل OTP: أضف BREVO_API_KEY و BREVO_SENDER_EMAIL في server/.env ثم أعد تشغيل الخادم."
                                                 } else {
-                                                    "To enable OTP: set RESEND_API_KEY in server/.env and restart the server."
+                                                    "To enable OTP: set BREVO_API_KEY & BREVO_SENDER_EMAIL in server/.env and restart."
                                                 },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -535,15 +555,28 @@ fun AuthScreen(
                                     )
 
                                     if (otpSent) {
-                                        OutlinedTextField(
-                                            value = displayName,
-                                            onValueChange = { displayName = it.take(40) },
-                                            label = { Text(if (isAr) "الاسم (للمستخدمين الجدد)" else "Display Name (new users)") },
-                                            leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
+                                        if (isResetMode) {
+                                            OutlinedTextField(
+                                                value = newPassReset,
+                                                onValueChange = { newPassReset = it },
+                                                label = { Text(if (isAr) "كلمة المرور الجديدة" else "New Password") },
+                                                leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                                                visualTransformation = PasswordVisualTransformation(),
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        } else {
+                                            OutlinedTextField(
+                                                value = displayName,
+                                                onValueChange = { displayName = it.take(40) },
+                                                label = { Text(if (isAr) "الاسم (للمستخدمين الجدد)" else "Display Name (new users)") },
+                                                leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
                                         OutlinedTextField(
                                             value = otpCode,
                                             onValueChange = { otpCode = it.filter(Char::isDigit).take(6) },
@@ -560,22 +593,37 @@ fun AuthScreen(
                                                 infoMsg = null
                                                 isLoading = true
                                                 scope.launch {
-                                                    authRepo.verifyOtpAndLogin(email, otpCode, displayName)
-                                                        .onSuccess { session ->
-                                                            isLoading = false
-                                                            onAuthSuccess(session)
-                                                        }
-                                                        .onFailure { err ->
-                                                            isLoading = false
-                                                            errorMsg = err.localizedMessage
-                                                        }
+                                                    if (isResetMode) {
+                                                        authRepo.resetPasswordWithOtp(email, otpCode, newPassReset)
+                                                            .onSuccess { msg ->
+                                                                isLoading = false
+                                                                otpSent = false
+                                                                otpCode = ""
+                                                                newPassReset = ""
+                                                                infoMsg = msg
+                                                            }
+                                                            .onFailure { err ->
+                                                                isLoading = false
+                                                                errorMsg = err.localizedMessage
+                                                            }
+                                                    } else {
+                                                        authRepo.verifyOtpAndLogin(email, otpCode, displayName)
+                                                            .onSuccess { session ->
+                                                                isLoading = false
+                                                                onAuthSuccess(session)
+                                                            }
+                                                            .onFailure { err ->
+                                                                isLoading = false
+                                                                errorMsg = err.localizedMessage
+                                                            }
+                                                    }
                                                 }
                                             },
-                                            enabled = !isLoading && otpCode.length == 6,
+                                            enabled = !isLoading && otpCode.length == 6 && (!isResetMode || newPassReset.length >= 6),
                                             shape = RoundedCornerShape(16.dp),
                                             modifier = Modifier.fillMaxWidth().height(50.dp).testTag("otp_verify_button")
                                         ) {
-                                            Text(strings.verifyOtpBtn)
+                                            Text(if (isResetMode) (if (isAr) "تحديث كلمة المرور" else "Update Password") else strings.verifyOtpBtn)
                                         }
                                         TextButton(
                                             onClick = { otpSent = false; otpCode = "" },
@@ -590,7 +638,7 @@ fun AuthScreen(
                                                 infoMsg = null
                                                 isLoading = true
                                                 scope.launch {
-                                                    authRepo.sendOtp(email, "login")
+                                                    authRepo.sendOtp(email, if (isResetMode) "reset" else "login")
                                                         .onSuccess { msg ->
                                                             isLoading = false
                                                             otpSent = true
@@ -609,7 +657,7 @@ fun AuthScreen(
                                             if (isLoading) {
                                                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                                             } else {
-                                                Text(if (isAr) "إرسال رمز التحقق" else "Send Verification Code")
+                                                Text(if (isAr) "إرسال رمز التحقق عبر Brevo" else "Send Code via Brevo")
                                             }
                                         }
                                     }
@@ -754,7 +802,7 @@ fun AuthScreen(
                         HorizontalDivider()
                         if (st.ok) {
                             Text(
-                                text = "OK • v${st.version} • ${st.storage} • ${st.latencyMs}ms\nResend: ${if (st.resendConfigured) "Active (${st.resendFrom})" else "Off"}",
+                                text = "OK • v${st.version} • ${st.storage} • ${st.latencyMs}ms\nBrevo: ${if (st.brevoConfigured) "Active (${st.brevoSenderName})" else "Off"}\nLiveKit: ${if (st.livekitConfigured) "Ready" else "Off"}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = JetBrainsMonoFamily,
                                 color = MaterialTheme.colorScheme.primary

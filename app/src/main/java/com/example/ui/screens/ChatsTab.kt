@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,10 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.widget.Toast
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -33,15 +35,18 @@ import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -63,7 +68,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,18 +110,30 @@ fun ChatsTab(
     var selectedForActions by remember { mutableStateOf<Conversation?>(null) }
 
     val allData = (conversationsState as? UiState.Success)?.data ?: emptyList()
-    val countAll = allData.count { !it.archivedFlag }
     val countUnread = allData.count { it.unreadCount > 0 && !it.archivedFlag }
     val countFav = allData.count { it.favoriteFlag }
     val countGroups = allData.count { it.conversationType == "group" || it.conversationType == "announcement" }
     val countArchived = allData.count { it.archivedFlag }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // Authentic WhatsApp rounded pill search bar
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text(strings.searchPlaceholder, style = MaterialTheme.typography.bodyMedium) },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            placeholder = {
+                Text(
+                    strings.searchPlaceholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { searchQuery = "" }) {
@@ -124,40 +142,49 @@ fun ChatsTab(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(999.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                focusedBorderColor = MaterialTheme.colorScheme.primary
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                unfocusedBorderColor = Color.Transparent,
+                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 14.dp, vertical = 6.dp)
                 .testTag("chats_search_input")
         )
 
+        // Authentic WhatsApp filter pills
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 14.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
-                Triple(ChatFilter.ALL, strings.filterAll, countAll),
+                Triple(ChatFilter.ALL, strings.filterAll, 0),
                 Triple(ChatFilter.UNREAD, strings.filterUnread, countUnread),
                 Triple(ChatFilter.FAVORITES, strings.filterFavorites, countFav),
-                Triple(ChatFilter.GROUPS, strings.filterGroups, countGroups),
-                Triple(ChatFilter.ARCHIVED, strings.filterArchived, countArchived)
+                Triple(ChatFilter.GROUPS, strings.filterGroups, countGroups)
             ).forEach { (filter, label, count) ->
-                val chipText = if (count > 0) "$label ($count)" else label
+                val chipText = if (count > 0) "$label $count" else label
                 FilterChip(
                     selected = activeFilter == filter,
                     onClick = { activeFilter = filter },
-                    label = { Text(chipText, style = MaterialTheme.typography.labelMedium) },
-                    shape = RoundedCornerShape(14.dp),
+                    label = {
+                        Text(
+                            chipText,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (activeFilter == filter) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    border = null,
                     colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ),
@@ -167,14 +194,16 @@ fun ChatsTab(
             FilterChip(
                 selected = false,
                 onClick = onOpenJoinInvite,
-                leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(15.dp)) },
                 label = { Text(strings.joinBtn, style = MaterialTheme.typography.labelMedium) },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(999.dp),
+                border = null,
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ),
                 modifier = Modifier.testTag("chats_join_invite_chip")
             )
         }
-
-        Spacer(Modifier.height(4.dp))
 
         when (conversationsState) {
             is UiState.Loading -> LoadingStatePanel()
@@ -201,26 +230,87 @@ fun ChatsTab(
                     }
                 }
 
-                if (filtered.isEmpty()) {
-                    EmptyStateCard(
-                        title = strings.emptyChatsTitle,
-                        subtitle = strings.emptyChatsSubtitle,
-                        drawableRes = R.drawable.img_empty_chats_1797699720987
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 104.dp)
-                    ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 104.dp)
+                ) {
+                    // Authentic WhatsApp Archived banner row
+                    if (countArchived > 0 && searchQuery.isBlank()) {
+                        item(key = "archived_banner") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        activeFilter = if (activeFilter == ChatFilter.ARCHIVED) ChatFilter.ALL else ChatFilter.ARCHIVED
+                                    }
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Archive,
+                                    contentDescription = null,
+                                    tint = if (activeFilter == ChatFilter.ARCHIVED) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(20.dp))
+                                Text(
+                                    text = if (activeFilter == ChatFilter.ARCHIVED) "${strings.filterArchived} (← ${strings.filterAll})" else strings.filterArchived,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = countArchived.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    if (filtered.isEmpty()) {
+                        item {
+                            EmptyStateCard(
+                                title = strings.emptyChatsTitle,
+                                subtitle = strings.emptyChatsSubtitle,
+                                drawableRes = R.drawable.img_empty_chats_1797699720987
+                            )
+                        }
+                    } else {
                         items(filtered, key = { it.id }) { conv ->
                             ConversationRow(
                                 conversation = conv,
+                                currentUserId = currentUserId,
                                 onClick = { onOpenConversation(conv) },
                                 onLongClick = { selectedForActions = conv }
                             )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 78.dp, end = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        }
+                    }
+
+                    // WhatsApp-style privacy footer
+                    item(key = "privacy_footer") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 18.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Outlined.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = strings.authSecurityNote,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -321,25 +411,28 @@ fun ChatsTab(
 @Composable
 private fun ConversationRow(
     conversation: Conversation,
+    currentUserId: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
     val extras = DarkChatThemeDefaults.colors
+    val sentByMe = conversation.lastMessageSenderUid == currentUserId && conversation.lastMessageText.isNotBlank()
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 11.dp)
             .testTag("conversation_row_${conversation.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         InitialsAvatar(
             name = conversation.title,
             colorHex = conversation.avatarColorHex,
-            size = 52.dp,
+            size = 54.dp,
             onlineDot = conversation.conversationType == "direct"
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -367,32 +460,63 @@ private fun ConversationRow(
                 Text(
                     text = formatTimestamp(conversation.updatedAt),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (conversation.unreadCount > 0) extras.unreadBadge else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (conversation.unreadCount > 0) extras.unreadBadge else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (conversation.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = conversation.lastMessageText.ifBlank { conversation.description.ifBlank { "Dark Chat" } },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ) {
+                    if (sentByMe) {
+                        Icon(
+                            imageVector = Icons.Rounded.DoneAll,
+                            contentDescription = null,
+                            tint = extras.readTickBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    val kindIcon = when (conversation.lastMessageKind) {
+                        "poll" -> Icons.Outlined.Poll
+                        "voice", "audio" -> Icons.Outlined.Mic
+                        "location" -> Icons.Outlined.LocationOn
+                        "contact" -> Icons.Outlined.Person
+                        else -> null
+                    }
+                    if (kindIcon != null) {
+                        Icon(
+                            imageVector = kindIcon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = conversation.lastMessageText.ifBlank { conversation.description.ifBlank { "ShinraChat" } },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     if (conversation.favoriteFlag) {
                         Icon(Icons.Rounded.Favorite, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
                     }
                     if (conversation.mutedFlag) {
-                        Icon(Icons.AutoMirrored.Rounded.VolumeOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        Icon(Icons.AutoMirrored.Rounded.VolumeOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                     }
                     if (conversation.pinnedFlag) {
-                        Icon(Icons.Rounded.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                     }
                     if (conversation.unreadCount > 0) {
                         Surface(

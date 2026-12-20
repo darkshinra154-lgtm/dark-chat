@@ -36,11 +36,24 @@ data class ServerHealth(
     val ok: Boolean,
     val version: String = "",
     val storage: String = "json-files",
-    val resendConfigured: Boolean = false,
-    val resendFrom: String = "",
+    val brevoConfigured: Boolean = false,
+    val brevoSenderEmail: String = "",
+    val brevoSenderName: String = "ShinraChat",
+    val livekitConfigured: Boolean = false,
+    val livekitUrl: String = "",
     val hasAdmin: Boolean = false,
     val latencyMs: Long = 0L,
     val errorMessage: String = ""
+)
+
+data class LiveKitTokenResponse(
+    val url: String,
+    val token: String,
+    val roomName: String,
+    val identity: String,
+    val name: String,
+    val callType: String,
+    val expiresAt: Long
 )
 
 data class AuthSession(
@@ -234,10 +247,13 @@ class ServerApiClient(
                 val json = JSONObject(raw)
                 ServerHealth(
                     ok = json.optBoolean("ok", false),
-                    version = json.optString("version", "1.0.0"),
+                    version = json.optString("version", "2.0.0"),
                     storage = json.optString("storage", "json-files"),
-                    resendConfigured = json.optBoolean("resendConfigured", false),
-                    resendFrom = json.optString("resendFrom", "onboarding@resend.dev"),
+                    brevoConfigured = json.optBoolean("brevoConfigured", false),
+                    brevoSenderEmail = json.optString("brevoSenderEmail", ""),
+                    brevoSenderName = json.optString("brevoSenderName", "ShinraChat"),
+                    livekitConfigured = json.optBoolean("livekitConfigured", false),
+                    livekitUrl = json.optString("livekitUrl", ""),
                     hasAdmin = json.optBoolean("hasAdmin", false),
                     latencyMs = latency
                 )

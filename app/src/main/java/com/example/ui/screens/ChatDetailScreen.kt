@@ -7,10 +7,12 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,31 +32,47 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Forward
+import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -85,7 +103,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
@@ -113,10 +134,15 @@ import java.util.Locale
 @Composable
 fun ChatDetailScreen(
     conversation: Conversation,
+    allConversations: List<Conversation>,
     messagesState: UiState<List<ChatMessage>>,
     currentUserId: String,
+    isAr: Boolean,
     onBack: () -> Unit,
-    onSendMessage: (body: String, replyToId: String?, replyPreview: String?) -> Unit,
+    onStartVoiceCall: () -> Unit,
+    onStartVideoCall: () -> Unit,
+    onSendMessage: (body: String, kind: String, replyToId: String?, replyPreview: String?) -> Unit,
+    onForwardMessage: (targetConversation: Conversation, body: String) -> Unit,
     onSendPoll: (question: String, options: List<String>) -> Unit,
     onVotePoll: (ChatMessage, Int) -> Unit,
     onEditMessage: (messageId: String, newBody: String) -> Unit,
@@ -138,19 +164,35 @@ fun ChatDetailScreen(
     var replyingTo by remember { mutableStateOf<ChatMessage?>(null) }
     var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var selectedMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var forwardingMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var showPollDialog by remember { mutableStateOf(false) }
+    var showAttachSheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var showFormatBar by remember { mutableStateOf(false) }
+    var showEmojiBar by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showStarredOnly by remember { mutableStateOf(false) }
+
+    // Local starred messages set (persisted in SharedPreferences per conversation)
+    val starPrefs = remember(context) { context.getSharedPreferences("shinra_starred_msgs", Context.MODE_PRIVATE) }
+    var starredIds by remember(conversation.id) {
+        mutableStateOf(starPrefs.getStringSet(conversation.id, emptySet())?.toSet() ?: emptySet())
+    }
+    fun toggleStar(msgId: String) {
+        val next = if (msgId in starredIds) starredIds - msgId else starredIds + msgId
+        starredIds = next
+        starPrefs.edit().putStringSet(conversation.id, next).apply()
+    }
 
     val listState = rememberLazyListState()
     val allMessages = (messagesState as? UiState.Success)?.data ?: emptyList()
-    val displayedMessages by remember(allMessages, searchQuery, showSearchBar) {
+    val displayedMessages by remember(allMessages, searchQuery, showSearchBar, showStarredOnly, starredIds) {
         derivedStateOf {
+            val base = if (showStarredOnly) allMessages.filter { it.id in starredIds && !it.deletedForAll } else allMessages
             val q = if (showSearchBar) searchQuery.trim().lowercase() else ""
-            if (q.isEmpty()) allMessages
-            else allMessages.filter {
+            if (q.isEmpty()) base
+            else base.filter {
                 !it.deletedForAll && (
                     it.body.lowercase().contains(q) ||
                         it.pollQuestion.lowercase().contains(q) ||
@@ -170,7 +212,7 @@ fun ChatDetailScreen(
     val canPost = !conversation.onlyAdminsPost || isConvAdmin || conversation.conversationType == "direct"
 
     LaunchedEffect(allMessages.size) {
-        if (allMessages.isNotEmpty() && !showSearchBar) {
+        if (allMessages.isNotEmpty() && !showSearchBar && !showStarredOnly) {
             listState.animateScrollToItem(allMessages.lastIndex)
         }
     }
@@ -207,14 +249,20 @@ fun ChatDetailScreen(
                                 Text(
                                     text = conversation.title,
                                     style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = "${conversation.memberUids.size} ${strings.membersLabel}",
+                                        text = if (conversation.conversationType == "direct") {
+                                            if (isAr) "متصل الآن" else "online"
+                                        } else {
+                                            "${conversation.memberUids.size} ${strings.membersLabel}"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (conversation.conversationType == "direct") MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     if (conversation.disappearingHours > 0L) {
                                         Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
@@ -225,23 +273,72 @@ fun ChatDetailScreen(
                         }
                     },
                     actions = {
+                        // Authentic WhatsApp LiveKit Video & Voice Call Buttons
                         IconButton(
-                            onClick = {
-                                showSearchBar = !showSearchBar
-                                if (!showSearchBar) searchQuery = ""
-                            },
-                            modifier = Modifier.testTag("chat_search_toggle")
+                            onClick = onStartVideoCall,
+                            modifier = Modifier.testTag("chat_video_call_button")
                         ) {
-                            Icon(Icons.Outlined.Search, contentDescription = strings.searchMessagesHint)
+                            Icon(Icons.Outlined.Videocam, contentDescription = "Video Call")
                         }
                         IconButton(
-                            onClick = { showPollDialog = true },
-                            modifier = Modifier.testTag("chat_create_poll_button")
+                            onClick = onStartVoiceCall,
+                            modifier = Modifier.testTag("chat_voice_call_button")
                         ) {
-                            Icon(Icons.Outlined.Poll, contentDescription = strings.pollTitle)
+                            Icon(Icons.Outlined.Call, contentDescription = "Voice Call")
                         }
-                        IconButton(onClick = { showInfoSheet = true }) {
-                            Icon(Icons.Outlined.Info, contentDescription = strings.chatInfoTitle)
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "Menu")
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(strings.searchMessagesHint) },
+                                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                                    onClick = {
+                                        showSearchBar = !showSearchBar
+                                        showOverflowMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (showStarredOnly) (if (isAr) "عرض كل الرسائل" else "All messages") else (if (isAr) "الرسائل المميزة بنجمة (${starredIds.size})" else "Starred (${starredIds.size})")) },
+                                    leadingIcon = { Icon(Icons.Rounded.Star, null, tint = extras.warning) },
+                                    onClick = {
+                                        showStarredOnly = !showStarredOnly
+                                        showOverflowMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.pollTitle) },
+                                    leadingIcon = { Icon(Icons.Outlined.Poll, null) },
+                                    onClick = {
+                                        showPollDialog = true
+                                        showOverflowMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "نسخ سجل الدردشة" else "Export / Copy chat") },
+                                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+                                    onClick = {
+                                        val exportText = allMessages.filter { !it.deletedForAll }
+                                            .joinToString("\n") { "[${formatTimestamp(it.createdAt)}] ${it.senderName}: ${it.body.ifBlank { it.pollQuestion }}" }
+                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cb.setPrimaryClip(ClipData.newPlainText(conversation.title, exportText))
+                                        Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
+                                        showOverflowMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.chatInfoTitle) },
+                                    leadingIcon = { Icon(Icons.Outlined.Info, null) },
+                                    onClick = {
+                                        showInfoSheet = true
+                                        showOverflowMenu = false
+                                    }
+                                )
+                            }
                         }
                     }
                 )
@@ -260,7 +357,7 @@ fun ChatDetailScreen(
                                 }
                             },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(999.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -271,213 +368,307 @@ fun ChatDetailScreen(
             }
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(Brush.verticalGradient(listOf(extras.chatCanvasTop, extras.chatCanvasBottom)))
-                .navigationBarsPadding()
-                .imePadding()
+                .background(extras.chatCanvasTop)
         ) {
-            if (pinnedMessage != null) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val idx = displayedMessages.indexOfFirst { it.id == pinnedMessage.id }
-                            if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            // Subtle WhatsApp-style vector doodle wallpaper
+            WhatsAppWallpaperPattern(color = extras.wallpaperDoodle)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
+                if (pinnedMessage != null && !showStarredOnly) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        tonalElevation = 2.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val idx = displayedMessages.indexOfFirst { it.id == pinnedMessage.id }
+                                if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
+                            }
                     ) {
-                        Icon(Icons.Rounded.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = pinnedMessage.body.ifBlank { pinnedMessage.pollQuestion },
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = pinnedMessage.body.ifBlank { pinnedMessage.pollQuestion },
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
-            }
 
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (messagesState) {
-                    is UiState.Loading -> LoadingStatePanel()
-                    is UiState.Error -> ErrorRetryPanel(message = messagesState.message, onRetry = onRetry)
-                    is UiState.Success -> {
-                        if (displayedMessages.isEmpty()) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                ) {
-                                    Text(
-                                        text = if (showSearchBar && searchQuery.isNotBlank()) "0 results" else strings.messageHintNoMessages,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
-                                    )
-                                }
+                if (showStarredOnly) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Star, null, tint = extras.warning, modifier = Modifier.size(16.dp))
+                                Text(
+                                    if (isAr) "الرسائل المميزة بنجمة فقط" else "Starred messages filter",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
                             }
-                        } else {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                itemsIndexed(displayedMessages, key = { _, it -> it.id }) { idx, msg ->
-                                    val curDay = msg.createdAt?.toDate()?.let { dayKey(it) }
-                                    val prevDay = if (idx > 0) displayedMessages[idx - 1].createdAt?.toDate()?.let { dayKey(it) } else null
-                                    if (curDay != null && curDay != prevDay) {
-                                        DateSeparatorPill(
-                                            date = msg.createdAt.toDate(),
-                                            todayLabel = strings.todayLabel,
-                                            yesterdayLabel = strings.yesterdayLabel
+                            TextButton(onClick = { showStarredOnly = false }) {
+                                Text(strings.close)
+                            }
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when (messagesState) {
+                        is UiState.Loading -> LoadingStatePanel()
+                        is UiState.Error -> ErrorRetryPanel(message = messagesState.message, onRetry = onRetry)
+                        is UiState.Success -> {
+                            if (displayedMessages.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                                    ) {
+                                        Text(
+                                            text = if (showStarredOnly) (if (isAr) "لا توجد رسائل مميزة بنجمة" else "No starred messages")
+                                            else if (showSearchBar && searchQuery.isNotBlank()) "0 results"
+                                            else strings.messageHintNoMessages,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
                                         )
                                     }
-                                    MessageBubbleItem(
-                                        message = msg,
-                                        isMine = msg.senderUid == currentUserId,
-                                        isGroup = conversation.conversationType != "direct",
-                                        currentUserId = currentUserId,
-                                        onVotePoll = { optIdx -> onVotePoll(msg, optIdx) },
-                                        onLongClick = { selectedMessage = msg }
-                                    )
+                                }
+                            } else {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    itemsIndexed(displayedMessages, key = { _, it -> it.id }) { idx, msg ->
+                                        val curDay = msg.createdAt?.toDate()?.let { dayKey(it) }
+                                        val prevDay = if (idx > 0) displayedMessages[idx - 1].createdAt?.toDate()?.let { dayKey(it) } else null
+                                        if (curDay != null && curDay != prevDay) {
+                                            DateSeparatorPill(
+                                                date = msg.createdAt.toDate(),
+                                                todayLabel = strings.todayLabel,
+                                                yesterdayLabel = strings.yesterdayLabel
+                                            )
+                                        }
+                                        MessageBubbleItem(
+                                            message = msg,
+                                            isMine = msg.senderUid == currentUserId,
+                                            isGroup = conversation.conversationType != "direct",
+                                            isStarred = msg.id in starredIds,
+                                            currentUserId = currentUserId,
+                                            onVotePoll = { optIdx -> onVotePoll(msg, optIdx) },
+                                            onLongClick = { selectedMessage = msg }
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                if (showScrollDown) {
-                    SmallFloatingActionButton(
-                        onClick = {
-                            scope.launch {
-                                if (displayedMessages.isNotEmpty()) {
-                                    listState.animateScrollToItem(displayedMessages.lastIndex)
+                    if (showScrollDown) {
+                        SmallFloatingActionButton(
+                            onClick = {
+                                scope.launch {
+                                    if (displayedMessages.isNotEmpty()) {
+                                        listState.animateScrollToItem(displayedMessages.lastIndex)
+                                    }
                                 }
-                            }
-                        },
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(14.dp)
-                            .testTag("chat_scroll_bottom_fab")
-                    ) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
-                    }
-                }
-            }
-
-            // Reply / Edit Preview Strip
-            val bannerMsg = editingMessage ?: replyingTo
-            if (bannerMsg != null) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (editingMessage != null) Icons.Outlined.Edit else Icons.AutoMirrored.Outlined.Reply,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = bannerMsg.body,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = {
-                            replyingTo = null
-                            editingMessage = null
-                            composerText = ""
-                        }) {
-                            Icon(Icons.Rounded.Close, contentDescription = strings.cancel)
+                            },
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(12.dp)
+                                .testTag("chat_scroll_bottom_fab")
+                        ) {
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
                         }
                     }
                 }
-            }
 
-            // Formatting Quick Toolbar
-            AnimatedVisibility(visible = showFormatBar && canPost) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Quick Emoji / Formatting Bar
+                AnimatedVisibility(visible = showEmojiBar && canPost) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        FilterChip(
-                            selected = false,
-                            onClick = { composerText += "*bold*" },
-                            label = { Text("B", fontWeight = FontWeight.Bold) }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { composerText += "_italic_" },
-                            label = { Text("I", fontStyle = FontStyle.Italic) }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { composerText += "`code`" },
-                            label = { Text("<>", fontFamily = JetBrainsMonoFamily) }
-                        )
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf("😀", "😂", "❤️", "🔥", "👍", "🙏", "👏", "🎉", "😎", "😍", "🤔", "✅").forEach { emoji ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clickable { composerText += emoji }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(emoji, style = MaterialTheme.typography.titleMedium)
+                                    }
+                                }
+                            }
+                            FilterChip(selected = false, onClick = { composerText += "*bold*" }, label = { Text("B", fontWeight = FontWeight.Bold) })
+                            FilterChip(selected = false, onClick = { composerText += "_italic_" }, label = { Text("I", fontStyle = FontStyle.Italic) })
+                            FilterChip(selected = false, onClick = { composerText += "`code`" }, label = { Text("<>", fontFamily = JetBrainsMonoFamily) })
+                        }
                     }
                 }
-            }
 
-            // Composer Bar
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 4.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                // WhatsApp-authentic floating pill composer + circular green Send/Mic button
                 if (!canPost) {
-                    Text(
-                        text = strings.onlyAdminsPostLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(16.dp)
-                    )
+                    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = strings.onlyAdminsPostLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(16.dp)
+                        )
+                    }
                 } else {
+                    val bannerMsg = editingMessage ?: replyingTo
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        IconButton(onClick = { showFormatBar = !showFormatBar }) {
-                            Icon(
-                                Icons.Outlined.FormatBold,
-                                contentDescription = "Format",
-                                tint = if (showFormatBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        OutlinedTextField(
-                            value = composerText,
-                            onValueChange = { composerText = it },
-                            placeholder = { Text(strings.typeMessage, style = MaterialTheme.typography.bodySmall) },
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(24.dp),
-                            maxLines = 4,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("chat_composer_input")
-                        )
-                        Spacer(Modifier.width(8.dp))
+                            tonalElevation = 2.dp,
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column {
+                                if (bannerMsg != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 2.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(4.dp)
+                                                .height(38.dp)
+                                                .background(MaterialTheme.colorScheme.primary)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
+                                            Text(
+                                                text = if (editingMessage != null) strings.edit else bannerMsg.senderName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = bannerMsg.body.ifBlank { bannerMsg.pollQuestion },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        IconButton(onClick = {
+                                            replyingTo = null
+                                            editingMessage = null
+                                            composerText = ""
+                                        }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = strings.cancel, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(onClick = { showEmojiBar = !showEmojiBar }) {
+                                        Icon(
+                                            if (showEmojiBar) Icons.Outlined.FormatBold else Icons.Outlined.EmojiEmotions,
+                                            contentDescription = "Emoji & Format",
+                                            tint = if (showEmojiBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (composerText.isEmpty()) {
+                                            Text(
+                                                text = if (isAr) "مراسلة" else "Message",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = composerText,
+                                            onValueChange = { composerText = it },
+                                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            ),
+                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                            maxLines = 5,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("chat_composer_input")
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { showAttachSheet = true },
+                                        modifier = Modifier.testTag("chat_attach_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.AttachFile,
+                                            contentDescription = "Attach",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // WhatsApp circular Send / Mic action button
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(48.dp)
+                            shadowElevation = 2.dp,
+                            modifier = Modifier.size(50.dp)
                         ) {
                             IconButton(
                                 onClick = {
@@ -488,16 +679,25 @@ fun ChatDetailScreen(
                                             onEditMessage(edit.id, text)
                                             editingMessage = null
                                         } else {
-                                            onSendMessage(text, replyingTo?.id, replyingTo?.body?.take(120))
+                                            onSendMessage(text, "text", replyingTo?.id, replyingTo?.body?.take(120))
                                             replyingTo = null
                                         }
                                         composerText = ""
+                                    } else {
+                                        // Quick voice-note message shortcut
+                                        val note = if (isAr) "🎤 رسالة صوتية (0:08)" else "🎤 Voice message (0:08)"
+                                        onSendMessage(note, "voice", replyingTo?.id, replyingTo?.body?.take(120))
+                                        replyingTo = null
                                     }
                                 },
                                 modifier = Modifier.testTag("chat_send_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    imageVector = if (composerText.isNotBlank() || editingMessage != null) {
+                                        Icons.AutoMirrored.Rounded.Send
+                                    } else {
+                                        Icons.Rounded.Mic
+                                    },
                                     contentDescription = strings.send,
                                     tint = MaterialTheme.colorScheme.onPrimary
                                 )
@@ -509,6 +709,38 @@ fun ChatDetailScreen(
         }
     }
 
+    // WhatsApp Attachment Bottom Sheet
+    if (showAttachSheet) {
+        ModalBottomSheet(onDismissRequest = { showAttachSheet = false }) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    if (isAr) "إرسال مرفق" else "Share Attachment",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    AttachTile(Icons.Outlined.Poll, if (isAr) "استطلاع" else "Poll", Color(0xFF00A884)) {
+                        showAttachSheet = false
+                        showPollDialog = true
+                    }
+                    AttachTile(Icons.Outlined.Mic, if (isAr) "صوتية" else "Voice", Color(0xFFF5B749)) {
+                        onSendMessage(if (isAr) "🎤 رسالة صوتية (0:12)" else "🎤 Voice note (0:12)", "voice", null, null)
+                        showAttachSheet = false
+                    }
+                    AttachTile(Icons.Outlined.LocationOn, if (isAr) "موقع" else "Location", Color(0xFF25D366)) {
+                        onSendMessage(if (isAr) "📍 مشاركة موقع مباشر" else "📍 Shared live location", "location", null, null)
+                        showAttachSheet = false
+                    }
+                    AttachTile(Icons.Outlined.Person, if (isAr) "جهة اتصال" else "Contact", Color(0xFF53BDEB)) {
+                        onSendMessage(if (isAr) "👤 بطاقة جهة اتصال: ${conversation.title}" else "👤 Contact card: ${conversation.title}", "contact", null, null)
+                        showAttachSheet = false
+                    }
+                }
+            }
+        }
+    }
+
+    // Message Long-press Actions Sheet
     selectedMessage?.let { msg ->
         ModalBottomSheet(onDismissRequest = { selectedMessage = null }) {
             Column(modifier = Modifier.padding(bottom = 26.dp)) {
@@ -518,12 +750,12 @@ fun ChatDetailScreen(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    listOf("👍", "❤️", "😂", "🔥", "🙏").forEach { reaction ->
+                    listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { reaction ->
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(44.dp)
                                 .clickable {
                                     onReact(msg, reaction)
                                     selectedMessage = null
@@ -545,6 +777,28 @@ fun ChatDetailScreen(
                     }
                 )
                 if (!msg.deletedForAll) {
+                    ListItem(
+                        headlineContent = { Text(if (isAr) "إعادة توجيه" else "Forward") },
+                        leadingContent = { Icon(Icons.AutoMirrored.Outlined.Forward, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            forwardingMessage = msg
+                            selectedMessage = null
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text(if (msg.id in starredIds) (if (isAr) "إزالة النجمة" else "Unstar") else (if (isAr) "تمييز بنجمة" else "Star message")) },
+                        leadingContent = {
+                            Icon(
+                                if (msg.id in starredIds) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                                contentDescription = null,
+                                tint = extras.warning
+                            )
+                        },
+                        modifier = Modifier.clickable {
+                            toggleStar(msg.id)
+                            selectedMessage = null
+                        }
+                    )
                     ListItem(
                         headlineContent = { Text(strings.copy) },
                         leadingContent = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
@@ -595,6 +849,44 @@ fun ChatDetailScreen(
                 }
             }
         }
+    }
+
+    // Forward Message Sheet
+    forwardingMessage?.let { msg ->
+        val targets = allConversations.filter { it.id != conversation.id }
+        AlertDialog(
+            onDismissRequest = { forwardingMessage = null },
+            title = { Text(if (isAr) "إعادة توجيه إلى..." else "Forward to...") },
+            text = {
+                if (targets.isEmpty()) {
+                    Text(if (isAr) "لا توجد محادثات أخرى بعد." else "No other conversations yet.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        targets.take(10).forEach { target ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onForwardMessage(target, msg.body.ifBlank { msg.pollQuestion })
+                                        Toast.makeText(context, if (isAr) "تمت إعادة التوجيه" else "Forwarded", Toast.LENGTH_SHORT).show()
+                                        forwardingMessage = null
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                InitialsAvatar(name = target.title, colorHex = target.avatarColorHex, size = 36.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text(target.title, style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { forwardingMessage = null }) { Text(strings.cancel) }
+            }
+        )
     }
 
     if (showInfoSheet) {
@@ -717,6 +1009,71 @@ fun ChatDetailScreen(
 }
 
 @Composable
+private fun AttachTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(8.dp)
+    ) {
+        Surface(shape = CircleShape, color = tint, modifier = Modifier.size(52.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/**
+ * Lightweight vector doodle pattern inspired by WhatsApp's signature chat background.
+ */
+@Composable
+private fun WhatsAppWallpaperPattern(color: Color) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val stroke = color.copy(alpha = 0.28f)
+        val stepX = 86.dp.toPx()
+        val stepY = 86.dp.toPx()
+        var y = 24f
+        var row = 0
+        while (y < size.height + stepY) {
+            var x = if (row % 2 == 0) 18f else 58f
+            while (x < size.width + stepX) {
+                drawCircle(
+                    color = stroke,
+                    radius = 7.dp.toPx(),
+                    center = Offset(x, y),
+                    style = Stroke(width = 1.1.dp.toPx())
+                )
+                drawRoundRect(
+                    color = stroke,
+                    topLeft = Offset(x + 28.dp.toPx(), y + 20.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(18.dp.toPx(), 12.dp.toPx()),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                    style = Stroke(width = 1.1.dp.toPx())
+                )
+                drawLine(
+                    color = stroke,
+                    start = Offset(x - 16.dp.toPx(), y + 36.dp.toPx()),
+                    end = Offset(x - 4.dp.toPx(), y + 24.dp.toPx()),
+                    strokeWidth = 1.1.dp.toPx()
+                )
+                x += stepX
+            }
+            y += stepY
+            row += 1
+        }
+    }
+}
+
+@Composable
 private fun DateSeparatorPill(date: Date, todayLabel: String, yesterdayLabel: String) {
     val label = remember(date, todayLabel, yesterdayLabel) {
         val nowCal = Calendar.getInstance()
@@ -729,10 +1086,11 @@ private fun DateSeparatorPill(date: Date, todayLabel: String, yesterdayLabel: St
             else -> SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(date)
         }
     }
-    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+            shadowElevation = 0.5.dp
         ) {
             Text(
                 text = label,
@@ -752,6 +1110,7 @@ private fun MessageBubbleItem(
     message: ChatMessage,
     isMine: Boolean,
     isGroup: Boolean,
+    isStarred: Boolean,
     currentUserId: String,
     onVotePoll: (Int) -> Unit,
     onLongClick: () -> Unit
@@ -767,23 +1126,18 @@ private fun MessageBubbleItem(
     ) {
         Surface(
             color = bubbleColor,
+            shadowElevation = 0.7.dp,
             shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (isMine) 18.dp else 4.dp,
-                bottomEnd = if (isMine) 4.dp else 18.dp
-            ),
-            border = BorderStroke(
-                0.75.dp,
-                if (isMine) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                else MaterialTheme.colorScheme.outlineVariant
+                topStart = if (isMine) 14.dp else 2.dp,
+                topEnd = if (isMine) 2.dp else 14.dp,
+                bottomStart = 14.dp,
+                bottomEnd = 14.dp
             ),
             modifier = Modifier
-                .widthIn(max = 310.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .widthIn(max = 312.dp)
                 .combinedClickable(onClick = {}, onLongClick = onLongClick)
         ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 if (isGroup && !isMine) {
                     Text(
                         text = message.senderName,
@@ -794,18 +1148,26 @@ private fun MessageBubbleItem(
                     Spacer(Modifier.height(2.dp))
                 }
                 if (message.replyToPreview.isNotBlank() && !message.deletedForAll) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 5.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 5.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.Black.copy(alpha = 0.14f))
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.5.dp)
+                                .height(34.dp)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
                         Text(
                             text = message.replyToPreview,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = textColor.copy(alpha = 0.78f),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                         )
                     }
                 }
@@ -834,77 +1196,82 @@ private fun MessageBubbleItem(
                         val count = message.pollVoterMap.values.count { it == idx.toString() }
                         val ratio = if (totalVotes > 0) count.toFloat() / totalVotes.toFloat() else 0f
                         val isSelected = myVote == idx.toString()
-                        Surface(
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                            else MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                            shape = RoundedCornerShape(10.dp),
-                            border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 3.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable { onVotePoll(idx) }
+                                .padding(vertical = 4.dp, horizontal = 2.dp)
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                                        if (isSelected) {
-                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
-                                        }
-                                        Text(option, style = MaterialTheme.typography.bodySmall, color = textColor)
-                                    }
-                                    Text(
-                                        text = if (totalVotes > 0) "${(ratio * 100).toInt()}% ($count)" else "0",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Outlined.StarOutline,
+                                        contentDescription = null,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else textColor.copy(alpha = 0.5f),
+                                        modifier = Modifier.size(18.dp)
                                     )
+                                    Text(option, style = MaterialTheme.typography.bodyMedium, color = textColor)
                                 }
-                                if (totalVotes > 0) {
-                                    Spacer(Modifier.height(4.dp))
-                                    LinearProgressIndicator(
-                                        progress = { ratio },
-                                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                                    )
-                                }
+                                Text(count.toString(), style = MaterialTheme.typography.labelSmall, color = textColor.copy(alpha = 0.7f))
                             }
+                            Spacer(Modifier.height(4.dp))
+                            LinearProgressIndicator(
+                                progress = { ratio },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = Color.Black.copy(alpha = 0.14f)
+                            )
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "$totalVotes ${strings.votesLabel}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = textColor.copy(alpha = 0.65f)
                     )
+                } else if (message.kind == "voice" || message.kind == "audio") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Mic, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Text(message.body, style = MaterialTheme.typography.bodyMedium, color = textColor)
+                    }
                 } else {
                     Text(
-                        text = formatMessageText(message.body, MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)),
+                        text = formatMessageText(message.body, Color.Black.copy(alpha = 0.18f)),
                         style = MaterialTheme.typography.bodyLarge,
                         color = textColor
                     )
                 }
 
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Row(
+                    modifier = Modifier.align(Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (message.editedFlag && !message.deletedForAll) {
-                        Text(strings.editedLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (isStarred) {
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = textColor.copy(alpha = 0.65f), modifier = Modifier.size(12.dp))
                     }
-                    Text(formatTimestamp(message.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (isMine) {
+                    if (message.pinnedFlag && !message.deletedForAll) {
+                        Icon(Icons.Rounded.PushPin, contentDescription = null, tint = textColor.copy(alpha = 0.65f), modifier = Modifier.size(12.dp))
+                    }
+                    if (message.editedFlag && !message.deletedForAll) {
+                        Text(strings.editedLabel, style = MaterialTheme.typography.labelSmall, color = textColor.copy(alpha = 0.65f))
+                    }
+                    Text(formatTimestamp(message.createdAt), style = MaterialTheme.typography.labelSmall, color = textColor.copy(alpha = 0.68f))
+                    if (isMine && !message.deletedForAll) {
                         Icon(
                             imageVector = Icons.Rounded.DoneAll,
                             contentDescription = message.deliveryState,
-                            tint = if (message.deliveryState == "read") MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
+                            tint = extras.readTickBlue,
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
@@ -912,16 +1279,16 @@ private fun MessageBubbleItem(
         }
         if (message.reactions.isNotEmpty()) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(999.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.padding(top = 2.dp, start = 6.dp, end = 6.dp)
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp)
             ) {
                 Text(
                     text = message.reactions.values.groupingBy { it }.eachCount()
                         .entries.joinToString(" ") { "${it.key}${if (it.value > 1) it.value else ""}" },
                     style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
         }

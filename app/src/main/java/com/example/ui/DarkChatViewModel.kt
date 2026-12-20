@@ -2,6 +2,7 @@ package com.example.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.LiveKitTokenResponse
 import com.example.core.extractApiRootError
 import com.example.data.AdminLog
 import com.example.data.AuthProfileRepository
@@ -56,6 +57,20 @@ class DarkChatViewModel(
 
     private val _activeChannelId = MutableStateFlow<String?>(null)
     val activeChannelId: StateFlow<String?> = _activeChannelId.asStateFlow()
+
+    data class ActiveCallState(
+        val peerName: String,
+        val callType: String,
+        val roomName: String,
+        val liveKitUrl: String = "",
+        val liveKitToken: String = "",
+        val isConnecting: Boolean = true,
+        val isLiveKitReady: Boolean = false,
+        val statusNote: String = ""
+    )
+
+    private val _activeCall = MutableStateFlow<ActiveCallState?>(null)
+    val activeCall: StateFlow<ActiveCallState?> = _activeCall.asStateFlow()
 
     private val _retryTrigger = MutableStateFlow(0)
 
@@ -480,6 +495,53 @@ class DarkChatViewModel(
             communityRepo.deleteCallLog(callId)
                 .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Delete failed") }
         }
+    }
+
+    fun startLiveKitCall(peerName: String, callType: String, roomName: String = "", peerUid: String = "") {
+        val cleanType = if (callType == "video") "video" else "voice"
+        val cleanPeer = peerName.trim().ifBlank { "Live Call" }
+        _activeCall.value = ActiveCallState(
+            peerName = cleanPeer,
+            callType = cleanType,
+            roomName = roomName.ifBlank { "shinra-${System.currentTimeMillis().toString(36)}" },
+            isConnecting = true,
+            isLiveKitReady = false
+        )
+        viewModelScope.launch {
+            val result: Result<LiveKitTokenResponse> = communityRepo.requestLiveKitToken(
+                peerName = cleanPeer,
+                callType = cleanType,
+                roomName = roomName,
+                peerUid = peerUid,
+                logCall = true
+            )
+            result.onSuccess { info ->
+                _activeCall.value = ActiveCallState(
+                    peerName = cleanPeer,
+                    callType = info.callType,
+                    roomName = info.roomName,
+                    liveKitUrl = info.url,
+                    liveKitToken = info.token,
+                    isConnecting = false,
+                    isLiveKitReady = true
+                )
+            }.onFailure { err ->
+                // Fallback: still record call log and show clear LiveKit config note
+                communityRepo.logCallAttempt(cleanPeer, cleanType)
+                _activeCall.value = ActiveCallState(
+                    peerName = cleanPeer,
+                    callType = cleanType,
+                    roomName = roomName.ifBlank { "shinra-local" },
+                    isConnecting = false,
+                    isLiveKitReady = false,
+                    statusNote = err.localizedMessage ?: "LiveKit not configured"
+                )
+            }
+        }
+    }
+
+    fun endActiveCall() {
+        _activeCall.value = null
     }
 
     fun updateProfile(displayName: String, username: String, bio: String, colorHex: String, successMsg: String) {

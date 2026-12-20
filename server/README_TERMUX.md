@@ -1,46 +1,39 @@
-# Dark Chat Node.js Server (Termux & Cloud Ready)
+# خادم ShinraChat / Dark Chat (Node.js + JSON + Brevo + LiveKit)
 
-خادم متكامل بدون أي مكتبات خارجية (**Zero Dependencies**) — يعمل مباشرة على **Termux** باستخدام ملفات JSON كقاعدة بيانات مع تحديثات لحظية (SSE) وإرسال إيميلات **Resend** من جهة الخادم (حتى لا يوضع أي مفتاح سري داخل ملف APK).
+خادم متكامل بدون أي مكتبات خارجية (**Zero Dependencies**) — يعمل مباشرة على **Termux** بقاعدة بيانات ملفات JSON، تحديثات لحظية (**SSE**)، إرسال رموز التحقق واستعادة كلمة المرور عبر **Brevo**، وتوقيع توكنات المكالمات الصوتية والمرئية عبر **LiveKit** من جهة الخادم (حتى لا يوضع أي مفتاح سري داخل ملف APK).
 
-## 1) التشغيل على Termux (Android)
+## التشغيل على Termux
 
 ```bash
-pkg update && pkg install -y nodejs
 cd server
 cp .env.example .env
-# عدّل ملف .env لإضافة RESEND_API_KEY أو ADMIN_EMAIL / ADMIN_PASSWORD (اختياري)
-nano .env
+# عدّل ملف .env لإضافة إعدادات Brevo و LiveKit (اختيارية أثناء التطوير)
 node server.js
 ```
 
-> لا تحتاج `npm install` إطلاقًا لأن الخادم مبني فقط بوحدات Node.js الأساسية.
+## إعدادات `server/.env`
 
-- **من نفس الهاتف:** اربط التطبيق على `http://127.0.0.1:3000`
-- **من هاتف آخر على نفس الـ Wi-Fi:** استخدم عنوان `LAN` الذي يطبعه الخادم عند التشغيل (مثال: `http://192.168.1.5:3000`)
-- **لوحة حالة المطور:** افتح `http://127.0.0.1:3000` في المتصفح
+### 1. Brevo (رموز OTP واستعادة كلمة المرور والدعوات)
+- `BREVO_API_KEY` (مفتاح API من لوحة Brevo)
+- `BREVO_SENDER_EMAIL` (بريد مرسل معتمد داخل Brevo)
+- `BREVO_SENDER_NAME` (اسم المرسل الظاهر، مثال: `ShinraChat`)
+- `OTP_EXPIRY_MINUTES=10`
+- `OTP_MAX_ATTEMPTS=5`
+- `OTP_RESEND_COOLDOWN_SECONDS=60`
 
-## 2) فتح الخادم للإنترنت وقت التطوير (HTTPS مجاني)
+### 2. LiveKit (مكالمات الصوت والفيديو)
+- `LIVEKIT_URL` (عنوان خادم LiveKit WebSocket، مثل `wss://your-project.livekit.cloud`)
+- `LIVEKIT_API_KEY` (يبقى على الخادم فقط)
+- `LIVEKIT_API_SECRET` (يبقى على الخادم فقط)
 
-يمكنك تمرير المنفذ 3000 عبر **Cloudflare Tunnel**:
+> **تنبيه أمني:** لا ترفع ملف `server/.env` إلى Git ولا تضع مفاتيح `BREVO_API_KEY` أو `LIVEKIT_API_SECRET` داخل كود تطبيق Android.
 
-```bash
-cloudflared tunnel --url http://127.0.0.1:3000
-```
-
-ثم انسخ رابط `https://....trycloudflare.com` وضعه داخل إعدادات الخادم في تطبيق Dark Chat.
-
-## 3) الرفع على منصة سحابية لاحقًا (Render / Railway / Fly.io / VPS)
-
-- **Start command:** `node server.js`
-- **Root directory:** `server`
-- **Environment Variables:**
-  - `PORT` (تضبطه المنصة تلقائيًا)
-  - `DATA_DIR` (يفضّل ربطه بـ Persistent Disk مثل `/data`)
-  - `RESEND_API_KEY` (مفتاحك من لوحة Resend)
-  - `RESEND_FROM_EMAIL` (`onboarding@resend.dev` أو بريد نطاقك الموثّق)
-  - `ADMIN_EMAIL` و `ADMIN_PASSWORD` (لحساب المشرف الرئيسي)
-
-## 4) ملفات قاعدة البيانات (JSON)
-
-تُحفظ تلقائيًا داخل مجلد `server/data/` بكتابة ذرية (Atomic Write):
-`users.json`, `publicProfiles.json`, `conversations.json`, `messages.json`, `communities.json`, `channels.json`, `channelPosts.json`, `statuses.json`, `calls.json`, `reports.json`, `adminLogs.json`, `inviteCodes.json`, `blocked.json`, `devices.json`, `otps.json`, `sessions.json`.
+## أهم المسارات (Endpoints)
+- `GET /api/health` — حالة الخادم و Brevo و LiveKit (بدون أي أسرار)
+- `POST /api/auth/register` | `/api/auth/login` | `/api/auth/logout`
+- `POST /api/auth/otp/send` | `/api/auth/otp/verify`
+- `POST /api/auth/password/reset` — استعادة كلمة المرور برمز Brevo OTP
+- `POST /api/livekit-token` — توليد LiveKit Access Token (HS256 JWT) للمستخدم المسجّل
+- `GET /api/events` — بث التحديثات اللحظية (SSE)
+- `GET/POST /api/conversations` & `/api/conversations/:id/messages`
+- `GET/POST /api/communities` | `/api/channels` | `/api/statuses` | `/api/calls`
