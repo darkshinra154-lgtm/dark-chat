@@ -273,13 +273,14 @@ fun AuthScreen(
                                 modifier = Modifier.size(15.dp)
                             )
                         }
+                        val h = health
                         Text(
                             text = when {
                                 checkingHealth -> if (isAr) "جارٍ فحص الخادم..." else "Checking server..."
-                                health?.ok == true -> if (isAr) {
-                                    "متصل (${health!!.latencyMs}ms) • $serverUrl"
+                                h != null && h.ok -> if (isAr) {
+                                    "متصل (${h.latencyMs}ms) • $serverUrl"
                                 } else {
-                                    "Online (${health!!.latencyMs}ms) • $serverUrl"
+                                    "Online (${h.latencyMs}ms) • $serverUrl"
                                 }
                                 else -> if (isAr) {
                                     "غير متصل • اضغط لضبط رابط الخادم"

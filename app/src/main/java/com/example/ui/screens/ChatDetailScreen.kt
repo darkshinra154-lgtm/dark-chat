@@ -44,7 +44,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Reply
+import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -386,7 +386,7 @@ fun ChatDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = if (editingMessage != null) Icons.Outlined.Edit else Icons.Outlined.Reply,
+                            imageVector = if (editingMessage != null) Icons.Outlined.Edit else Icons.AutoMirrored.Outlined.Reply,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -538,7 +538,7 @@ fun ChatDetailScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ListItem(
                     headlineContent = { Text(strings.reply) },
-                    leadingContent = { Icon(Icons.Outlined.Reply, contentDescription = null) },
+                    leadingContent = { Icon(Icons.AutoMirrored.Outlined.Reply, contentDescription = null) },
                     modifier = Modifier.clickable {
                         replyingTo = msg
                         selectedMessage = null

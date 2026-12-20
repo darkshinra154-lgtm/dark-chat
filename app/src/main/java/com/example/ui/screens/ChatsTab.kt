@@ -34,13 +34,13 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -256,7 +256,7 @@ fun ChatsTab(
                 )
                 ListItem(
                     headlineContent = { Text(if (conv.mutedFlag) strings.unmute else strings.mute) },
-                    leadingContent = { Icon(Icons.Outlined.VolumeOff, contentDescription = null) },
+                    leadingContent = { Icon(Icons.AutoMirrored.Outlined.VolumeOff, contentDescription = null) },
                     modifier = Modifier.combinedClickable(onClick = {
                         onToggleMute(conv)
                         selectedForActions = null
@@ -389,7 +389,7 @@ private fun ConversationRow(
                         Icon(Icons.Rounded.Favorite, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
                     }
                     if (conversation.mutedFlag) {
-                        Icon(Icons.Rounded.VolumeOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        Icon(Icons.AutoMirrored.Rounded.VolumeOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                     }
                     if (conversation.pinnedFlag) {
                         Icon(Icons.Rounded.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))

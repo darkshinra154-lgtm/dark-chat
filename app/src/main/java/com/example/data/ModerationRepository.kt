@@ -86,8 +86,7 @@ class ModerationRepository(private val api: ServerApiClient) {
                 .put("details", details.trim())
                 .put("attachedSnippet", attachedSnippet.orEmpty())
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun resolveReportAdmin(reportId: String, newStatus: String, decisionNote: String): Result<Unit> = runCatching {
         api.patchJson(
@@ -96,8 +95,7 @@ class ModerationRepository(private val api: ServerApiClient) {
                 .put("reviewStatus", newStatus)
                 .put("decisionNote", decisionNote.trim())
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun updateUserAccountStatusAdmin(targetUid: String, newStatus: String, reasonNote: String): Result<Unit> = runCatching {
         api.patchJson(
@@ -106,14 +104,12 @@ class ModerationRepository(private val api: ServerApiClient) {
                 .put("accountStatus", newStatus)
                 .put("reasonNote", reasonNote.trim())
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun toggleChannelVerifiedAdmin(channelId: String, verified: Boolean): Result<Unit> = runCatching {
         api.patchJson(
             "/api/admin/channels/${ServerApiClient.encodeSegment(channelId)}/verify",
             JSONObject().put("verifiedFlag", verified)
         )
-        Unit
-    }
+    }.map { }
 }

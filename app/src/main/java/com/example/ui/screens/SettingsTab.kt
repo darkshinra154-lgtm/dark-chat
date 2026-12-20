@@ -189,14 +189,14 @@ fun SettingsTab(
                         )
                         if (!profile?.email.isNullOrBlank()) {
                             Text(
-                                text = profile!!.email,
+                                text = profile.email,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (!profile?.bio.isNullOrBlank()) {
                             Text(
-                                text = profile!!.bio,
+                                text = profile.bio,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

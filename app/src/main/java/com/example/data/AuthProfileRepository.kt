@@ -113,8 +113,7 @@ class AuthProfileRepository(private val api: ServerApiClient) {
                 .put("bio", bio.trim())
                 .put("avatarColorHex", colorHex)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun updatePrivacy(
         lastSeen: String,
@@ -136,8 +135,7 @@ class AuthProfileRepository(private val api: ServerApiClient) {
                 .put("silenceUnknownCalls", silenceUnknownCalls)
                 .put("discoverable", discoverable)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun blockUser(targetUid: String, displayName: String): Result<Unit> = runCatching {
         api.postJson(
@@ -146,13 +144,11 @@ class AuthProfileRepository(private val api: ServerApiClient) {
                 .put("blockedUid", targetUid)
                 .put("displayName", displayName)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun unblockUser(blockedUid: String): Result<Unit> = runCatching {
         api.deleteJson("/api/blocked/${ServerApiClient.encodeSegment(blockedUid)}")
-        Unit
-    }
+    }.map { }
 
     suspend fun linkNewDeviceSession(deviceName: String): Result<Unit> = runCatching {
         api.postJson(
@@ -162,13 +158,11 @@ class AuthProfileRepository(private val api: ServerApiClient) {
                 .put("platform", "Android")
                 .put("appVersion", "2.0")
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun revokeDevice(deviceId: String): Result<Unit> = runCatching {
         api.deleteJson("/api/devices/${ServerApiClient.encodeSegment(deviceId)}")
-        Unit
-    }
+    }.map { }
 
     suspend fun sendEmailInvite(toEmail: String, inviteCode: String): Result<String> = runCatching {
         val resp = api.postJson(
@@ -187,8 +181,7 @@ class AuthProfileRepository(private val api: ServerApiClient) {
                 .put("currentPassword", currentPassword)
                 .put("newPassword", newPassword)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun loginWithEmail(email: String, password: String): Result<AuthSession> = runCatching {
         val resp = api.postJson(

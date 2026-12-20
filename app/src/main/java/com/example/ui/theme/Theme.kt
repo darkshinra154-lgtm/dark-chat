@@ -9,8 +9,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -157,6 +159,8 @@ fun DarkChatTheme(
             chatCanvasBottom = Color(0xFFECF1F4)
         )
     }
+    val context = LocalContext.current
+    val typography = remember(context) { resolveDarkChatTypography(context) }
     val layoutDirection = if (language == AppLanguage.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     CompositionLocalProvider(
@@ -165,7 +169,7 @@ fun DarkChatTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = DarkChatTypography,
+            typography = typography,
             shapes = DarkChatShapes,
             content = content
         )

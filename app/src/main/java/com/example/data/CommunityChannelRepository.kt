@@ -110,8 +110,7 @@ class CommunityChannelRepository(private val api: ServerApiClient) {
             "/api/communities/${ServerApiClient.encodeSegment(communityId)}/announcement",
             JSONObject().put("announcementText", announcement.trim())
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun createChannel(
         name: String,
@@ -132,8 +131,7 @@ class CommunityChannelRepository(private val api: ServerApiClient) {
 
     suspend fun toggleFollowChannel(channel: Channel): Result<Unit> = runCatching {
         api.postJson("/api/channels/${ServerApiClient.encodeSegment(channel.id)}/follow")
-        Unit
-    }
+    }.map { }
 
     suspend fun publishChannelPost(channelId: String, authorName: String, body: String): Result<Unit> = runCatching {
         api.postJson(
@@ -142,22 +140,19 @@ class CommunityChannelRepository(private val api: ServerApiClient) {
                 .put("authorName", authorName.trim())
                 .put("body", body.trim())
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun reactToChannelPost(channelId: String, postId: String): Result<Unit> = runCatching {
         api.postJson(
             "/api/channels/${ServerApiClient.encodeSegment(channelId)}/posts/${ServerApiClient.encodeSegment(postId)}/react"
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun deleteChannelPost(channelId: String, postId: String): Result<Unit> = runCatching {
         api.deleteJson(
             "/api/channels/${ServerApiClient.encodeSegment(channelId)}/posts/${ServerApiClient.encodeSegment(postId)}"
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun postStatus(authorName: String, caption: String, bgColorHex: String, privacy: String): Result<Unit> = runCatching {
         api.postJson(
@@ -168,21 +163,18 @@ class CommunityChannelRepository(private val api: ServerApiClient) {
                 .put("bgColorHex", bgColorHex)
                 .put("privacy", privacy)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun markStatusViewedAndReact(status: StatusUpdate, addReaction: Boolean): Result<Unit> = runCatching {
         api.postJson(
             "/api/statuses/${ServerApiClient.encodeSegment(status.id)}/view",
             JSONObject().put("addReaction", addReaction)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun deleteStatus(statusId: String): Result<Unit> = runCatching {
         api.deleteJson("/api/statuses/${ServerApiClient.encodeSegment(statusId)}")
-        Unit
-    }
+    }.map { }
 
     suspend fun logCallAttempt(peerName: String, callType: String): Result<Unit> = runCatching {
         api.postJson(
@@ -191,11 +183,9 @@ class CommunityChannelRepository(private val api: ServerApiClient) {
                 .put("peerName", peerName.trim())
                 .put("callType", callType)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun deleteCallLog(callId: String): Result<Unit> = runCatching {
         api.deleteJson("/api/calls/${ServerApiClient.encodeSegment(callId)}")
-        Unit
-    }
+    }.map { }
 }

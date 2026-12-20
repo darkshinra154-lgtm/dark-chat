@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -62,6 +64,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.AuthSession
+import com.example.core.CrashGuard
 import com.example.core.ServerApiClient
 import com.example.data.AuthProfileRepository
 import com.example.data.CommunityChannelRepository
@@ -97,10 +100,28 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashGuard.install(this)
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        runCatching {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            enableEdgeToEdge()
+        }
+        val lastCrash = CrashGuard.getLastCrash(this)
+        if (lastCrash != null) {
+            CrashGuard.showRecoveryView(this, lastCrash) {
+                startDarkChatUi()
+            }
+            return
+        }
+        startDarkChatUi()
+    }
+
+    private fun startDarkChatUi() {
         setContent {
             DarkChatAppRoot()
+        }
+        findViewById<android.view.View>(android.R.id.content)?.let { root ->
+            ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets -> insets }
         }
     }
 }

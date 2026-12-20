@@ -94,48 +94,42 @@ class MessagingRepository(private val api: ServerApiClient) {
                 .put("pollQuestion", pollQuestion.orEmpty())
                 .put("pollOptions", opts)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun editMessage(conversationId: String, messageId: String, newBody: String): Result<Unit> = runCatching {
         api.patchJson(
             "/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/messages/${ServerApiClient.encodeSegment(messageId)}",
             JSONObject().put("body", newBody.trim())
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun deleteMessageForAll(conversationId: String, messageId: String): Result<Unit> = runCatching {
         api.patchJson(
             "/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/messages/${ServerApiClient.encodeSegment(messageId)}",
             JSONObject().put("deletedForAll", true)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun togglePinMessage(conversationId: String, messageId: String, pinned: Boolean): Result<Unit> = runCatching {
         api.patchJson(
             "/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/messages/${ServerApiClient.encodeSegment(messageId)}",
             JSONObject().put("pinnedFlag", pinned)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun reactToMessage(conversationId: String, message: ChatMessage, emoji: String): Result<Unit> = runCatching {
         api.postJson(
             "/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/messages/${ServerApiClient.encodeSegment(message.id)}/react",
             JSONObject().put("emoji", emoji)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun voteOnPoll(conversationId: String, message: ChatMessage, optionIndex: Int): Result<Unit> = runCatching {
         api.postJson(
             "/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/messages/${ServerApiClient.encodeSegment(message.id)}/vote",
             JSONObject().put("optionIndex", optionIndex)
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun updateConversationFlags(
         conversationId: String,
@@ -150,8 +144,7 @@ class MessagingRepository(private val api: ServerApiClient) {
         archived?.let { body.put("archivedFlag", it) }
         favorite?.let { body.put("favoriteFlag", it) }
         api.patchJson("/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/flags", body)
-        Unit
-    }
+    }.map { }
 
     suspend fun updateConversationSettings(
         conversationId: String,
@@ -166,18 +159,15 @@ class MessagingRepository(private val api: ServerApiClient) {
                 .put("onlyAdminsPost", onlyAdminsPost)
                 .put("description", description.trim())
         )
-        Unit
-    }
+    }.map { }
 
     suspend fun markConversationRead(conversationId: String): Result<Unit> = runCatching {
         api.postJson("/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/read")
-        Unit
-    }
+    }.map { }
 
     suspend fun deleteConversation(conversationId: String): Result<Unit> = runCatching {
         api.deleteJson("/api/conversations/${ServerApiClient.encodeSegment(conversationId)}")
-        Unit
-    }
+    }.map { }
 
     suspend fun joinByInviteCode(code: String): Result<Pair<String, String>> = runCatching {
         val resp = api.postJson(

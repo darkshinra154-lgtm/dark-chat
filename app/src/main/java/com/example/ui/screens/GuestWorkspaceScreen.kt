@@ -58,7 +58,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.StickyNote2
+import androidx.compose.material.icons.automirrored.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.SyncDisabled
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -114,7 +114,7 @@ import java.util.Locale
 import java.util.UUID
 
 private enum class GuestTab(val activeIcon: ImageVector, val inactiveIcon: ImageVector) {
-    NOTES(Icons.Rounded.StickyNote2, Icons.Outlined.ChatBubbleOutline),
+    NOTES(Icons.AutoMirrored.Rounded.StickyNote2, Icons.Outlined.ChatBubbleOutline),
     EXPLORE(Icons.Rounded.Explore, Icons.Outlined.Explore),
     SETTINGS(Icons.Rounded.Settings, Icons.Outlined.Settings)
 }
@@ -424,7 +424,7 @@ fun GuestWorkspaceScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            imageVector = Icons.Rounded.StickyNote2,
+                                            imageVector = Icons.AutoMirrored.Rounded.StickyNote2,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(34.dp)
