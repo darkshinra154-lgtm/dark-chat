@@ -81,6 +81,7 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ErrorRetryPanel
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.LoadingStatePanel
+import com.example.ui.components.WhatsAppHairlineDivider
 import com.example.ui.components.formatTimestamp
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.DarkChatThemeDefaults
@@ -121,6 +122,8 @@ fun ChatsTab(
     val countArchived = unlockedData.count { it.archivedFlag }
     val countLocked = allData.count { it.id in lockedChatIds }
 
+    val extras = DarkChatThemeDefaults.colors
+
     Column(modifier = Modifier.fillMaxSize()) {
         // Authentic WhatsApp rounded pill search bar
         OutlinedTextField(
@@ -129,7 +132,7 @@ fun ChatsTab(
             placeholder = {
                 Text(
                     strings.searchPlaceholder,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -162,14 +165,14 @@ fun ChatsTab(
             singleLine = true,
             shape = RoundedCornerShape(999.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                unfocusedContainerColor = extras.searchPill,
+                focusedContainerColor = extras.searchPill,
                 unfocusedBorderColor = Color.Transparent,
-                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
                 .testTag("chats_search_input")
         )
 
@@ -201,7 +204,7 @@ fun ChatsTab(
                     shape = RoundedCornerShape(999.dp),
                     border = null,
                     colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        containerColor = extras.searchPill,
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -217,7 +220,8 @@ fun ChatsTab(
                 shape = RoundedCornerShape(999.dp),
                 border = null,
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    containerColor = extras.searchPill,
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
                 modifier = Modifier.testTag("chats_join_invite_chip")
             )
@@ -336,9 +340,11 @@ fun ChatsTab(
                             ConversationRow(
                                 conversation = conv,
                                 currentUserId = currentUserId,
+                                appName = strings.appName,
                                 onClick = { onOpenConversation(conv) },
                                 onLongClick = { selectedForActions = conv }
                             )
+                            WhatsAppHairlineDivider(startIndent = 83.dp)
                         }
                     }
 
@@ -482,6 +488,7 @@ fun ChatsTab(
 private fun ConversationRow(
     conversation: Conversation,
     currentUserId: String,
+    appName: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -492,7 +499,7 @@ private fun ConversationRow(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("conversation_row_${conversation.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -570,7 +577,7 @@ private fun ConversationRow(
                         Spacer(Modifier.width(4.dp))
                     }
                     Text(
-                        text = conversation.lastMessageText.ifBlank { conversation.description.ifBlank { "ShinraChat" } },
+                        text = conversation.lastMessageText.ifBlank { conversation.description.ifBlank { appName } },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

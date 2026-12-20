@@ -67,39 +67,47 @@ fun QuickCreateSheet(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListItem(
-                headlineContent = { Text(strings.quickNewChat) },
-                leadingContent = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
-                modifier = Modifier.clickable { onSelect(QuickCreateType.CHAT) }
-            )
-            ListItem(
-                headlineContent = { Text(strings.quickNewGroup) },
-                leadingContent = { Icon(Icons.Outlined.Groups, contentDescription = null) },
-                modifier = Modifier.clickable { onSelect(QuickCreateType.GROUP) }
-            )
-            ListItem(
-                headlineContent = { Text(strings.quickNewCommunity) },
-                leadingContent = { Icon(Icons.Outlined.Diversity3, contentDescription = null) },
-                modifier = Modifier.clickable { onSelect(QuickCreateType.COMMUNITY) }
-            )
-            ListItem(
-                headlineContent = { Text(strings.quickNewChannel) },
-                leadingContent = { Icon(Icons.Outlined.Campaign, contentDescription = null) },
-                modifier = Modifier.clickable { onSelect(QuickCreateType.CHANNEL) }
-            )
-            ListItem(
-                headlineContent = { Text(strings.quickNewStatus) },
-                leadingContent = { Icon(Icons.Outlined.AutoStories, contentDescription = null) },
-                modifier = Modifier.clickable { onSelect(QuickCreateType.STATUS) }
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListItem(
-                headlineContent = { Text(strings.quickJoinInvite) },
-                leadingContent = { Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                modifier = Modifier.clickable { onSelect(QuickCreateType.JOIN_INVITE) }
-            )
+            WhatsAppHairlineDivider()
+            QuickActionRow(Icons.Outlined.ChatBubbleOutline, Color(0xFF1DAA61), strings.quickNewChat) { onSelect(QuickCreateType.CHAT) }
+            QuickActionRow(Icons.Outlined.Groups, Color(0xFF008069), strings.quickNewGroup) { onSelect(QuickCreateType.GROUP) }
+            QuickActionRow(Icons.Outlined.Diversity3, Color(0xFF0284C7), strings.quickNewCommunity) { onSelect(QuickCreateType.COMMUNITY) }
+            QuickActionRow(Icons.Outlined.Campaign, Color(0xFF8B5CF6), strings.quickNewChannel) { onSelect(QuickCreateType.CHANNEL) }
+            QuickActionRow(Icons.Outlined.AutoStories, Color(0xFFF59E0B), strings.quickNewStatus) { onSelect(QuickCreateType.STATUS) }
+            WhatsAppHairlineDivider(startIndent = 72.dp)
+            QuickActionRow(Icons.Outlined.Key, MaterialTheme.colorScheme.primary, strings.quickJoinInvite) { onSelect(QuickCreateType.JOIN_INVITE) }
         }
+    }
+}
+
+@Composable
+private fun QuickActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = tint.copy(alpha = 0.14f),
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 

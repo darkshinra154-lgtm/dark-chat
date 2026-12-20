@@ -28,12 +28,15 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddIcCall
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Diversity3
 import androidx.compose.material.icons.rounded.DonutLarge
 import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +44,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,11 +54,13 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import com.example.ui.components.WhatsAppHairlineDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -393,6 +399,8 @@ private fun AuthenticatedAppShell(
     val allConversations = (conversationsState as? UiState.Success)?.data ?: emptyList()
     val activeConversation = allConversations.firstOrNull { it.id == activeConversationId }
     val totalUnreadChats = allConversations.count { it.unreadCount > 0 && !it.archivedFlag && it.id !in lockedChatIds }
+    val hasUnseenUpdates = (statusesState as? UiState.Success)?.data
+        ?.any { it.authorUid != currentUserId && currentUserId !in it.viewerUids } == true
 
     // Incoming Call Signaling Prompt
     activeIncomingCall?.let { incoming ->
@@ -512,7 +520,7 @@ private fun AuthenticatedAppShell(
                         showAdminCenter = true
                     },
                     onOpenReportDialog = {
-                        pendingReport = PendingReport("user", "general_issue", "ShinraChat User", null)
+                        pendingReport = PendingReport("user", "general_issue", "Dark Chat User", null)
                     },
                     onSignOut = onSignedOut,
                     appLockPinHash = appLockPinHash,
@@ -656,7 +664,7 @@ private fun AuthenticatedAppShell(
     }
 
     val tabTitle = when (currentTab) {
-        HomeTab.CHATS -> "ShinraChat"
+        HomeTab.CHATS -> strings.appName
         HomeTab.UPDATES -> strings.tabUpdates
         HomeTab.COMMUNITIES -> strings.tabCommunities
         HomeTab.CALLS -> strings.tabCalls
@@ -669,19 +677,20 @@ private fun AuthenticatedAppShell(
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    title = {
-                        Text(
-                            text = tabTitle,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (currentTab == HomeTab.CHATS) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface
-                        )
-                    },
+                Column {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        title = {
+                            Text(
+                                text = tabTitle,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (currentTab == HomeTab.CHATS) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface
+                            )
+                        },
                     actions = {
                         IconButton(onClick = { activeDialogType = QuickCreateType.STATUS }) {
                             Icon(Icons.Outlined.CameraAlt, contentDescription = strings.addStatus)
@@ -727,6 +736,14 @@ private fun AuthenticatedAppShell(
                                     )
                                 }
                                 DropdownMenuItem(
+                                    text = { Text(if (isAr) "بحث شامل في الخادم" else "Global Server Search") },
+                                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showGlobalSearch = true
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text(strings.tabSettings) },
                                     leadingIcon = { Icon(Icons.Outlined.Settings, null) },
                                     onClick = {
@@ -737,81 +754,119 @@ private fun AuthenticatedAppShell(
                             }
                         }
                     }
-                )
+                    )
+                    if (currentTab != HomeTab.CHATS) {
+                        WhatsAppHairlineDivider()
+                    }
+                }
             },
             floatingActionButton = {
-                FloatingActionButton(
-                    onClick = {
-                        when (currentTab) {
-                            HomeTab.CHATS -> showQuickCreateSheet = true
-                            HomeTab.UPDATES -> activeDialogType = QuickCreateType.STATUS
-                            HomeTab.COMMUNITIES -> activeDialogType = QuickCreateType.COMMUNITY
-                            HomeTab.CALLS -> showNewCallDialog = true
-                        }
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.testTag("quick_create_fab")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = when (currentTab) {
-                            HomeTab.CHATS -> Icons.AutoMirrored.Rounded.Chat
-                            HomeTab.UPDATES -> Icons.Rounded.AddPhotoAlternate
-                            HomeTab.COMMUNITIES -> Icons.Rounded.GroupAdd
-                            HomeTab.CALLS -> Icons.Rounded.AddIcCall
+                    if (currentTab == HomeTab.CHATS) {
+                        SmallFloatingActionButton(
+                            onClick = { showGlobalSearch = true },
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
+                            modifier = Modifier.testTag("global_search_fab")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = if (isAr) "بحث شامل" else "Global Search"
+                            )
+                        }
+                    }
+                    FloatingActionButton(
+                        onClick = {
+                            when (currentTab) {
+                                HomeTab.CHATS -> showQuickCreateSheet = true
+                                HomeTab.UPDATES -> activeDialogType = QuickCreateType.STATUS
+                                HomeTab.COMMUNITIES -> activeDialogType = QuickCreateType.COMMUNITY
+                                HomeTab.CALLS -> showNewCallDialog = true
+                            }
                         },
-                        contentDescription = strings.quickCreateTitle
-                    )
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.testTag("quick_create_fab")
+                    ) {
+                        Icon(
+                            imageVector = when (currentTab) {
+                                HomeTab.CHATS -> Icons.Rounded.Add
+                                HomeTab.UPDATES -> Icons.Rounded.AddPhotoAlternate
+                                HomeTab.COMMUNITIES -> Icons.Rounded.GroupAdd
+                                HomeTab.CALLS -> Icons.Rounded.AddIcCall
+                            },
+                            contentDescription = strings.quickCreateTitle
+                        )
+                    }
                 }
             },
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar(
-                        modifier = Modifier.navigationBarsPadding(),
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp
-                    ) {
-                        HomeTab.entries.forEach { tab ->
-                            val label = tabLabel(tab)
-                            val selected = currentTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { currentTab = tab },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                icon = {
-                                    if (tab == HomeTab.CHATS && totalUnreadChats > 0) {
-                                        BadgedBox(
-                                            badge = {
-                                                Badge(
-                                                    containerColor = extras.unreadBadge,
-                                                    contentColor = extras.onUnreadBadge
+                    Column(modifier = Modifier.navigationBarsPadding()) {
+                        WhatsAppHairlineDivider()
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
+                            HomeTab.entries.forEach { tab ->
+                                val label = tabLabel(tab)
+                                val selected = currentTab == tab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { currentTab = tab },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    icon = {
+                                        when {
+                                            tab == HomeTab.CHATS && totalUnreadChats > 0 -> {
+                                                BadgedBox(
+                                                    badge = {
+                                                        Badge(
+                                                            containerColor = extras.unreadBadge,
+                                                            contentColor = extras.onUnreadBadge
+                                                        ) {
+                                                            Text(if (totalUnreadChats > 99) "99+" else totalUnreadChats.toString())
+                                                        }
+                                                    }
                                                 ) {
-                                                    Text(totalUnreadChats.toString())
+                                                    Icon(if (selected) tab.activeIcon else tab.inactiveIcon, contentDescription = label)
                                                 }
                                             }
-                                        ) {
-                                            Icon(if (selected) tab.activeIcon else tab.inactiveIcon, contentDescription = label)
+                                            tab == HomeTab.UPDATES && hasUnseenUpdates -> {
+                                                BadgedBox(
+                                                    badge = {
+                                                        Badge(containerColor = extras.unreadBadge)
+                                                    }
+                                                ) {
+                                                    Icon(if (selected) tab.activeIcon else tab.inactiveIcon, contentDescription = label)
+                                                }
+                                            }
+                                            else -> {
+                                                Icon(if (selected) tab.activeIcon else tab.inactiveIcon, contentDescription = label)
+                                            }
                                         }
-                                    } else {
-                                        Icon(if (selected) tab.activeIcon else tab.inactiveIcon, contentDescription = label)
-                                    }
-                                },
-                                label = {
-                                    Text(
-                                        label,
-                                        maxLines = 1,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
-                            )
+                                    },
+                                    label = {
+                                        Text(
+                                            label,
+                                            maxLines = 1,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
+                                )
+                            }
                         }
                     }
                 }
@@ -888,6 +943,7 @@ private fun AuthenticatedAppShell(
                         HomeTab.COMMUNITIES -> CommunitiesTab(
                             communitiesState = communitiesState,
                             currentUserId = currentUserId,
+                            onCreateCommunity = { activeDialogType = QuickCreateType.COMMUNITY },
                             onOpenJoinInvite = { activeDialogType = QuickCreateType.JOIN_INVITE },
                             onUpdateAnnouncement = { id, ann -> vm.updateCommunityAnnouncement(id, ann, strings.savedSuccess) },
                             onCreateLinkedGroup = { activeDialogType = QuickCreateType.GROUP },

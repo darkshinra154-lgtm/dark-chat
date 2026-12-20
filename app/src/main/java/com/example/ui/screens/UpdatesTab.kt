@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,17 +11,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -35,23 +38,21 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,17 +62,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.Channel
 import com.example.data.ChannelPost
 import com.example.data.ChannelStats
@@ -80,6 +84,8 @@ import com.example.data.UiState
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.LoadingStatePanel
+import com.example.ui.components.WhatsAppHairlineDivider
+import com.example.ui.components.WhatsAppSectionGap
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.parseHexColor
 import com.example.ui.i18n.LocalStrings
@@ -107,6 +113,7 @@ fun UpdatesTab(
     onTogglePinPost: (channelId: String, postId: String, pinned: Boolean) -> Unit = { _, _, _ -> }
 ) {
     val strings = LocalStrings.current
+    val extras = DarkChatThemeDefaults.colors
     val statuses = (statusesState as? UiState.Success)?.data ?: emptyList()
     var viewingStatusIndex by remember { mutableIntStateOf(-1) }
     var channelSearch by remember { mutableStateOf("") }
@@ -152,17 +159,19 @@ fun UpdatesTab(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 104.dp)
     ) {
-        item {
+        // Official WhatsApp Status section
+        item(key = "status_section") {
             Text(
                 text = strings.statusesTitle,
                 style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                item {
+                item(key = "my_status_tile") {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
@@ -170,22 +179,25 @@ fun UpdatesTab(
                             .clickable { onAddStatus() }
                             .testTag("add_status_tile")
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.size(62.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Add, contentDescription = strings.addStatus, tint = MaterialTheme.colorScheme.primary)
-                            }
-                        }
+                        InitialsAvatar(
+                            name = strings.addStatus,
+                            colorHex = "#1F2C33",
+                            size = 64.dp,
+                            showAddBadge = true
+                        )
                         Spacer(Modifier.height(6.dp))
-                        Text(strings.addStatus, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            text = if (strings.filterAll == "الكل") "حالتي" else "My Status",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 items(statuses.indices.toList(), key = { statuses[it].id }) { idx ->
                     val status = statuses[idx]
+                    val isViewed = status.authorUid == currentUserId || currentUserId in status.viewerUids
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
@@ -198,13 +210,14 @@ fun UpdatesTab(
                         InitialsAvatar(
                             name = status.authorName,
                             colorHex = status.bgColorHex,
-                            size = 62.dp,
-                            ringColor = MaterialTheme.colorScheme.primary
+                            size = 64.dp,
+                            ringColor = if (isViewed) extras.viewedRing else MaterialTheme.colorScheme.primary
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = status.authorName,
                             style = MaterialTheme.typography.labelSmall,
+                            color = if (isViewed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -218,21 +231,37 @@ fun UpdatesTab(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                 )
+            } else {
+                Spacer(Modifier.height(14.dp))
             }
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 12.dp, horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
-            Text(
-                text = strings.channelsTitle,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-            )
+            WhatsAppSectionGap()
+        }
+
+        // Official WhatsApp Channels section header + search + category pills
+        item(key = "channels_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = strings.channelsTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${allChannels.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (allChannels.isNotEmpty()) {
                 OutlinedTextField(
                     value = channelSearch,
                     onValueChange = { channelSearch = it },
-                    placeholder = { Text(strings.searchPlaceholder, style = MaterialTheme.typography.bodySmall) },
+                    placeholder = { Text(strings.searchPlaceholder, style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         if (channelSearch.isNotEmpty()) {
@@ -242,7 +271,13 @@ fun UpdatesTab(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = extras.searchPill,
+                        focusedContainerColor = extras.searchPill,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -259,7 +294,14 @@ fun UpdatesTab(
                         FilterChip(
                             selected = selectedCategory == cat,
                             onClick = { selectedCategory = cat },
-                            label = { Text(if (cat == "ALL") strings.filterAll else cat) }
+                            label = { Text(if (cat == "ALL") strings.filterAll else cat) },
+                            shape = RoundedCornerShape(999.dp),
+                            border = null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = extras.searchPill,
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         )
                     }
                 }
@@ -283,176 +325,235 @@ fun UpdatesTab(
                 } else {
                     items(filteredChannels, key = { it.id }) { channel ->
                         val isFollowing = currentUserId in channel.followerUids
-                        Card(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
                                 .clickable { onOpenChannel(channel.id) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
                                 .testTag("channel_card_${channel.id}"),
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                InitialsAvatar(name = channel.name, colorHex = channel.avatarColorHex, size = 48.dp)
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            text = channel.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (channel.verifiedFlag) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Verified,
-                                                contentDescription = strings.verifiedChannel,
-                                                tint = DarkChatThemeDefaults.colors.verifiedBadge,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
+                            InitialsAvatar(name = channel.name, colorHex = channel.avatarColorHex, size = 50.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = "${channel.followerCount} ${strings.followersLabel} • ${channel.category}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = channel.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    if (channel.description.isNotBlank()) {
-                                        Text(
-                                            text = channel.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                    if (channel.verifiedFlag) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Verified,
+                                            contentDescription = strings.verifiedChannel,
+                                            tint = extras.verifiedBadge,
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                if (isFollowing) {
-                                    OutlinedButton(onClick = { onToggleFollow(channel) }, shape = RoundedCornerShape(12.dp)) {
-                                        Text(strings.following, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                } else {
-                                    Button(onClick = { onToggleFollow(channel) }, shape = RoundedCornerShape(12.dp)) {
-                                        Text(strings.follow, style = MaterialTheme.typography.labelSmall)
-                                    }
+                                Text(
+                                    text = "${channel.followerCount} ${strings.followersLabel} • ${channel.category}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (channel.description.isNotBlank()) {
+                                    Text(
+                                        text = channel.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            if (isFollowing) {
+                                OutlinedButton(
+                                    onClick = { onToggleFollow(channel) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    Text(strings.following, style = MaterialTheme.typography.labelMedium)
+                                }
+                            } else {
+                                Button(
+                                    onClick = { onToggleFollow(channel) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                                ) {
+                                    Text(strings.follow, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
+                        WhatsAppHairlineDivider(startIndent = 80.dp)
                     }
                 }
             }
         }
     }
 
+    // Full-screen immersive official WhatsApp-style Status Viewer Dialog
     if (viewingStatusIndex in statuses.indices) {
         val status = statuses[viewingStatusIndex]
         val hoursLeft = if (status.expiresAtMillis > 0L) {
             max(1L, ((status.expiresAtMillis - System.currentTimeMillis()) / 3_600_000L))
         } else 24L
-        val progress = (viewingStatusIndex + 1).toFloat() / statuses.size.coerceAtLeast(1).toFloat()
-        AlertDialog(
+        val bgBase = parseHexColor(status.bgColorHex, Color(0xFF134D37))
+
+        Dialog(
             onDismissRequest = { viewingStatusIndex = -1 },
-            containerColor = parseHexColor(status.bgColorHex, Color(0xFF0B3F36)),
-            title = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(4.dp)),
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.25f)
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                bgBase.copy(alpha = 0.96f),
+                                bgBase,
+                                Color(0xFF0B1014)
+                            )
+                        )
                     )
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                // Top segmented progress bar strip + author header
+                Column(
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        statuses.indices.forEach { i ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(2.5.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        if (i <= viewingStatusIndex) Color.White
+                                        else Color.White.copy(alpha = 0.3f)
+                                    )
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(status.authorName, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        IconButton(onClick = { viewingStatusIndex = -1 }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close, tint = Color.White)
+                        }
+                        InitialsAvatar(name = status.authorName, colorHex = status.bgColorHex, size = 40.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(status.authorName, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text(
                                 text = "${formatTimestamp(status.createdAt)} • ${hoursLeft}h ${strings.statusExpiresIn}",
-                                color = Color.White.copy(alpha = 0.72f),
+                                color = Color.White.copy(alpha = 0.78f),
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
-                        Text("${viewingStatusIndex + 1}/${statuses.size}", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = status.caption,
-                        color = Color.White,
-                        style = MaterialTheme.typography.headlineSmall,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(vertical = 22.dp)
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Outlined.Visibility, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
-                            Text(status.viewerUids.size.toString(), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color(0xFFFF6B81), modifier = Modifier.size(16.dp))
-                            Text(status.reactionCount.toString(), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                    if (statuses.size > 1) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            IconButton(
-                                onClick = {
-                                    if (viewingStatusIndex > 0) {
-                                        viewingStatusIndex -= 1
-                                        onViewStatus(statuses[viewingStatusIndex], false)
-                                    }
-                                },
-                                enabled = viewingStatusIndex > 0
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.NavigateBefore, contentDescription = "Previous", tint = Color.White)
-                            }
-                            IconButton(
-                                onClick = {
-                                    if (viewingStatusIndex < statuses.lastIndex) {
-                                        viewingStatusIndex += 1
-                                        onViewStatus(statuses[viewingStatusIndex], false)
-                                    }
-                                },
-                                enabled = viewingStatusIndex < statuses.lastIndex
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.NavigateNext, contentDescription = "Next", tint = Color.White)
+                        if (status.authorUid == currentUserId) {
+                            IconButton(onClick = {
+                                onDeleteStatus(status.id)
+                                viewingStatusIndex = -1
+                            }) {
+                                Icon(Icons.Outlined.Delete, contentDescription = strings.delete, tint = Color.White)
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { onViewStatus(status, true) }) {
-                    Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = Color.White)
-                }
-            },
-            dismissButton = {
-                Row {
-                    if (status.authorUid == currentUserId) {
-                        IconButton(onClick = {
-                            onDeleteStatus(status.id)
-                            viewingStatusIndex = -1
-                        }) {
-                            Icon(Icons.Outlined.Delete, contentDescription = strings.delete, tint = Color.White)
-                        }
+
+                // Centered Status Caption
+                Text(
+                    text = status.caption,
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 24.dp)
+                )
+
+                // Navigation arrows for multi-status browsing
+                if (statuses.size > 1) {
+                    IconButton(
+                        onClick = {
+                            if (viewingStatusIndex > 0) {
+                                viewingStatusIndex -= 1
+                                onViewStatus(statuses[viewingStatusIndex], false)
+                            }
+                        },
+                        enabled = viewingStatusIndex > 0,
+                        modifier = Modifier.align(Alignment.CenterStart)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.NavigateBefore,
+                            contentDescription = "Previous",
+                            tint = Color.White.copy(alpha = if (viewingStatusIndex > 0) 0.9f else 0.25f),
+                            modifier = Modifier.size(34.dp)
+                        )
                     }
-                    TextButton(onClick = { viewingStatusIndex = -1 }) {
-                        Text(strings.close, color = Color.White)
+                    IconButton(
+                        onClick = {
+                            if (viewingStatusIndex < statuses.lastIndex) {
+                                viewingStatusIndex += 1
+                                onViewStatus(statuses[viewingStatusIndex], false)
+                            }
+                        },
+                        enabled = viewingStatusIndex < statuses.lastIndex,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.NavigateNext,
+                            contentDescription = "Next",
+                            tint = Color.White.copy(alpha = if (viewingStatusIndex < statuses.lastIndex) 0.9f else 0.25f),
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                }
+
+                // Bottom views + heart reaction dock
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.Black.copy(alpha = 0.42f),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Outlined.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text(status.viewerUids.size.toString(), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color(0xFFFF6B81), modifier = Modifier.size(18.dp))
+                            Text(status.reactionCount.toString(), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        }
+                        IconButton(onClick = { onViewStatus(status, true) }) {
+                            Icon(Icons.Outlined.FavoriteBorder, contentDescription = "React", tint = Color.White)
+                        }
                     }
                 }
             }
-        )
+        }
     }
 }
 
@@ -471,6 +572,7 @@ private fun ChannelDetailView(
     onReport: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val extras = DarkChatThemeDefaults.colors
     val scope = rememberCoroutineScope()
     val isAr = strings.filterAll == "الكل"
     val isChannelAdmin = currentUserId in channel.adminUids
@@ -480,52 +582,59 @@ private fun ChannelDetailView(
     var stats by remember { mutableStateOf<ChannelStats?>(null) }
     var statsError by remember { mutableStateOf<String?>(null) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
-                }
-                InitialsAvatar(name = channel.name, colorHex = channel.avatarColorHex, size = 40.dp)
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(channel.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (channel.verifiedFlag) {
-                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(extras.chatCanvasTop)
+    ) {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
+                    }
+                    InitialsAvatar(name = channel.name, colorHex = channel.avatarColorHex, size = 40.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(channel.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (channel.verifiedFlag) {
+                                Icon(Icons.Rounded.Verified, contentDescription = null, tint = extras.verifiedBadge, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        Text("${channel.followerCount} ${strings.followersLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (isChannelAdmin) {
+                        IconButton(onClick = {
+                            showStatsDialog = true
+                            stats = null
+                            statsError = null
+                            scope.launch {
+                                onLoadStats()
+                                    .onSuccess { stats = it }
+                                    .onFailure { statsError = it.localizedMessage }
+                            }
+                        }) {
+                            Icon(Icons.Outlined.Analytics, contentDescription = if (isAr) "الإحصاءات" else "Stats")
                         }
                     }
-                    Text("${channel.followerCount} ${strings.followersLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (isChannelAdmin) {
-                    IconButton(onClick = {
-                        showStatsDialog = true
-                        stats = null
-                        statsError = null
-                        scope.launch {
-                            onLoadStats()
-                                .onSuccess { stats = it }
-                                .onFailure { statsError = it.localizedMessage }
-                        }
-                    }) {
-                        Icon(Icons.Outlined.Analytics, contentDescription = if (isAr) "الإحصاءات" else "Stats")
+                    IconButton(onClick = onReport) {
+                        Icon(Icons.Outlined.Flag, contentDescription = strings.report)
+                    }
+                    TextButton(onClick = onToggleFollow) {
+                        Text(if (isFollowing) strings.following else strings.follow)
                     }
                 }
-                IconButton(onClick = onReport) {
-                    Icon(Icons.Outlined.Flag, contentDescription = strings.report)
-                }
-                TextButton(onClick = onToggleFollow) {
-                    Text(if (isFollowing) strings.following else strings.follow)
-                }
+                WhatsAppHairlineDivider()
             }
         }
 
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             when (postsState) {
@@ -538,15 +647,13 @@ private fun ChannelDetailView(
                         }
                     } else {
                         items(postsState.data.sortedByDescending { it.pinnedFlag }, key = { it.id }) { post ->
-                            Card(
+                            Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                                border = BorderStroke(
-                                    if (post.pinnedFlag) 1.5.dp else 1.dp,
-                                    if (post.pinnedFlag) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                )
+                                color = extras.receivedBubble,
+                                shadowElevation = 0.7.dp,
+                                border = if (post.pinnedFlag) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else null
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                                     if (post.pinnedFlag) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Icon(Icons.Rounded.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
@@ -554,7 +661,7 @@ private fun ChannelDetailView(
                                         }
                                         Spacer(Modifier.height(4.dp))
                                     }
-                                    Text(post.body, style = MaterialTheme.typography.bodyLarge)
+                                    Text(post.body, style = MaterialTheme.typography.bodyLarge, color = extras.onReceivedBubble)
                                     Spacer(Modifier.height(8.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -577,10 +684,10 @@ private fun ChannelDetailView(
                                                 }
                                             }
                                             Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clip(RoundedCornerShape(999.dp))
                                                     .clickable { onReactPost(post.id) }
                                             ) {
                                                 Row(
@@ -589,7 +696,7 @@ private fun ChannelDetailView(
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
                                                     Icon(Icons.Rounded.Favorite, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                                                    Text(post.reactionCount.toString(), style = MaterialTheme.typography.labelSmall)
+                                                    Text(post.reactionCount.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                                 }
                                             }
                                         }
@@ -603,7 +710,7 @@ private fun ChannelDetailView(
         }
 
         if (isChannelAdmin) {
-            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
+            Surface(color = MaterialTheme.colorScheme.surface) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -613,17 +720,29 @@ private fun ChannelDetailView(
                         onValueChange = { newPostText = it },
                         placeholder = { Text(strings.postHint) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = extras.searchPill,
+                            focusedContainerColor = extras.searchPill,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        ),
                         maxLines = 3
                     )
                     Spacer(Modifier.width(8.dp))
-                    IconButton(onClick = {
-                        if (newPostText.isNotBlank()) {
-                            onPublishPost(newPostText.trim())
-                            newPostText = ""
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        IconButton(onClick = {
+                            if (newPostText.isNotBlank()) {
+                                onPublishPost(newPostText.trim())
+                                newPostText = ""
+                            }
+                        }) {
+                            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = strings.publishPost, tint = MaterialTheme.colorScheme.onPrimary)
                         }
-                    }) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = strings.publishPost, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }

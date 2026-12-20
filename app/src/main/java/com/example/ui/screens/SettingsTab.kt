@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
@@ -86,6 +87,8 @@ import com.example.data.ModerationReport
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.ui.components.InitialsAvatar
+import com.example.ui.components.WhatsAppHairlineDivider
+import com.example.ui.components.WhatsAppSectionGap
 import com.example.ui.components.parseHexColor
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
@@ -148,96 +151,91 @@ fun SettingsTab(
     var showSignOutConfirm by remember { mutableStateOf(false) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+        contentPadding = PaddingValues(bottom = 104.dp)
     ) {
-        // Profile Header Card
-        item {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        // Official WhatsApp Profile Header Row (64dp avatar + bio + QR shortcut)
+        item(key = "profile_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showEditProfile = true }
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .testTag("edit_profile_button"),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    InitialsAvatar(
-                        name = profile?.displayName ?: "Dark Chat",
-                        colorHex = profile?.avatarColorHex ?: "#00A884",
-                        size = 60.dp,
-                        onlineDot = streamConnected
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = profile?.displayName ?: "Dark Chat User",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = when (profile?.accountStatus ?: "active") {
-                                    "active" -> MaterialTheme.colorScheme.primaryContainer
-                                    "suspended" -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)
-                                    else -> MaterialTheme.colorScheme.errorContainer
-                                }
-                            ) {
-                                Text(
-                                    text = when (profile?.accountStatus ?: "active") {
-                                        "suspended" -> strings.accountSuspended
-                                        "banned" -> strings.accountBanned
-                                        else -> strings.accountActive
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
+                InitialsAvatar(
+                    name = profile?.displayName ?: "Dark Chat",
+                    colorHex = profile?.avatarColorHex ?: "#1DAA61",
+                    size = 64.dp,
+                    onlineDot = streamConnected
+                )
+                Spacer(Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "@${profile?.username ?: "user"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
+                            text = profile?.displayName ?: "Dark Chat User",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
                         )
-                        if (!profile?.email.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = when (profile?.accountStatus ?: "active") {
+                                "active" -> MaterialTheme.colorScheme.primaryContainer
+                                "suspended" -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)
+                                else -> MaterialTheme.colorScheme.errorContainer
+                            }
+                        ) {
                             Text(
-                                text = profile.email,
+                                text = when (profile?.accountStatus ?: "active") {
+                                    "suspended" -> strings.accountSuspended
+                                    "banned" -> strings.accountBanned
+                                    else -> strings.accountActive
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (!profile?.bio.isNullOrBlank()) {
-                            Text(
-                                text = profile.bio,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if ((profile?.accountStatus ?: "active") == "active") MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
                     }
-                    IconButton(
-                        onClick = { showEditProfile = true },
-                        modifier = Modifier.testTag("edit_profile_button")
-                    ) {
-                        Icon(Icons.Outlined.Edit, contentDescription = strings.edit)
+                    Text(
+                        text = profile?.bio?.ifBlank { "@${profile.username}" } ?: "@user",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    if (!profile?.email.isNullOrBlank()) {
+                        Text(
+                            text = profile.email,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            maxLines = 1
+                        )
                     }
                 }
+                IconButton(
+                    onClick = { showDevicesDialog = true },
+                    modifier = Modifier.testTag("settings_qr_shortcut")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.QrCode2,
+                        contentDescription = strings.linkedDevices,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
+            WhatsAppHairlineDivider()
         }
 
-        // Theme & Language Card
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        // Appearance & Language (flat WhatsApp row section)
+        item(key = "appearance_section") {
+            SettingsSectionLabel(strings.appearanceSection)
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(strings.appearanceSection, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
                             ThemeMode.DARK to strings.themeDark,
@@ -248,127 +246,169 @@ fun SettingsTab(
                                 selected = themeMode == mode,
                                 onClick = { onSetThemeMode(mode) },
                                 label = { Text(label) },
+                                shape = RoundedCornerShape(999.dp),
+                                border = null,
                                 modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}")
                             )
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(strings.languageLabel, style = MaterialTheme.typography.titleSmall)
-                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.Language, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = language == AppLanguage.AR,
                             onClick = { onSetLanguage(AppLanguage.AR) },
-                            label = { Text("العربية (RTL)") },
+                            label = { Text("العربية") },
+                            shape = RoundedCornerShape(999.dp),
+                            border = null,
                             modifier = Modifier.testTag("lang_chip_ar")
                         )
                         FilterChip(
                             selected = language == AppLanguage.EN,
                             onClick = { onSetLanguage(AppLanguage.EN) },
-                            label = { Text("English (LTR)") },
+                            label = { Text("English") },
+                            shape = RoundedCornerShape(999.dp),
+                            border = null,
                             modifier = Modifier.testTag("lang_chip_en")
                         )
                     }
                 }
             }
+            Spacer(Modifier.height(6.dp))
+            WhatsAppSectionGap()
         }
 
-        // Security, Privacy, Devices, Reports, Server
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column {
-                    SettingsRow(Icons.Outlined.Lock, strings.privacySection) { showPrivacyDialog = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Security, if (isAr) "فحص الخصوصية والأمان" else "Privacy & Security Checkup") { showPrivacyCheckup = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(
-                        icon = Icons.Outlined.Lock,
-                        label = if (isAr) "قفل التطبيق والمحادثات (PIN)" else "App & Chat Lock (PIN)",
-                        badge = if (appLockPinHash.isNotBlank()) (if (isAr) "مفعّل" else "ON") else null
-                    ) { showAppLockDialog = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Key, if (isAr) "تغيير كلمة المرور" else "Change Password") { showPasswordDialog = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Block, strings.blockedUsers, badge = blockedUsers.size.takeIf { it > 0 }?.toString()) { showBlockedDialog = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Devices, strings.linkedDevices, badge = devices.size.takeIf { it > 0 }?.toString()) { showDevicesDialog = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Flag, strings.myReports, badge = myReports.size.takeIf { it > 0 }?.toString()) { showReportsDialog = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Email, if (isAr) "إرسال دعوة بريدية (عبر الخادم)" else "Send Email Invite (Server)") { showInviteEmailDialog = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.Download, if (isAr) "تصدير بيانات حسابي (JSON)" else "Export Account Data (JSON)") { showExportDialog = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(Icons.Outlined.DeleteForever, if (isAr) "حذف الحساب نهائياً" else "Delete Account Permanently") { showDeleteAccountDialog = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsRow(
-                        icon = Icons.Outlined.Dns,
-                        label = if (isAr) "خادم Node.js وحالة المطور" else "Node.js Server & Dev Status",
-                        badge = if (streamConnected) "Live" else "Off"
-                    ) { showServerInfo = true }
-                }
-            }
+        // Account & Security flat rows
+        item(key = "account_privacy_rows") {
+            SettingsSectionLabel(if (isAr) "الحساب والخصوصية" else "Account & Privacy")
+            WhatsAppSettingsRow(
+                icon = Icons.Outlined.Key,
+                title = if (isAr) "تغيير كلمة المرور" else "Change Password",
+                subtitle = if (isAr) "تحديث بيانات الأمان" else "Security & password controls"
+            ) { showPasswordDialog = true }
+            WhatsAppSettingsRow(
+                icon = Icons.Outlined.Lock,
+                title = strings.privacySection,
+                subtitle = if (isAr) "آخر ظهور، الصورة، إيصالات القراءة" else "Last seen, photo, read receipts"
+            ) { showPrivacyDialog = true }
+            WhatsAppSettingsRow(
+                icon = Icons.Outlined.Security,
+                title = if (isAr) "فحص الخصوصية والأمان" else "Privacy & Security Checkup",
+                subtitle = if (isAr) "مراجعة إعدادات حماية حسابك" else "Review your account protection"
+            ) { showPrivacyCheckup = true }
+            WhatsAppSettingsRow(
+                icon = Icons.Outlined.Lock,
+                title = if (isAr) "قفل التطبيق والمحادثات (PIN)" else "App & Chat Lock (PIN)",
+                subtitle = if (appLockPinHash.isNotBlank()) (if (isAr) "مفعّل حالياً" else "Currently enabled") else (if (isAr) "غير مفعّل" else "Not configured"),
+                badge = if (appLockPinHash.isNotBlank()) (if (isAr) "مفعّل" else "ON") else null
+            ) { showAppLockDialog = true }
+            WhatsAppSettingsRow(
+                icon = Icons.Outlined.Block,
+                title = strings.blockedUsers,
+                subtitle = if (isAr) "إدارة المستخدمين المحظورين" else "Manage blocked contacts",
+                badge = blockedUsers.size.takeIf { it > 0 }?.toString()
+            ) { showBlockedDialog = true }
+            WhatsAppSettingsRow(
+                icon = Icons.Outlined.Devices,
+                title = strings.linkedDevices,
+                subtitle = if (isAr) "إقران الأجهزة عبر QR" else "Pair devices via QR code",
+                badge = devices.size.takeIf { it > 0 }?.toString()
+            ) { showDevicesDialog = true }
+            WhatsAppSectionGap()
+        }
+
+        // Data, Server & Tools flat rows
+        item(key = "tools_rows") {
+            SettingsSectionLabel(if (isAr) "الخادم والبيانات" else "Server & Data")
+            WhatsAppSettingsRow(
+                icon = Icons.Outlined.Dns,
+                title = if (isAr) "خادم Node.js وحالة المطور" else "Node.js Server & Dev Status",
+                subtitle = serverUrl,
+                badge = if (streamConnected) "Live" else "Off"
+            ) { showServerInfo = true }
+            WhatsAppSettingsRow(
+                icon = Icons.Outlined.Email,
+                title = if (isAr) "إرسال دعوة بريدية (Brevo)" else "Send Email Invite (Brevo)",
+                subtitle = if (isAr) "دعوة صديق عبر الخادم" else "Invite a friend via server"
+            ) { showInviteEmailDialog = true }
+            WhatsAppSettingsRow(
+                icon = Icons.Outlined.Flag,
+                title = strings.myReports,
+                subtitle = if (isAr) "متابعة البلاغات المرسلة" else "Track submitted reports",
+                badge = myReports.size.takeIf { it > 0 }?.toString()
+            ) { showReportsDialog = true }
+            WhatsAppSettingsRow(
+                icon = Icons.Outlined.Download,
+                title = if (isAr) "تصدير بيانات حسابي (JSON)" else "Export Account Data (JSON)",
+                subtitle = if (isAr) "تنزيل نسخة من سجلاتك" else "Download a copy of your records"
+            ) { showExportDialog = true }
+            WhatsAppSettingsRow(
+                icon = Icons.Outlined.DeleteForever,
+                title = if (isAr) "حذف الحساب نهائياً" else "Delete Account Permanently",
+                subtitle = if (isAr) "إجراء دائم يتطلب كلمة المرور" else "Permanent action, password required",
+                tint = MaterialTheme.colorScheme.error
+            ) { showDeleteAccountDialog = true }
         }
 
         if (isAdmin) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+            item(key = "admin_banner") {
+                WhatsAppSectionGap()
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
                         .clickable { onOpenAdminCenter() }
-                        .testTag("open_admin_center_button")
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("open_admin_center_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(strings.adminCenter, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.adminCenter, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "${strings.adminUsersTab} • ${strings.adminReportsTab} • ${strings.adminLogsTab}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    if (openReportsCount > 0) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.error) {
                             Text(
-                                text = "${strings.adminUsersTab} • ${strings.adminReportsTab} • ${strings.adminLogsTab}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                text = openReportsCount.toString(),
+                                color = MaterialTheme.colorScheme.onError,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
-                        }
-                        if (openReportsCount > 0) {
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.error) {
-                                Text(
-                                    text = openReportsCount.toString(),
-                                    color = MaterialTheme.colorScheme.onError,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
                         }
                     }
                 }
             }
         }
 
-        item {
-            OutlinedButton(
-                onClick = { showSignOutConfirm = true },
-                shape = RoundedCornerShape(16.dp),
+        item(key = "sign_out_row") {
+            WhatsAppSectionGap()
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("sign_out_button")
+                    .clickable { showSignOutConfirm = true }
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .testTag("sign_out_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.width(8.dp))
-                Text(strings.signOut, color = MaterialTheme.colorScheme.error)
+                Text(strings.signOut, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text("from", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                Text(strings.appName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -773,32 +813,58 @@ private fun PrivacyOptionRow(
 }
 
 @Composable
-private fun SettingsRow(
+private fun SettingsSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+    )
+}
+
+@Composable
+private fun WhatsAppSettingsRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
+    title: String,
+    subtitle: String? = null,
     badge: String? = null,
+    tint: Color? = null,
     onClick: () -> Unit
 ) {
+    val iconColor = tint ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val titleColor = tint ?: MaterialTheme.colorScheme.onSurface
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(24.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor)
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
         if (!badge.isNullOrBlank()) {
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                 Text(
                     text = badge,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
         }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    WhatsAppHairlineDivider(startIndent = 64.dp)
 }

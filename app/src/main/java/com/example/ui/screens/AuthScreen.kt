@@ -233,15 +233,15 @@ fun AuthScreen(
                 Text(
                     text = strings.appName,
                     style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = if (isAr) "خادم Node.js خاص • قاعدة بيانات JSON • تحديثات لحظية"
                     else "Self-hosted Node.js • JSON DB • Live SSE Sync",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(10.dp))
@@ -314,9 +314,8 @@ fun AuthScreen(
                 Spacer(Modifier.height(14.dp))
 
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -390,9 +389,8 @@ fun AuthScreen(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     AnimatedContent(
@@ -471,7 +469,7 @@ fun AuthScreen(
                                             }
                                         },
                                         enabled = !isLoading && email.isNotBlank() && password.length >= 6,
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = RoundedCornerShape(999.dp),
                                         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("auth_submit_button")
                                     ) {
                                         if (isLoading) {
@@ -684,7 +682,7 @@ fun AuthScreen(
                                             val name = guestName.trim().ifBlank { strings.guestDefaultName }
                                             onContinueAsLocalGuest(name)
                                         },
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = RoundedCornerShape(999.dp),
                                         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("guest_local_enter_button")
                                     ) {
                                         Text(strings.guestEnterBtn)
@@ -892,7 +890,7 @@ private fun AuthPillTab(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(999.dp),
         color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
         modifier = modifier.height(48.dp)
     ) {

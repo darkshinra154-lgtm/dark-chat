@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,14 +25,12 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Videocam
-import androidx.compose.material.icons.rounded.AddIcCall
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,9 +57,12 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ErrorRetryPanel
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.LoadingStatePanel
+import com.example.ui.components.WhatsAppHairlineDivider
+import com.example.ui.components.WhatsAppSectionGap
 import com.example.ui.components.formatTimestamp
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.DarkChatThemeDefaults
 
 private enum class CallFilter { ALL, VOICE, VIDEO }
 
@@ -79,6 +79,7 @@ fun CallsTab(
     onOpenNewCallDialog: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val extras = DarkChatThemeDefaults.colors
     val isAr = language == AppLanguage.AR
     var filter by remember { mutableStateOf(CallFilter.ALL) }
 
@@ -98,12 +99,12 @@ fun CallsTab(
         contentPadding = PaddingValues(bottom = 104.dp)
     ) {
         // Authentic WhatsApp "Create call link" row
-        item {
+        item(key = "create_call_link") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        val room = "shinra-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
+                        val room = "darkchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
                         onStartLiveCall(if (isAr) "رابط مكالمة جماعية" else "Group Call Link", "video", room, "")
                     }
                     .padding(horizontal = 16.dp, vertical = 14.dp)
@@ -137,53 +138,58 @@ fun CallsTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Icon(Icons.Rounded.AddIcCall, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             }
         }
 
-        // Quick contacts strip
+        // Official WhatsApp Favorites / Quick Contacts circular avatar strip
         if (directory.isNotEmpty()) {
-            item {
+            item(key = "favorites_strip") {
+                WhatsAppSectionGap()
                 Text(
-                    text = if (isAr) "جهات اتصال سريعة" else "Quick Contacts",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    text = if (isAr) "المفضلة والاتصال السريع" else "Favorites & Quick Call",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                 )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     directory.take(10).forEach { person ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.clickable {
-                                onStartLiveCall(person.displayName, "voice", "", person.userId)
-                            }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .width(64.dp)
+                                .clickable {
+                                    onStartLiveCall(person.displayName, "voice", "", person.userId)
+                                }
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                InitialsAvatar(name = person.displayName, colorHex = person.avatarColorHex, size = 30.dp, onlineDot = true)
-                                Text(person.displayName, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                Icon(Icons.Rounded.Call, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                            }
+                            InitialsAvatar(
+                                name = person.displayName,
+                                colorHex = person.avatarColorHex,
+                                size = 54.dp,
+                                onlineDot = true
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = person.displayName,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
             }
         }
 
-        item {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        item(key = "recent_header") {
+            WhatsAppSectionGap()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -194,7 +200,7 @@ fun CallsTab(
                 Text(
                     text = if (isAr) "الأخيرة" else "Recent",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
@@ -208,6 +214,7 @@ fun CallsTab(
                             label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                             shape = RoundedCornerShape(999.dp),
                             colors = FilterChipDefaults.filterChipColors(
+                                containerColor = extras.searchPill,
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ),
@@ -236,15 +243,15 @@ fun CallsTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onStartLiveCall(log.peerName, log.callType, "", log.peerUid) }
-                                .padding(start = 16.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
+                                .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             InitialsAvatar(
                                 name = log.peerName,
-                                colorHex = if (log.callType == "video") "#008069" else "#00A884",
-                                size = 48.dp
+                                colorHex = if (log.callType == "video") "#008069" else "#1DAA61",
+                                size = 50.dp
                             )
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(13.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = log.peerName,
@@ -290,6 +297,7 @@ fun CallsTab(
                                 )
                             }
                         }
+                        WhatsAppHairlineDivider(startIndent = 79.dp)
                     }
                 }
             }
@@ -310,6 +318,7 @@ fun CallsTab(
                         onValueChange = { peerName = it },
                         label = { Text(strings.displayNameLabel) },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -317,6 +326,7 @@ fun CallsTab(
                         onValueChange = { roomDraft = it },
                         label = { Text(if (isAr) "اسم غرفة LiveKit (اختياري)" else "LiveKit room name (optional)") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (directory.isNotEmpty()) {
@@ -350,11 +360,14 @@ fun CallsTab(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val target = peerName.trim().ifBlank { if (isAr) "مكالمة جديدة" else "New Call" }
-                    onStartLiveCall(target, callType, roomDraft.trim(), "")
-                    onDismissNewCallDialog()
-                }) { Text(if (isAr) "اتصال الآن" else "Call Now") }
+                Button(
+                    shape = RoundedCornerShape(999.dp),
+                    onClick = {
+                        val target = peerName.trim().ifBlank { if (isAr) "مكالمة جديدة" else "New Call" }
+                        onStartLiveCall(target, callType, roomDraft.trim(), "")
+                        onDismissNewCallDialog()
+                    }
+                ) { Text(if (isAr) "اتصال الآن" else "Call Now") }
             },
             dismissButton = {
                 TextButton(onClick = onDismissNewCallDialog) { Text(strings.cancel) }

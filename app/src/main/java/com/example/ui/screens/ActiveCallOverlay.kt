@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -12,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -38,11 +41,11 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,6 +83,7 @@ fun ActiveCallOverlay(
     var muted by remember { mutableStateOf(false) }
     var speaker by remember { mutableStateOf(call.callType == "video") }
     var cameraOn by remember { mutableStateOf(call.callType == "video") }
+    var showTokenDetails by remember { mutableStateOf(false) }
     var elapsedSec by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(call.isLiveKitReady, call.isConnecting) {
@@ -94,8 +98,8 @@ fun ActiveCallOverlay(
     val pulse = rememberInfiniteTransition(label = "call_pulse")
     val ringScale by pulse.animateFloat(
         initialValue = 1f,
-        targetValue = 1.18f,
-        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
+        targetValue = 1.24f,
+        animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
         label = "ring"
     )
 
@@ -106,9 +110,9 @@ fun ActiveCallOverlay(
     val statusText = when {
         call.isConnecting -> if (isAr) "جارٍ إنشاء غرفة LiveKit..." else "Connecting LiveKit room..."
         call.isLiveKitReady -> if (call.callType == "video") {
-            if (isAr) "LiveKit فيديو جاهز • $timerText" else "LiveKit Video Ready • $timerText"
+            if (isAr) "فيديو LiveKit • $timerText" else "LiveKit Video • $timerText"
         } else {
-            if (isAr) "LiveKit صوت جاهز • $timerText" else "LiveKit Voice Ready • $timerText"
+            if (isAr) "صوت LiveKit • $timerText" else "LiveKit Voice • $timerText"
         }
         else -> if (isAr) "سُجلت المكالمة • LiveKit غير مُفعّل" else "Call logged • LiveKit not configured"
     }
@@ -118,18 +122,18 @@ fun ActiveCallOverlay(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF0B141A), Color(0xFF0E2925), Color(0xFF0B141A))
+                    listOf(Color(0xFF0B1014), Color(0xFF0E2B22), Color(0xFF0B1014))
                 )
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 24.dp, vertical = 20.dp)
+            .padding(horizontal = 24.dp, vertical = 22.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top encrypted / LiveKit header
+            // Top WhatsApp-style minimal privacy pill + peer name
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -140,15 +144,15 @@ fun ActiveCallOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color(0xFF25D366), modifier = Modifier.size(14.dp))
+                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color(0xFF21C063), modifier = Modifier.size(14.dp))
                         Text(
-                            text = if (isAr) "مكالمة محمية عبر LiveKit" else "Protected via LiveKit",
+                            text = if (isAr) "إشارة LiveKit الموقّعة" else "Signed LiveKit Signaling",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFE9EDEF)
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(
                     text = call.peerName,
                     style = MaterialTheme.typography.headlineMedium,
@@ -158,90 +162,96 @@ fun ActiveCallOverlay(
                 )
                 Text(
                     text = statusText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (call.isLiveKitReady) Color(0xFF25D366) else Color(0xFF8696A0)
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (call.isLiveKitReady) Color(0xFF21C063) else Color(0xFF8D9AA3)
                 )
             }
 
-            // Center pulsing avatar + room details
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(168.dp)) {
+            // Center large pulsing circular avatar + compact expandable room chip
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(196.dp)) {
                     Box(
                         modifier = Modifier
-                            .size(146.dp)
+                            .size(172.dp)
                             .scale(if (call.isConnecting || call.isLiveKitReady) ringScale else 1f)
                             .clip(CircleShape)
-                            .background(Color(0xFF00A884).copy(alpha = 0.16f))
-                            .border(1.5.dp, Color(0xFF25D366).copy(alpha = 0.45f), CircleShape)
+                            .background(Color(0xFF21C063).copy(alpha = 0.14f))
+                            .border(1.5.dp, Color(0xFF21C063).copy(alpha = 0.35f), CircleShape)
                     )
                     InitialsAvatar(
                         name = call.peerName,
-                        colorHex = if (call.callType == "video") "#008069" else "#00A884",
-                        size = 112.dp
+                        colorHex = if (call.callType == "video") "#008069" else "#1DAA61",
+                        size = 132.dp
                     )
                 }
 
                 if (call.isLiveKitReady) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(999.dp),
                         color = Color(0xFF1F2C34).copy(alpha = 0.9f),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.clickable { showTokenDetails = !showTokenDetails }
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color(0xFF25D366), modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = call.roomName,
-                                    fontFamily = JetBrainsMonoFamily,
-                                    color = Color(0xFF25D366),
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                            }
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color(0xFF21C063), modifier = Modifier.size(16.dp))
                             Text(
-                                text = call.liveKitUrl,
+                                text = call.roomName,
                                 fontFamily = JetBrainsMonoFamily,
-                                color = Color(0xFF8696A0),
-                                style = MaterialTheme.typography.labelSmall,
-                                textAlign = TextAlign.Center
+                                color = Color(0xFFE9EDEF),
+                                style = MaterialTheme.typography.labelMedium
                             )
-                            Text(
-                                text = if (isAr) {
-                                    "تم توقيع توكن LiveKit JWT بنجاح من خادمك. انسخ اسم الغرفة أو التوكن للانضمام من أي عميل LiveKit."
-                                } else {
-                                    "Signed LiveKit JWT issued by your server. Copy the room ID or token to join from any LiveKit client."
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFAEBAC1),
-                                textAlign = TextAlign.Center
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cb.setPrimaryClip(ClipData.newPlainText("LiveKit Room", call.roomName))
-                                        Toast.makeText(context, if (isAr) "تم نسخ اسم الغرفة" else "Room copied", Toast.LENGTH_SHORT).show()
-                                    },
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE9EDEF))
-                                ) {
-                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (isAr) "نسخ الغرفة" else "Copy Room", style = MaterialTheme.typography.labelSmall)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cb.setPrimaryClip(ClipData.newPlainText("LiveKit Token", call.liveKitToken))
-                                        Toast.makeText(context, if (isAr) "تم نسخ توكن LiveKit" else "Token copied", Toast.LENGTH_SHORT).show()
-                                    },
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF25D366))
-                                ) {
-                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (isAr) "نسخ التوكن" else "Copy Token", style = MaterialTheme.typography.labelSmall)
+                            Icon(Icons.Outlined.Info, contentDescription = null, tint = Color(0xFF8D9AA3), modifier = Modifier.size(16.dp))
+                        }
+                    }
+
+                    AnimatedVisibility(visible = showTokenDetails) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0xFF1F2C34).copy(alpha = 0.95f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = call.liveKitUrl,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    color = Color(0xFF8D9AA3),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    textAlign = TextAlign.Center
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cb.setPrimaryClip(ClipData.newPlainText("LiveKit Room", call.roomName))
+                                            Toast.makeText(context, if (isAr) "تم نسخ اسم الغرفة" else "Room copied", Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE9EDEF))
+                                    ) {
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (isAr) "نسخ الغرفة" else "Copy Room", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cb.setPrimaryClip(ClipData.newPlainText("LiveKit Token", call.liveKitToken))
+                                            Toast.makeText(context, if (isAr) "تم نسخ توكن LiveKit" else "Token copied", Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF21C063))
+                                    ) {
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (isAr) "نسخ التوكن" else "Copy Token", style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
                         }
@@ -263,10 +273,10 @@ fun ActiveCallOverlay(
                 }
             }
 
-            // Bottom WhatsApp-style call dock
+            // Bottom floating WhatsApp call dock
             Surface(
-                shape = RoundedCornerShape(32.dp),
-                color = Color(0xFF1F2C34).copy(alpha = 0.95f),
+                shape = RoundedCornerShape(36.dp),
+                color = Color(0xFF1F2C34).copy(alpha = 0.94f),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -297,7 +307,7 @@ fun ActiveCallOverlay(
                     Surface(
                         shape = CircleShape,
                         color = Color(0xFFEA4335),
-                        modifier = Modifier.size(58.dp)
+                        modifier = Modifier.size(60.dp)
                     ) {
                         IconButton(
                             onClick = onEndCall,
@@ -328,7 +338,7 @@ private fun CallDockButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (active) Color(0xFF0B141A) else Color.White,
+                tint = if (active) Color(0xFF0B1014) else Color.White,
                 modifier = Modifier.size(24.dp)
             )
         }

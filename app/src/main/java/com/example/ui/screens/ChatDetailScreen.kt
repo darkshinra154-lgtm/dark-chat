@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -145,6 +146,8 @@ import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.LoadingStatePanel
 import com.example.ui.components.VoiceMessageBubble
 import com.example.ui.components.VoiceRecorderBar
+import com.example.ui.components.WhatsAppBubbleShape
+import com.example.ui.components.WhatsAppHairlineDivider
 import com.example.ui.components.formatMessageText
 import com.example.ui.components.formatTimestamp
 import com.example.ui.i18n.LocalStrings
@@ -505,6 +508,7 @@ fun ChatDetailScreen(
                         }
                     }
                 )
+                WhatsAppHairlineDivider()
                 AnimatedVisibility(visible = showSearchBar) {
                     Surface(color = MaterialTheme.colorScheme.surface) {
                         OutlinedTextField(
@@ -623,23 +627,68 @@ fun ChatDetailScreen(
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
+                                    // Honest official WhatsApp-style security transparency banner
+                                    if (!showSearchBar && !showStarredOnly) {
+                                        item(key = "security_notice_pill") {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                                                    modifier = Modifier.widthIn(max = 310.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Lock,
+                                                            contentDescription = null,
+                                                            tint = extras.warning,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                        Text(
+                                                            text = if (isAr) {
+                                                                "الرسائل محمية عبر الخادم (Bearer). التشفير التام E2EE غير مدمج حالياً."
+                                                            } else {
+                                                                "Messages protected by server Bearer auth. Signal E2EE not bundled yet."
+                                                            },
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = extras.warning
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     itemsIndexed(displayedMessages, key = { _, it -> it.id }) { idx, msg ->
                                         val curDay = msg.createdAt?.toDate()?.let { dayKey(it) }
-                                        val prevDay = if (idx > 0) displayedMessages[idx - 1].createdAt?.toDate()?.let { dayKey(it) } else null
-                                        if (curDay != null && curDay != prevDay) {
+                                        val prevMsg = if (idx > 0) displayedMessages[idx - 1] else null
+                                        val prevDay = prevMsg?.createdAt?.toDate()?.let { dayKey(it) }
+                                        val newDay = curDay != null && curDay != prevDay
+                                        if (newDay) {
                                             DateSeparatorPill(
                                                 date = msg.createdAt.toDate(),
                                                 todayLabel = strings.todayLabel,
                                                 yesterdayLabel = strings.yesterdayLabel
                                             )
                                         }
+                                        val isFirstInGroup = prevMsg == null || newDay || prevMsg.senderUid != msg.senderUid
+                                        if (!newDay && isFirstInGroup && idx > 0) {
+                                            Spacer(Modifier.height(6.dp))
+                                        }
                                         MessageBubbleItem(
                                             message = msg,
                                             isMine = msg.senderUid == currentUserId,
                                             isGroup = conversation.conversationType != "direct",
+                                            showTail = isFirstInGroup,
+                                            showSenderName = isFirstInGroup,
                                             isStarred = currentUserId in msg.starredBy,
                                             isKept = currentUserId in msg.keptBy,
                                             currentUserId = currentUserId,
@@ -874,6 +923,21 @@ fun ChatDetailScreen(
                                             contentDescription = "Attach",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+                                    if (composerText.isEmpty() && editingMessage == null) {
+                                        IconButton(
+                                            onClick = {
+                                                pendingViewOncePhoto = false
+                                                photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            },
+                                            modifier = Modifier.testTag("chat_quick_camera_button")
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.CameraAlt,
+                                                contentDescription = if (isAr) "إرسال صورة" else "Pick photo",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1408,6 +1472,8 @@ private fun MessageBubbleItem(
     message: ChatMessage,
     isMine: Boolean,
     isGroup: Boolean,
+    showTail: Boolean = true,
+    showSenderName: Boolean = true,
     isStarred: Boolean,
     isKept: Boolean,
     currentUserId: String,
@@ -1422,20 +1488,22 @@ private fun MessageBubbleItem(
     val bubbleColor = if (isMine) extras.sentBubble else extras.receivedBubble
     val textColor = if (isMine) extras.onSentBubble else extras.onReceivedBubble
     val isAr = strings.filterAll == "الكل"
+    val startPad = if (showTail && !isMine) 16.dp else 10.dp
+    val endPad = if (showTail && isMine) 16.dp else 10.dp
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = if (isMine) 48.dp else if (showTail) 0.dp else 7.dp,
+                end = if (isMine) if (showTail) 0.dp else 7.dp else 48.dp
+            ),
         horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
     ) {
         Surface(
             color = bubbleColor,
             shadowElevation = 0.7.dp,
-            shape = RoundedCornerShape(
-                topStart = if (isMine) 14.dp else 2.dp,
-                topEnd = if (isMine) 2.dp else 14.dp,
-                bottomStart = 14.dp,
-                bottomEnd = 14.dp
-            ),
+            shape = WhatsAppBubbleShape(isMine = isMine, showTail = showTail),
             modifier = Modifier
                 .widthIn(max = 312.dp)
                 .combinedClickable(
@@ -1447,8 +1515,8 @@ private fun MessageBubbleItem(
                     onLongClick = onLongClick
                 )
         ) {
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                if (isGroup && !isMine) {
+            Column(modifier = Modifier.padding(start = startPad, end = endPad, top = 6.dp, bottom = 6.dp)) {
+                if (isGroup && !isMine && showSenderName) {
                     Text(
                         text = message.senderName,
                         style = MaterialTheme.typography.labelMedium,

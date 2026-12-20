@@ -16,9 +16,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,7 +29,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -39,17 +48,20 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.i18n.LocalStrings
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.data.AppTimestamp
+import com.example.ui.i18n.LocalStrings
+import com.example.ui.theme.DarkChatThemeDefaults
+import com.example.ui.theme.JetBrainsMonoFamily
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-fun parseHexColor(hex: String?, fallback: Color = Color(0xFF00A884)): Color {
+fun parseHexColor(hex: String?, fallback: Color = Color(0xFF1DAA61)): Color {
     if (hex.isNullOrBlank()) return fallback
     return try {
         Color(android.graphics.Color.parseColor(hex))
@@ -68,15 +80,22 @@ fun formatTimestamp(ts: AppTimestamp?): String {
     return SimpleDateFormat(pattern, Locale.US).format(date)
 }
 
+/**
+ * Official WhatsApp-style avatar: rich solid color circle (or squircle for Communities)
+ * with crisp white bold initials, optional status ring gap, online dot, or '+' badge.
+ */
 @Composable
 fun InitialsAvatar(
     name: String,
     colorHex: String,
     size: Dp = 48.dp,
     ringColor: Color? = null,
-    onlineDot: Boolean = false
+    onlineDot: Boolean = false,
+    isSquircle: Boolean = false,
+    showAddBadge: Boolean = false
 ) {
     val bgColor = parseHexColor(colorHex)
+    val shape: Shape = if (isSquircle) RoundedCornerShape(size * 0.28f) else CircleShape
     val initials = name.trim()
         .split(Regex("\\s+"))
         .filter { it.isNotEmpty() }
@@ -89,32 +108,146 @@ fun InitialsAvatar(
         Box(
             modifier = Modifier
                 .size(size)
-                .clip(CircleShape)
                 .then(
-                    if (ringColor != null) Modifier.border(2.5.dp, ringColor, CircleShape).padding(3.dp).clip(CircleShape)
-                    else Modifier
+                    if (ringColor != null) {
+                        Modifier
+                            .clip(shape)
+                            .border(2.5.dp, ringColor, shape)
+                            .padding(3.5.dp)
+                            .clip(shape)
+                    } else {
+                        Modifier.clip(shape)
+                    }
                 )
-                .background(bgColor.copy(alpha = 0.22f))
-                .border(1.dp, bgColor.copy(alpha = 0.55f), CircleShape),
+                .background(bgColor),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = initials,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.34f).sp
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = (size.value * 0.36f).sp,
+                maxLines = 1
             )
         }
-        if (onlineDot) {
+        if (onlineDot && !showAddBadge) {
             Box(
                 modifier = Modifier
-                    .size(12.dp)
+                    .size((size * 0.26f).coerceIn(10.dp, 14.dp))
                     .align(Alignment.BottomEnd)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
+                    .background(DarkChatThemeDefaults.colors.onlineDot)
                     .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
             )
         }
+        if (showAddBadge) {
+            Box(
+                modifier = Modifier
+                    .size((size * 0.38f).coerceIn(18.dp, 24.dp))
+                    .align(Alignment.BottomEnd)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size((size * 0.23f).coerceIn(11.dp, 14.dp))
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Subtle official WhatsApp hairline divider aligned with row text.
+ */
+@Composable
+fun WhatsAppHairlineDivider(
+    modifier: Modifier = Modifier,
+    startIndent: Dp = 0.dp
+) {
+    HorizontalDivider(
+        modifier = modifier.padding(start = startIndent),
+        thickness = 0.5.dp,
+        color = DarkChatThemeDefaults.colors.divider
+    )
+}
+
+/**
+ * Tonal flat section separator band used in official WhatsApp Communities & Settings.
+ */
+@Composable
+fun WhatsAppSectionGap(height: Dp = 8.dp) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(DarkChatThemeDefaults.colors.sectionGap)
+    )
+}
+
+/**
+ * Signature WhatsApp speech bubble shape with a sharp top corner tail on the first
+ * message of a consecutive sender group (respecting RTL and LTR layout directions).
+ */
+class WhatsAppBubbleShape(
+    private val isMine: Boolean,
+    private val showTail: Boolean,
+    private val cornerRadius: Dp = 14.dp,
+    private val tailWidth: Dp = 7.dp,
+    private val tailHeight: Dp = 9.dp
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        val r = with(density) { cornerRadius.toPx() }.coerceAtMost(minOf(size.width, size.height) / 2f)
+        val tw = if (showTail) with(density) { tailWidth.toPx() } else 0f
+        val th = with(density) { tailHeight.toPx() }
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+        val tailOnRight = if (isRtl) !isMine else isMine
+
+        val path = Path()
+        if (!showTail) {
+            path.addRoundRect(
+                RoundRect(
+                    rect = Rect(0f, 0f, size.width, size.height),
+                    cornerRadius = CornerRadius(r, r)
+                )
+            )
+            return Outline.Generic(path)
+        }
+
+        if (tailOnRight) {
+            val bodyRight = size.width - tw
+            path.moveTo(r, 0f)
+            path.lineTo(size.width, 0f)
+            path.lineTo(bodyRight, th)
+            path.lineTo(bodyRight, size.height - r)
+            path.quadraticTo(bodyRight, size.height, bodyRight - r, size.height)
+            path.lineTo(r, size.height)
+            path.quadraticTo(0f, size.height, 0f, size.height - r)
+            path.lineTo(0f, r)
+            path.quadraticTo(0f, 0f, r, 0f)
+            path.close()
+        } else {
+            val bodyLeft = tw
+            path.moveTo(0f, 0f)
+            path.lineTo(size.width - r, 0f)
+            path.quadraticTo(size.width, 0f, size.width, r)
+            path.lineTo(size.width, size.height - r)
+            path.quadraticTo(size.width, size.height, size.width - r, size.height)
+            path.lineTo(bodyLeft + r, size.height)
+            path.quadraticTo(bodyLeft, size.height, bodyLeft, size.height - r)
+            path.lineTo(bodyLeft, th)
+            path.lineTo(0f, 0f)
+            path.close()
+        }
+        return Outline.Generic(path)
     }
 }
 
@@ -141,9 +274,9 @@ fun ErrorRetryPanel(
         modifier = modifier
             .fillMaxWidth()
             .padding(16.dp),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
     ) {
         Column(
             modifier = Modifier.padding(20.dp),
@@ -164,6 +297,7 @@ fun ErrorRetryPanel(
             )
             Button(
                 onClick = onRetry,
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.testTag("error_retry_button")
             ) {
                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -201,7 +335,7 @@ fun EmptyStateCard(
         } else if (icon != null) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                 modifier = Modifier.size(72.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -218,6 +352,7 @@ fun EmptyStateCard(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center
         )
