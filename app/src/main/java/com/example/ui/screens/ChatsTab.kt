@@ -92,11 +92,15 @@ private enum class ChatFilter { ALL, UNREAD, FAVORITES, GROUPS, ARCHIVED }
 fun ChatsTab(
     conversationsState: UiState<List<Conversation>>,
     currentUserId: String,
+    lockedChatIds: Set<String> = emptySet(),
     onOpenConversation: (Conversation) -> Unit,
     onTogglePin: (Conversation) -> Unit,
     onToggleMute: (Conversation) -> Unit,
     onToggleFavorite: (Conversation) -> Unit,
     onToggleArchive: (Conversation) -> Unit,
+    onToggleLockChat: (Conversation) -> Unit = {},
+    onOpenLockedFolder: () -> Unit = {},
+    onOpenGlobalSearch: () -> Unit = {},
     onMarkRead: (Conversation) -> Unit,
     onDeleteConversation: (Conversation) -> Unit,
     onReportConversation: (Conversation) -> Unit,
@@ -110,10 +114,12 @@ fun ChatsTab(
     var selectedForActions by remember { mutableStateOf<Conversation?>(null) }
 
     val allData = (conversationsState as? UiState.Success)?.data ?: emptyList()
-    val countUnread = allData.count { it.unreadCount > 0 && !it.archivedFlag }
-    val countFav = allData.count { it.favoriteFlag }
-    val countGroups = allData.count { it.conversationType == "group" || it.conversationType == "announcement" }
-    val countArchived = allData.count { it.archivedFlag }
+    val unlockedData = allData.filter { it.id !in lockedChatIds }
+    val countUnread = unlockedData.count { it.unreadCount > 0 && !it.archivedFlag }
+    val countFav = unlockedData.count { it.favoriteFlag }
+    val countGroups = unlockedData.count { it.conversationType == "group" || it.conversationType == "announcement" }
+    val countArchived = unlockedData.count { it.archivedFlag }
+    val countLocked = allData.count { it.id in lockedChatIds }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Authentic WhatsApp rounded pill search bar
@@ -135,9 +141,21 @@ fun ChatsTab(
                 )
             },
             trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Rounded.Close, contentDescription = strings.close)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = strings.close)
+                        }
+                    }
+                    IconButton(
+                        onClick = onOpenGlobalSearch,
+                        modifier = Modifier.testTag("open_global_search_button")
+                    ) {
+                        Icon(
+                            Icons.Outlined.Search,
+                            contentDescription = "Server Search",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             },
@@ -209,10 +227,11 @@ fun ChatsTab(
             is UiState.Loading -> LoadingStatePanel()
             is UiState.Error -> ErrorRetryPanel(message = conversationsState.message, onRetry = onRetry)
             is UiState.Success -> {
-                val filtered by remember(conversationsState.data, searchQuery, activeFilter) {
+                val filtered by remember(conversationsState.data, searchQuery, activeFilter, lockedChatIds) {
                     derivedStateOf {
                         conversationsState.data
                             .filter { conv ->
+                                if (conv.id in lockedChatIds) return@filter false
                                 val matchesFilter = when (activeFilter) {
                                     ChatFilter.ALL -> !conv.archivedFlag
                                     ChatFilter.UNREAD -> conv.unreadCount > 0 && !conv.archivedFlag
@@ -234,6 +253,40 @@ fun ChatsTab(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 104.dp)
                 ) {
+                    // Locked Chats Folder Row
+                    if (countLocked > 0 && searchQuery.isBlank()) {
+                        item(key = "locked_chats_banner") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenLockedFolder() }
+                                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                                    .testTag("locked_chats_folder_row"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Lock,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(20.dp))
+                                Text(
+                                    text = if (strings.filterAll == "الكل") "المحادثات المقفلة" else "Locked Chats",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = countLocked.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
                     // Authentic WhatsApp Archived banner row
                     if (countArchived > 0 && searchQuery.isBlank()) {
                         item(key = "archived_banner") {
@@ -357,6 +410,23 @@ fun ChatsTab(
                     leadingContent = { Icon(Icons.Outlined.Archive, contentDescription = null) },
                     modifier = Modifier.combinedClickable(onClick = {
                         onToggleArchive(conv)
+                        selectedForActions = null
+                    })
+                )
+                ListItem(
+                    headlineContent = {
+                        val isLocked = conv.id in lockedChatIds
+                        Text(
+                            if (strings.filterAll == "الكل") {
+                                if (isLocked) "إلغاء قفل المحادثة" else "قفل المحادثة"
+                            } else {
+                                if (isLocked) "Unlock Chat" else "Lock Chat"
+                            }
+                        )
+                    },
+                    leadingContent = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                    modifier = Modifier.combinedClickable(onClick = {
+                        onToggleLockChat(conv)
                         selectedForActions = null
                     })
                 )

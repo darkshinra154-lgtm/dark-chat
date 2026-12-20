@@ -177,6 +177,165 @@ async function runTests() {
     });
     assert.strictEqual(badReset.status, 400);
 
+    // 7d. Register Bob & test real multi-user features
+    const bobReg = await req("POST", "/api/auth/register", {
+      body: { email: "bob@example.com", password: "password123", displayName: "Bob" },
+    });
+    assert.strictEqual(bobReg.status, 201);
+    const bobToken = bobReg.data.token;
+    const bobUid = bobReg.data.user.userId;
+
+    // 7e. Non-member cannot read Alice's group messages (404)
+    const bobSneak = await req("GET", `/api/conversations/${convId}/messages`, { token: bobToken });
+    assert.strictEqual(bobSneak.status, 404);
+
+    // 7f. Require approval -> Bob invite join creates pending join request -> Alice approves
+    const settingsRes = await req("PATCH", `/api/conversations/${convId}/settings`, {
+      token: aliceToken,
+      body: { requireApproval: true, disappearingHours: 24 },
+    });
+    assert.strictEqual(settingsRes.status, 200);
+    const invJoin = await req("POST", "/api/invites/join", {
+      token: bobToken,
+      body: { code: convRes.data.item.inviteCode },
+    });
+    assert.strictEqual(invJoin.status, 202);
+    assert.strictEqual(invJoin.data.pending, true);
+    const pendingList = await req("GET", `/api/conversations/${convId}/join-requests`, { token: aliceToken });
+    assert.strictEqual(pendingList.data.items.length, 1);
+    const decideRes = await req("POST", `/api/conversations/${convId}/join-requests/${pendingList.data.items[0].id}/decide`, {
+      token: aliceToken,
+      body: { approve: true },
+    });
+    assert.strictEqual(decideRes.status, 200);
+
+    // 7g. Member tag & role check (Bob non-admin cannot promote or rotate invite)
+    const bobTag = await req("PUT", `/api/conversations/${convId}/members/me/tag`, {
+      token: bobToken,
+      body: { tag: "QA Tester" },
+    });
+    assert.strictEqual(bobTag.status, 200);
+    const bobRotate = await req("POST", `/api/conversations/${convId}/invite/rotate`, { token: bobToken });
+    assert.strictEqual(bobRotate.status, 403);
+    const details = await req("GET", `/api/conversations/${convId}/details`, { token: aliceToken });
+    assert.strictEqual(details.status, 200);
+    assert.ok(details.data.members.some((m) => m.userId === bobUid && m.memberTag === "QA Tester"));
+
+    // 7h. Message idempotency via clientMessageId
+    const idem1 = await req("POST", `/api/conversations/${convId}/messages`, {
+      token: aliceToken,
+      body: { body: "Idempotent hello", clientMessageId: "cid-001" },
+    });
+    const idem2 = await req("POST", `/api/conversations/${convId}/messages`, {
+      token: aliceToken,
+      body: { body: "Idempotent hello", clientMessageId: "cid-001" },
+    });
+    assert.strictEqual(idem1.status, 201);
+    assert.strictEqual(idem2.status, 200);
+    assert.strictEqual(idem1.data.item.id, idem2.data.item.id);
+    assert.strictEqual(idem2.data.deduplicated, true);
+
+    // 7i. Anonymous poll strips voter identity from other members while keeping counts
+    const anonPoll = await req("POST", `/api/conversations/${convId}/messages`, {
+      token: aliceToken,
+      body: { kind: "poll", pollQuestion: "Secret vote?", pollOptions: ["A", "B"], pollAnonymous: true, pollAllowMultiple: true },
+    });
+    assert.strictEqual(anonPoll.status, 201);
+    await req("POST", `/api/conversations/${convId}/messages/${anonPoll.data.item.id}/vote`, {
+      token: bobToken,
+      body: { optionIndex: 0 },
+    });
+    const aliceViewMsgs = await req("GET", `/api/conversations/${convId}/messages`, { token: aliceToken });
+    const seenAnon = aliceViewMsgs.data.items.find((m) => m.id === anonPoll.data.item.id);
+    assert.ok(!seenAnon.pollVoterMap[bobUid], "Anonymous poll must not expose Bob UID to Alice");
+    assert.strictEqual(seenAnon.pollOptionCounts["0"], 1);
+
+    // 7j. Events & RSVPs
+    const evtRes = await req("POST", `/api/conversations/${convId}/events`, {
+      token: aliceToken,
+      body: { title: "Launch Party", location: "Online", allowGuests: true },
+    });
+    assert.strictEqual(evtRes.status, 201);
+    const rsvpRes = await req("POST", `/api/conversations/${convId}/events/${evtRes.data.item.id}/rsvp`, {
+      token: bobToken,
+      body: { status: "maybe" },
+    });
+    assert.strictEqual(rsvpRes.status, 200);
+    assert.strictEqual(rsvpRes.data.item.rsvps[bobUid], "maybe");
+
+    // 7k. Media upload: reject fake executable, accept real PNG + enforce view-once 410
+    const badUpload = await fetch(`${base}/api/media/upload?fileName=evil.apk`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/octet-stream" },
+      body: Buffer.from("PK\x03\x04fake"),
+    });
+    assert.strictEqual(badUpload.status, 400);
+
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const okUpload = await fetch(`${base}/api/media/upload?fileName=pic.png&conversationId=${convId}&viewOnce=true`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "image/png" },
+      body: pngBytes,
+    });
+    assert.strictEqual(okUpload.status, 201);
+    const uploadedMeta = (await okUpload.json()).item;
+    assert.strictEqual(uploadedMeta.mimeType, "image/png");
+    const bobFirstOpen = await fetch(`${base}/api/media/${uploadedMeta.id}`, {
+      headers: { Authorization: `Bearer ${bobToken}` },
+    });
+    assert.strictEqual(bobFirstOpen.status, 200);
+    const bobSecondOpen = await fetch(`${base}/api/media/${uploadedMeta.id}`, {
+      headers: { Authorization: `Bearer ${bobToken}` },
+    });
+    assert.strictEqual(bobSecondOpen.status, 410);
+
+    // 7l. Call signaling & Voice chat
+    const sigStart = await req("POST", "/api/calls/signal", {
+      token: aliceToken,
+      body: { action: "start", peerUid: bobUid, peerName: "Bob", callType: "video" },
+    });
+    assert.strictEqual(sigStart.status, 201);
+    const sigAccept = await req("POST", "/api/calls/signal", {
+      token: bobToken,
+      body: { action: "accept", signalId: sigStart.data.item.id },
+    });
+    assert.strictEqual(sigAccept.data.item.status, "connected");
+    const vcStart = await req("POST", `/api/conversations/${convId}/voice-chat/start`, { token: aliceToken });
+    assert.strictEqual(vcStart.status, 201);
+    const vcJoin = await req("POST", `/api/conversations/${convId}/voice-chat/join`, { token: bobToken });
+    assert.strictEqual(vcJoin.data.item.participantUids.length, 2);
+
+    // 7m. QR / Code Device Linking: challenge -> approve -> claim -> revoke
+    const ch = await req("POST", "/api/devices/link/challenge", { token: aliceToken });
+    assert.strictEqual(ch.status, 201);
+    const approve = await req("POST", "/api/devices/link/approve", {
+      token: aliceToken,
+      body: { code: ch.data.item.qrPayload },
+    });
+    assert.strictEqual(approve.status, 200);
+    const claim = await req("POST", "/api/devices/link/claim", {
+      body: { code: ch.data.item.code, challengeToken: ch.data.item.challengeToken, deviceName: "Tablet" },
+    });
+    assert.strictEqual(claim.status, 200);
+    assert.ok(claim.data.token);
+    const devs = await req("GET", "/api/devices", { token: aliceToken });
+    assert.ok(devs.data.items.length >= 1);
+    await req("DELETE", `/api/devices/${devs.data.items[0].id}`, { token: aliceToken });
+    const afterRevoke = await req("GET", "/api/me", { token: claim.data.token });
+    assert.strictEqual(afterRevoke.status, 401);
+
+    // 7n. Global search & Channel stats admin check & Export
+    const searchRes = await req("GET", "/api/search?q=Launch", { token: aliceToken });
+    assert.strictEqual(searchRes.status, 200);
+    assert.strictEqual(searchRes.data.events.length, 1);
+    const chStatsDenied = await req("GET", `/api/channels/${chRes.data.item.id}/stats`, { token: bobToken });
+    assert.strictEqual(chStatsDenied.status, 403);
+    const chStatsOk = await req("GET", `/api/channels/${chRes.data.item.id}/stats`, { token: aliceToken });
+    assert.strictEqual(chStatsOk.status, 200);
+    const exportRes = await req("GET", "/api/me/export", { token: aliceToken });
+    assert.strictEqual(exportRes.status, 200);
+    assert.ok(exportRes.data.profile && Array.isArray(exportRes.data.conversations));
+
     // 8. Logout revokes session token
     const logoutRes = await req("POST", "/api/auth/logout", { token: aliceToken });
     assert.strictEqual(logoutRes.status, 200);
@@ -187,7 +346,7 @@ async function runTests() {
     assert.ok(fs.existsSync(path.join(tmpDir, "users.json")));
     assert.ok(fs.existsSync(path.join(tmpDir, "messages.json")));
     const persistedUsers = JSON.parse(fs.readFileSync(path.join(tmpDir, "users.json"), "utf8"));
-    assert.strictEqual(persistedUsers.length, 1);
+    assert.strictEqual(persistedUsers.length, 2);
     assert.ok(!("passwordHash" in (reg.data.user || {})));
 
     console.log("ALL DARK CHAT SERVER TESTS PASSED ✅");

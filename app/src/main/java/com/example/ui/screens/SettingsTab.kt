@@ -33,8 +33,10 @@ import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Flag
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -77,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import com.example.core.ServerApiClient
 import com.example.core.ServerHealth
 import com.example.data.BlockedUser
+import com.example.data.LinkChallenge
 import com.example.data.LinkedDevice
 import com.example.data.ModerationReport
 import com.example.data.UiState
@@ -115,7 +119,13 @@ fun SettingsTab(
     onChangePassword: (current: String, next: String, onDone: (Boolean) -> Unit) -> Unit,
     onOpenAdminCenter: () -> Unit,
     onOpenReportDialog: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    appLockPinHash: String = "",
+    onSaveAppLockPinHash: (String) -> Unit = {},
+    onCreateLinkChallenge: suspend () -> Result<LinkChallenge> = { Result.failure(Exception("Unavailable")) },
+    onApproveLinkCode: suspend (String) -> Result<String> = { Result.failure(Exception("Unavailable")) },
+    onExportDataJson: suspend () -> Result<String> = { Result.failure(Exception("Unavailable")) },
+    onDeleteAccount: suspend (String) -> Result<String> = { Result.failure(Exception("Unavailable")) }
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -125,12 +135,16 @@ fun SettingsTab(
 
     var showEditProfile by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showPrivacyCheckup by remember { mutableStateOf(false) }
+    var showAppLockDialog by remember { mutableStateOf(false) }
     var showBlockedDialog by remember { mutableStateOf(false) }
     var showDevicesDialog by remember { mutableStateOf(false) }
     var showReportsDialog by remember { mutableStateOf(false) }
     var showServerInfo by remember { mutableStateOf(false) }
     var showInviteEmailDialog by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -271,6 +285,14 @@ fun SettingsTab(
                 Column {
                     SettingsRow(Icons.Outlined.Lock, strings.privacySection) { showPrivacyDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsRow(Icons.Outlined.Security, if (isAr) "فحص الخصوصية والأمان" else "Privacy & Security Checkup") { showPrivacyCheckup = true }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsRow(
+                        icon = Icons.Outlined.Lock,
+                        label = if (isAr) "قفل التطبيق والمحادثات (PIN)" else "App & Chat Lock (PIN)",
+                        badge = if (appLockPinHash.isNotBlank()) (if (isAr) "مفعّل" else "ON") else null
+                    ) { showAppLockDialog = true }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(Icons.Outlined.Key, if (isAr) "تغيير كلمة المرور" else "Change Password") { showPasswordDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(Icons.Outlined.Block, strings.blockedUsers, badge = blockedUsers.size.takeIf { it > 0 }?.toString()) { showBlockedDialog = true }
@@ -280,6 +302,10 @@ fun SettingsTab(
                     SettingsRow(Icons.Outlined.Flag, strings.myReports, badge = myReports.size.takeIf { it > 0 }?.toString()) { showReportsDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(Icons.Outlined.Email, if (isAr) "إرسال دعوة بريدية (عبر الخادم)" else "Send Email Invite (Server)") { showInviteEmailDialog = true }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsRow(Icons.Outlined.Download, if (isAr) "تصدير بيانات حسابي (JSON)" else "Export Account Data (JSON)") { showExportDialog = true }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsRow(Icons.Outlined.DeleteForever, if (isAr) "حذف الحساب نهائياً" else "Delete Account Permanently") { showDeleteAccountDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRow(
                         icon = Icons.Outlined.Dns,
@@ -492,34 +518,51 @@ fun SettingsTab(
     }
 
     if (showDevicesDialog) {
-        var newDeviceName by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showDevicesDialog = false },
-            title = { Text(strings.linkedDevices) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    devices.forEach { d ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(d.deviceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text(d.platform, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            IconButton(onClick = { onRevokeDevice(d.id) }) {
-                                Icon(Icons.Outlined.Delete, contentDescription = strings.removeDevice, tint = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                    HorizontalDivider()
-                    OutlinedTextField(value = newDeviceName, onValueChange = { newDeviceName = it }, label = { Text(strings.deviceNameLabel) }, singleLine = true)
-                    Button(onClick = {
-                        if (newDeviceName.isNotBlank()) {
-                            onAddDevice(newDeviceName)
-                            newDeviceName = ""
-                        }
-                    }) { Text(strings.addDeviceBtn) }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showDevicesDialog = false }) { Text(strings.close) } }
+        LinkedDevicesDialog(
+            devices = devices,
+            isAr = isAr,
+            onCreateChallenge = onCreateLinkChallenge,
+            onApproveCode = onApproveLinkCode,
+            onAddManualDevice = onAddDevice,
+            onRevokeDevice = onRevokeDevice,
+            onDismiss = { showDevicesDialog = false }
+        )
+    }
+
+    if (showPrivacyCheckup) {
+        PrivacyCheckupDialog(
+            profile = profile,
+            hasAppLockPin = appLockPinHash.isNotBlank(),
+            isAr = isAr,
+            onOpenPrivacySettings = { showPrivacyDialog = true },
+            onOpenAppLock = { showAppLockDialog = true },
+            onDismiss = { showPrivacyCheckup = false }
+        )
+    }
+
+    if (showAppLockDialog) {
+        AppLockDialog(
+            currentPinHash = appLockPinHash,
+            isAr = isAr,
+            onSavePinHash = onSaveAppLockPinHash,
+            onDismiss = { showAppLockDialog = false }
+        )
+    }
+
+    if (showExportDialog) {
+        ExportDataDialog(
+            isAr = isAr,
+            onExportJson = onExportDataJson,
+            onDismiss = { showExportDialog = false }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        DeleteAccountDialog(
+            isAr = isAr,
+            onDeleteAccount = onDeleteAccount,
+            onDeleted = onSignOut,
+            onDismiss = { showDeleteAccountDialog = false }
         )
     }
 
@@ -661,8 +704,14 @@ fun SettingsTab(
                     Text("• UID: ${profile?.userId ?: "-"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
                     health?.let { st ->
                         Text(
-                            text = if (st.ok) "• API: OK v${st.version} (${st.storage}, ${st.latencyMs}ms)\n• Brevo: ${if (st.brevoConfigured) "Active (${st.brevoSenderName})" else "Off"}\n• LiveKit: ${if (st.livekitConfigured) "Ready" else "Off"}"
-                            else "• API: Offline (${st.errorMessage})",
+                            text = if (st.ok) {
+                                "• API: OK v${st.version} (${st.storage}, ${st.latencyMs}ms)\n" +
+                                    "• Brevo: ${if (st.brevoConfigured) "Active (${st.brevoSenderName})" else "Off"}\n" +
+                                    "• LiveKit Token: ${if (st.livekitConfigured) "Ready" else "Off"}\n" +
+                                    "• Media Uploads: ${if (st.mediaUploadsEnabled) "Enabled (15MB)" else "Off"}\n" +
+                                    "• Signal E2EE: ${if (st.e2eeImplemented) "Yes" else "Not Implemented"}\n" +
+                                    "• FCM Killed-App Push: ${if (st.fcmPushEnabled) "Yes" else "No (SSE only)"}"
+                            } else "• API: Offline (${st.errorMessage})",
                             fontFamily = JetBrainsMonoFamily,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (st.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error

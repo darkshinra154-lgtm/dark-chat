@@ -135,6 +135,10 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
   const deviceMatch = pathname.match(/^\/api\/devices\/([^/]+)$/);
   if (deviceMatch && req.method === "DELETE") {
     const id = decodeURIComponent(deviceMatch[1]);
+    const dev = store.findOne("devices", (d) => d.ownerUid === uid && d.id === id);
+    if (dev && dev.sessionId) {
+      await store.removeWhere("sessions", (s) => s.id === dev.sessionId && s.userId === uid);
+    }
     await store.removeWhere("devices", (d) => d.ownerUid === uid && d.id === id);
     store.notify("devices", { targetUids: [uid] });
     return sendJson(res, 200, { ok: true });
@@ -229,11 +233,20 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
     const body = await readJson(req);
     const updated = await store.replace("conversations", convId, (prev) => ({
       ...prev,
+      title: typeof body.title === "string" && cleanString(body.title, 80, "") ? cleanString(body.title, 80, prev.title) : prev.title,
       disappearingHours: Number.isFinite(Number(body.disappearingHours))
         ? Math.max(0, Number(body.disappearingHours))
         : prev.disappearingHours,
       onlyAdminsPost:
         typeof body.onlyAdminsPost === "boolean" ? body.onlyAdminsPost : prev.onlyAdminsPost,
+      onlyAdminsAddMembers:
+        typeof body.onlyAdminsAddMembers === "boolean" ? body.onlyAdminsAddMembers : Boolean(prev.onlyAdminsAddMembers),
+      requireApproval:
+        typeof body.requireApproval === "boolean" ? body.requireApproval : Boolean(prev.requireApproval),
+      allowAllMentionAdminsOnly:
+        typeof body.allowAllMentionAdminsOnly === "boolean"
+          ? body.allowAllMentionAdminsOnly
+          : Boolean(prev.allowAllMentionAdminsOnly),
       description:
         typeof body.description === "string" ? cleanString(body.description, 240, "") : prev.description,
       updatedAt: Date.now(),
@@ -247,7 +260,22 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
     const convId = decodeURIComponent(convReadMatch[1]);
     const conv = store.findById("conversations", convId);
     if (!conv || !conv.memberUids.includes(uid)) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
+    const now = Date.now();
     await store.replace("conversations", convId, (prev) => ({ ...prev, unreadCount: 0 }));
+    // Only record readBy timestamp if user has privacyReadReceipts enabled
+    if (authCtx.user.privacyReadReceipts !== false) {
+      let touched = false;
+      for (const m of store.all("messages")) {
+        if (m.conversationId === convId && m.senderUid !== uid && !(m.readBy && m.readBy[uid])) {
+          m.readBy = { ...(m.readBy || {}), [uid]: now };
+          touched = true;
+        }
+      }
+      if (touched) {
+        await store.saveAll("messages");
+        store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
+      }
+    }
     store.notify("conversations", { targetUids: [uid] });
     return sendJson(res, 200, { ok: true });
   }
@@ -265,16 +293,59 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
     return sendJson(res, 200, { ok: true });
   }
 
-  // ---- Messages ----
+  // ---- Messages (with Pagination, Idempotency, Media, ViewOnce, Receipts, Enhanced Polls) ----
+  function sanitizeMessageForViewer(msg, viewerUid) {
+    if (!msg) return msg;
+    const isAdminOrSender = msg.senderUid === viewerUid || userIsAdmin;
+    // Enforce anonymous polls: strip voter UIDs for others while preserving option counts
+    let out = msg;
+    if (msg.kind === "poll" && msg.pollAnonymous) {
+      const counts = {};
+      for (const v of Object.values(msg.pollVoterMap || {})) {
+        for (const opt of String(v).split(",").filter(Boolean)) {
+          counts[opt] = (counts[opt] || 0) + 1;
+        }
+      }
+      const myVote = msg.pollVoterMap && msg.pollVoterMap[viewerUid] ? { [viewerUid]: msg.pollVoterMap[viewerUid] } : {};
+      out = { ...out, pollVoterMap: myVote, pollOptionCounts: counts };
+    }
+    // Strip readBy entries for users who disabled read receipts (unless it's viewer's own entry)
+    if (out.readBy && !isAdminOrSender) {
+      const filteredReadBy = {};
+      for (const [k, v] of Object.entries(out.readBy)) {
+        if (k === viewerUid) {
+          filteredReadBy[k] = v;
+        } else {
+          const u = store.findById("users", k);
+          if (!u || u.privacyReadReceipts !== false) filteredReadBy[k] = v;
+        }
+      }
+      out = { ...out, readBy: filteredReadBy };
+    }
+    return out;
+  }
+
   const msgsMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages$/);
   if (msgsMatch && req.method === "GET") {
     const convId = decodeURIComponent(msgsMatch[1]);
     const conv = store.findById("conversations", convId);
     if (!conv || !conv.memberUids.includes(uid)) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
-    const items = store
-      .filter("messages", (m) => m.conversationId === convId)
+    const now = Date.now();
+    const q = req._url.searchParams;
+    const limit = Math.max(1, Math.min(200, Number(q.get("limit") || 120) || 120));
+    const before = Number(q.get("before") || 0) || 0;
+    const filtered = store
+      .filter(
+        "messages",
+        (m) =>
+          m.conversationId === convId &&
+          (!m.expiresAtMillis || m.expiresAtMillis > now || (Array.isArray(m.keptBy) && m.keptBy.length > 0)) &&
+          (!before || (m.createdAt || 0) < before)
+      )
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-    return sendJson(res, 200, { items });
+    const page = filtered.length > limit ? filtered.slice(filtered.length - limit) : filtered;
+    const items = page.map((m) => sanitizeMessageForViewer(m, uid));
+    return sendJson(res, 200, { items, hasMore: filtered.length > limit });
   }
 
   if (msgsMatch && req.method === "POST") {
@@ -285,46 +356,91 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       return sendJson(res, 403, { error: "المشرفون فقط يمكنهم الإرسال في هذه المحادثة." });
     }
     const body = await readJson(req);
-    const kind = ["text", "poll", "image", "audio", "voice", "location", "contact", "system"].includes(body.kind)
+    const clientMessageId = cleanString(body.clientMessageId, 80, "");
+    if (clientMessageId) {
+      const existing = store.findOne(
+        "messages",
+        (m) => m.conversationId === convId && m.senderUid === uid && m.clientMessageId === clientMessageId
+      );
+      if (existing) {
+        return sendJson(res, 200, { item: sanitizeMessageForViewer(existing, uid), deduplicated: true });
+      }
+    }
+
+    const kind = ["text", "poll", "image", "video", "audio", "voice", "document", "location", "contact", "system"].includes(body.kind)
       ? body.kind
       : "text";
-    const textBody = cleanString(kind === "poll" ? body.pollQuestion : body.body, 2000, "");
-    if (!textBody) return sendJson(res, 400, { error: "الرسالة فارغة." });
+    const textBody = cleanString(kind === "poll" ? body.pollQuestion : body.body, 4000, "");
+    const mediaId = cleanString(body.mediaId, 80, "");
+    if (!textBody && !mediaId) return sendJson(res, 400, { error: "الرسالة فارغة." });
     const pollOptions =
       kind === "poll" && Array.isArray(body.pollOptions)
-        ? body.pollOptions.map((o) => cleanString(o, 120, "")).filter(Boolean).slice(0, 10)
+        ? body.pollOptions.map((o) => cleanString(o, 120, "")).filter(Boolean).slice(0, 12)
         : [];
     if (kind === "poll" && pollOptions.length < 2) {
       return sendJson(res, 400, { error: "أضف خيارين على الأقل للاستطلاع." });
     }
 
+    // Validate attached media ownership if supplied
+    let mediaRecord = null;
+    if (mediaId) {
+      mediaRecord = store.findById("media", mediaId);
+      if (!mediaRecord || mediaRecord.ownerUid !== uid) {
+        return sendJson(res, 400, { error: "معرف الوسائط غير صالح." });
+      }
+      if (!mediaRecord.conversationId) {
+        await store.replace("media", mediaId, (prev) => ({ ...prev, conversationId: convId }));
+      }
+    }
+
     const now = Date.now();
+    const expiresAtMillis =
+      conv.disappearingHours && Number(conv.disappearingHours) > 0
+        ? now + Number(conv.disappearingHours) * 3_600_000
+        : 0;
     const msg = {
       id: newId("msg"),
+      clientMessageId,
       conversationId: convId,
       senderUid: uid,
       senderName: cleanString(body.senderName, 60, authCtx.user.displayName || "Dark Chat User"),
       memberUids: conv.memberUids,
-      body: textBody,
+      body: textBody || (mediaRecord ? mediaRecord.originalName : ""),
       kind,
       mediaUri: cleanString(body.mediaUri, 500, ""),
+      mediaId,
+      mediaMime: mediaRecord ? mediaRecord.mimeType : cleanString(body.mediaMime, 80, ""),
+      mediaName: mediaRecord ? mediaRecord.originalName : cleanString(body.mediaName, 120, ""),
+      mediaSize: mediaRecord ? mediaRecord.sizeBytes : Math.max(0, Number(body.mediaSize || 0) || 0),
+      voiceDurationMs: Math.max(0, Number(body.voiceDurationMs || mediaRecord?.durationMs || 0) || 0),
+      viewOnce: Boolean(body.viewOnce || mediaRecord?.viewOnce),
+      viewOnceOpenedBy: {},
+      forwarded: Boolean(body.forwarded),
       replyToMessageId: cleanString(body.replyToMessageId, 80, ""),
       replyToPreview: cleanString(body.replyToPreview, 140, ""),
-      deliveryState: "sent",
+      deliveryState: "delivered",
+      readBy: { [uid]: now },
+      starredBy: [],
+      keptBy: [],
       editedFlag: false,
       deletedForAll: false,
       pinnedFlag: false,
+      expiresAtMillis,
       reactions: {},
       pollQuestion: kind === "poll" ? textBody : "",
       pollOptions,
+      pollAllowMultiple: kind === "poll" ? Boolean(body.pollAllowMultiple) : false,
+      pollAnonymous: kind === "poll" ? Boolean(body.pollAnonymous) : false,
+      pollExpiresAt: kind === "poll" && Number(body.pollExpiresAt) > now ? Number(body.pollExpiresAt) : 0,
       pollVoterMap: {},
       createdAt: now,
       updatedAt: now,
     };
     await store.insert("messages", msg);
+    const preview = (msg.viewOnce ? "① " : "") + (msg.body || kind).slice(0, 120);
     await store.replace("conversations", convId, (prev) => ({
       ...prev,
-      lastMessageText: textBody.slice(0, 120),
+      lastMessageText: preview,
       lastMessageSenderUid: uid,
       lastMessageKind: kind,
       unreadCount: (prev.unreadCount || 0) + 1,
@@ -332,7 +448,7 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
     }));
     store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
     store.notify("conversations", { targetUids: conv.memberUids });
-    return sendJson(res, 201, { item: msg });
+    return sendJson(res, 201, { item: sanitizeMessageForViewer(msg, uid) });
   }
 
   const msgPatchMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages\/([^/]+)$/);
@@ -359,18 +475,61 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       if (typeof body.pinnedFlag === "boolean") {
         next.pinnedFlag = body.pinnedFlag;
       }
+      if (typeof body.starred === "boolean" && !prev.viewOnce) {
+        const stars = new Set(prev.starredBy || []);
+        if (body.starred) stars.add(uid);
+        else stars.delete(uid);
+        next.starredBy = Array.from(stars);
+      }
+      if (typeof body.kept === "boolean" && !prev.viewOnce) {
+        const kept = new Set(prev.keptBy || []);
+        if (body.kept) kept.add(uid);
+        else kept.delete(uid);
+        next.keptBy = Array.from(kept);
+      }
       if (body.deletedForAll === true) {
         next.deletedForAll = true;
         next.body = "";
+        next.mediaId = "";
       }
       if (typeof body.body === "string") {
-        next.body = cleanString(body.body, 2000, prev.body);
+        next.body = cleanString(body.body, 4000, prev.body);
         next.editedFlag = true;
+        next.editedAt = Date.now();
       }
       return next;
     });
     store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
-    return sendJson(res, 200, { item: updated });
+    return sendJson(res, 200, { item: sanitizeMessageForViewer(updated, uid) });
+  }
+
+  const msgPollEditMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages\/([^/]+)\/poll$/);
+  if (msgPollEditMatch && req.method === "PATCH") {
+    const convId = decodeURIComponent(msgPollEditMatch[1]);
+    const msgId = decodeURIComponent(msgPollEditMatch[2]);
+    const conv = store.findById("conversations", convId);
+    const msg = store.findById("messages", msgId);
+    if (!conv || !msg || msg.conversationId !== convId || msg.kind !== "poll") {
+      return sendJson(res, 404, { error: "الاستطلاع غير موجود." });
+    }
+    if (msg.senderUid !== uid && !userIsAdmin) {
+      return sendJson(res, 403, { error: "يمكن لمنشئ الاستطلاع فقط تعديله." });
+    }
+    if (Date.now() - (msg.createdAt || 0) > 15 * 60 * 1000) {
+      return sendJson(res, 400, { error: "انتهت مهلة تعديل سؤال الاستطلاع (15 دقيقة)." });
+    }
+    const body = await readJson(req);
+    const newQ = cleanString(body.pollQuestion, 300, msg.pollQuestion);
+    const updated = await store.replace("messages", msgId, (prev) => ({
+      ...prev,
+      pollQuestion: newQ,
+      body: newQ,
+      editedFlag: true,
+      editedAt: Date.now(),
+      updatedAt: Date.now(),
+    }));
+    store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
+    return sendJson(res, 200, { item: sanitizeMessageForViewer(updated, uid) });
   }
 
   const msgReactMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages\/([^/]+)\/react$/);
@@ -391,7 +550,7 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       return { ...prev, reactions, updatedAt: Date.now() };
     });
     store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
-    return sendJson(res, 200, { item: updated });
+    return sendJson(res, 200, { item: sanitizeMessageForViewer(updated, uid) });
   }
 
   const msgVoteMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages\/([^/]+)\/vote$/);
@@ -403,18 +562,30 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
     if (!conv || !msg || msg.conversationId !== convId || !conv.memberUids.includes(uid)) {
       return sendJson(res, 404, { error: "الاستطلاع غير موجود." });
     }
+    if (msg.pollExpiresAt && Date.now() > msg.pollExpiresAt) {
+      return sendJson(res, 400, { error: "انتهى وقت التصويت في هذا الاستطلاع." });
+    }
     const body = await readJson(req);
     const optionIndex = Number(body.optionIndex);
     if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= (msg.pollOptions || []).length) {
       return sendJson(res, 400, { error: "خيار غير صالح." });
     }
-    const updated = await store.replace("messages", msgId, (prev) => ({
-      ...prev,
-      pollVoterMap: { ...(prev.pollVoterMap || {}), [uid]: String(optionIndex) },
-      updatedAt: Date.now(),
-    }));
+    const optStr = String(optionIndex);
+    const updated = await store.replace("messages", msgId, (prev) => {
+      const voterMap = { ...(prev.pollVoterMap || {}) };
+      if (prev.pollAllowMultiple) {
+        const cur = new Set(String(voterMap[uid] || "").split(",").filter(Boolean));
+        if (cur.has(optStr)) cur.delete(optStr);
+        else cur.add(optStr);
+        if (cur.size === 0) delete voterMap[uid];
+        else voterMap[uid] = Array.from(cur).sort().join(",");
+      } else {
+        voterMap[uid] = optStr;
+      }
+      return { ...prev, pollVoterMap: voterMap, updatedAt: Date.now() };
+    });
     store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
-    return sendJson(res, 200, { item: updated });
+    return sendJson(res, 200, { item: sanitizeMessageForViewer(updated, uid) });
   }
 
   // ---- Invites ----
@@ -435,14 +606,40 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       return sendJson(res, 200, { targetType: "community", targetId: comm.id });
     }
 
+    const existingConv = store.findById("conversations", inv.targetId);
+    if (!existingConv) return sendJson(res, 404, { error: "المجموعة غير موجودة." });
+    if (existingConv.memberUids.includes(uid)) {
+      return sendJson(res, 200, { targetType: "group", targetId: existingConv.id, pending: false });
+    }
+    if (existingConv.requireApproval && !userIsAdmin) {
+      const jr = await store.upsert(
+        "joinRequests",
+        (r) => r.conversationId === existingConv.id && r.requesterUid === uid && r.status === "pending",
+        () => ({
+          id: newId("jreq"),
+          conversationId: existingConv.id,
+          requesterUid: uid,
+          requesterName: authCtx.user.displayName || "User",
+          status: "pending",
+          createdAt: Date.now(),
+        })
+      );
+      store.notify("conversations", { targetUids: existingConv.adminUids });
+      return sendJson(res, 202, {
+        targetType: "group",
+        targetId: existingConv.id,
+        pending: true,
+        requestId: jr.id,
+        message: "تم إرسال طلب الانضمام للمشرفين بانتظار الموافقة.",
+      });
+    }
     const conv = await store.replace("conversations", inv.targetId, (prev) => ({
       ...prev,
       memberUids: Array.from(new Set([...(prev.memberUids || []), uid])),
       updatedAt: Date.now(),
     }));
-    if (!conv) return sendJson(res, 404, { error: "المجموعة غير موجودة." });
     store.notify("conversations", { targetUids: conv.memberUids });
-    return sendJson(res, 200, { targetType: "group", targetId: conv.id });
+    return sendJson(res, 200, { targetType: "group", targetId: conv.id, pending: false });
   }
 
   if (pathname === "/api/invites/email" && req.method === "POST") {
@@ -660,11 +857,22 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
     return sendJson(res, 200, { ok: true });
   }
 
-  // ---- Statuses ----
+  // ---- Statuses (with expiry, group statuses, audience filtering & media) ----
   if (pathname === "/api/statuses" && req.method === "GET") {
     const now = Date.now();
+    const myConvIds = new Set(
+      store.filter("conversations", (c) => Array.isArray(c.memberUids) && c.memberUids.includes(uid)).map((c) => c.id)
+    );
     const items = store
-      .filter("statuses", (s) => s.activeFlag !== false && (!s.expiresAtMillis || s.expiresAtMillis > now))
+      .filter("statuses", (s) => {
+        if (s.activeFlag === false) return false;
+        if (s.expiresAtMillis && s.expiresAtMillis <= now) return false;
+        if (s.authorUid === uid || userIsAdmin) return true;
+        if (s.groupId) return myConvIds.has(s.groupId);
+        if (s.privacy === "nobody") return false;
+        if (Array.isArray(s.allowedUids) && s.allowedUids.length > 0 && !s.allowedUids.includes(uid)) return false;
+        return true;
+      })
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     return sendJson(res, 200, { items });
   }
@@ -672,15 +880,24 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
   if (pathname === "/api/statuses" && req.method === "POST") {
     const body = await readJson(req);
     const caption = cleanString(body.caption, 400, "");
-    if (!caption) return sendJson(res, 400, { error: "أدخل نص الحالة." });
+    const mediaId = cleanString(body.mediaId, 80, "");
+    if (!caption && !mediaId) return sendJson(res, 400, { error: "أدخل نص الحالة أو أرفق وسائط." });
+    const groupId = cleanString(body.groupId, 80, "");
+    if (groupId) {
+      const g = store.findById("conversations", groupId);
+      if (!g || !g.memberUids.includes(uid)) return sendJson(res, 403, { error: "غير عضو في هذه المجموعة." });
+    }
     const now = Date.now();
     const status = {
       id: newId("sts"),
       authorUid: uid,
       authorName: cleanString(body.authorName, 60, authCtx.user.displayName),
       caption,
+      mediaId,
+      groupId,
       bgColorHex: safeColorHex(body.bgColorHex, "#0B3F36"),
-      privacy: ["everyone", "contacts", "nobody"].includes(body.privacy) ? body.privacy : "everyone",
+      privacy: ["everyone", "contacts", "nobody", "only", "group"].includes(body.privacy) ? body.privacy : "contacts",
+      allowedUids: Array.isArray(body.allowedUids) ? body.allowedUids.filter((x) => typeof x === "string") : [],
       viewerUids: [uid],
       reactionCount: 0,
       activeFlag: true,
@@ -689,6 +906,9 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       updatedAt: now,
     };
     await store.insert("statuses", status);
+    if (mediaId) {
+      await store.replace("media", mediaId, (prev) => ({ ...prev, statusId: status.id }));
+    }
     store.notify("statuses");
     return sendJson(res, 201, { item: status });
   }

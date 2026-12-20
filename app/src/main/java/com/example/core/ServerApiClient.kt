@@ -41,6 +41,9 @@ data class ServerHealth(
     val brevoSenderName: String = "ShinraChat",
     val livekitConfigured: Boolean = false,
     val livekitUrl: String = "",
+    val mediaUploadsEnabled: Boolean = true,
+    val e2eeImplemented: Boolean = false,
+    val fcmPushEnabled: Boolean = false,
     val hasAdmin: Boolean = false,
     val latencyMs: Long = 0L,
     val errorMessage: String = ""
@@ -254,6 +257,9 @@ class ServerApiClient(
                     brevoSenderName = json.optString("brevoSenderName", "ShinraChat"),
                     livekitConfigured = json.optBoolean("livekitConfigured", false),
                     livekitUrl = json.optString("livekitUrl", ""),
+                    mediaUploadsEnabled = json.optBoolean("mediaUploadsEnabled", true),
+                    e2eeImplemented = json.optBoolean("e2eeImplemented", false),
+                    fcmPushEnabled = json.optBoolean("fcmPushEnabled", false),
                     hasAdmin = json.optBoolean("hasAdmin", false),
                     latencyMs = latency
                 )
@@ -280,6 +286,84 @@ class ServerApiClient(
 
     suspend fun deleteJson(path: String, requireAuth: Boolean = true): JSONObject =
         requestJson("DELETE", path, null, requireAuth)
+
+    suspend fun deleteJsonWithBody(path: String, body: JSONObject, requireAuth: Boolean = true): JSONObject =
+        requestJson("DELETE", path, body, requireAuth)
+
+    suspend fun putJson(path: String, body: JSONObject = JSONObject(), requireAuth: Boolean = true): JSONObject =
+        requestJson("PUT", path, body, requireAuth)
+
+    suspend fun uploadBinaryMedia(
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+        conversationId: String = "",
+        viewOnce: Boolean = false,
+        durationMs: Long = 0L
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val token = _session.value.token
+        if (token.isBlank()) throw ServerApiException(401, "يجب تسجيل الدخول أولاً.")
+        val safeName = encodeSegment(fileName.ifBlank { "file" })
+        val safeMime = mimeType.ifBlank { "application/octet-stream" }
+        val url = buildString {
+            append("${_baseUrl.value}/api/media/upload")
+            append("?fileName=").append(safeName)
+            append("&mimeType=").append(encodeSegment(safeMime))
+            if (conversationId.isNotBlank()) append("&conversationId=").append(encodeSegment(conversationId))
+            if (viewOnce) append("&viewOnce=true")
+            if (durationMs > 0L) append("&durationMs=").append(durationMs)
+        }
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $token")
+            .post(bytes.toRequestBody(safeMime.toMediaType()))
+            .build()
+        try {
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+                if (!resp.isSuccessful) {
+                    throw ServerApiException(resp.code, json.optString("error").ifBlank { "Upload HTTP ${resp.code}" })
+                }
+                json
+            }
+        } catch (e: ServerApiException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ServerApiException(0, e.localizedMessage ?: "Media upload failed")
+        }
+    }
+
+    suspend fun downloadMediaBytes(mediaId: String): Pair<ByteArray, String> = withContext(Dispatchers.IO) {
+        val token = _session.value.token
+        if (token.isBlank()) throw ServerApiException(401, "يجب تسجيل الدخول أولاً.")
+        val req = Request.Builder()
+            .url("${_baseUrl.value}/api/media/${encodeSegment(mediaId)}")
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        try {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val raw = resp.body?.string().orEmpty()
+                    val msg = runCatching { JSONObject(raw).optString("error") }.getOrDefault("")
+                        .ifBlank { "Media HTTP ${resp.code}" }
+                    throw ServerApiException(resp.code, msg)
+                }
+                val contentType = resp.header("Content-Type", "application/octet-stream").orEmpty()
+                val bytes = resp.body?.bytes() ?: ByteArray(0)
+                bytes to contentType
+            }
+        } catch (e: ServerApiException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ServerApiException(0, e.localizedMessage ?: "Media download failed")
+        }
+    }
 
     private suspend fun requestJson(
         method: String,

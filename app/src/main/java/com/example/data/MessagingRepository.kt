@@ -78,21 +78,56 @@ class MessagingRepository(private val api: ServerApiClient) {
         replyToId: String? = null,
         replyToPreview: String? = null,
         pollQuestion: String? = null,
-        pollOptions: List<String>? = null
+        pollOptions: List<String>? = null,
+        clientMessageId: String = "",
+        mediaId: String = "",
+        voiceDurationMs: Long = 0L,
+        viewOnce: Boolean = false,
+        forwarded: Boolean = false,
+        pollAllowMultiple: Boolean = false,
+        pollAnonymous: Boolean = false,
+        pollExpiresAt: Long = 0L
     ): Result<Unit> = runCatching {
         val encId = ServerApiClient.encodeSegment(conversation.id)
         val opts = JSONArray()
         pollOptions?.forEach { opts.put(it) }
-        api.postJson(
-            "/api/conversations/$encId/messages",
-            JSONObject()
-                .put("senderName", senderName)
-                .put("body", body)
-                .put("kind", kind)
-                .put("replyToMessageId", replyToId.orEmpty())
-                .put("replyToPreview", replyToPreview.orEmpty())
-                .put("pollQuestion", pollQuestion.orEmpty())
-                .put("pollOptions", opts)
+        val payload = JSONObject()
+            .put("senderName", senderName)
+            .put("body", body)
+            .put("kind", kind)
+            .put("replyToMessageId", replyToId.orEmpty())
+            .put("replyToPreview", replyToPreview.orEmpty())
+            .put("pollQuestion", pollQuestion.orEmpty())
+            .put("pollOptions", opts)
+            .put("forwarded", forwarded)
+            .put("viewOnce", viewOnce)
+            .put("pollAllowMultiple", pollAllowMultiple)
+            .put("pollAnonymous", pollAnonymous)
+        if (clientMessageId.isNotBlank()) payload.put("clientMessageId", clientMessageId)
+        if (mediaId.isNotBlank()) payload.put("mediaId", mediaId)
+        if (voiceDurationMs > 0L) payload.put("voiceDurationMs", voiceDurationMs)
+        if (pollExpiresAt > 0L) payload.put("pollExpiresAt", pollExpiresAt)
+        api.postJson("/api/conversations/$encId/messages", payload)
+    }.map { }
+
+    suspend fun toggleStarMessage(conversationId: String, messageId: String, starred: Boolean): Result<Unit> = runCatching {
+        api.patchJson(
+            "/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/messages/${ServerApiClient.encodeSegment(messageId)}",
+            JSONObject().put("starred", starred)
+        )
+    }.map { }
+
+    suspend fun toggleKeepMessage(conversationId: String, messageId: String, kept: Boolean): Result<Unit> = runCatching {
+        api.patchJson(
+            "/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/messages/${ServerApiClient.encodeSegment(messageId)}",
+            JSONObject().put("kept", kept)
+        )
+    }.map { }
+
+    suspend fun editPollQuestion(conversationId: String, messageId: String, newQuestion: String): Result<Unit> = runCatching {
+        api.patchJson(
+            "/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/messages/${ServerApiClient.encodeSegment(messageId)}/poll",
+            JSONObject().put("pollQuestion", newQuestion.trim())
         )
     }.map { }
 
@@ -150,14 +185,23 @@ class MessagingRepository(private val api: ServerApiClient) {
         conversationId: String,
         disappearingHours: Long,
         onlyAdminsPost: Boolean,
-        description: String
+        description: String,
+        requireApproval: Boolean? = null,
+        onlyAdminsAddMembers: Boolean? = null,
+        allowAllMentionAdminsOnly: Boolean? = null,
+        title: String? = null
     ): Result<Unit> = runCatching {
+        val payload = JSONObject()
+            .put("disappearingHours", disappearingHours)
+            .put("onlyAdminsPost", onlyAdminsPost)
+            .put("description", description.trim())
+        requireApproval?.let { payload.put("requireApproval", it) }
+        onlyAdminsAddMembers?.let { payload.put("onlyAdminsAddMembers", it) }
+        allowAllMentionAdminsOnly?.let { payload.put("allowAllMentionAdminsOnly", it) }
+        if (!title.isNullOrBlank()) payload.put("title", title.trim())
         api.patchJson(
             "/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/settings",
-            JSONObject()
-                .put("disappearingHours", disappearingHours)
-                .put("onlyAdminsPost", onlyAdminsPost)
-                .put("description", description.trim())
+            payload
         )
     }.map { }
 

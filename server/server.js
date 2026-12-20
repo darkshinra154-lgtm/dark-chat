@@ -17,6 +17,8 @@ const {
   isUserAdmin,
 } = require("./lib/authRoutes");
 const { handleAppRoutes } = require("./lib/appRoutes");
+const { handleMediaRoutes } = require("./lib/mediaRoutes");
+const { handleGroupFeatureRoutes } = require("./lib/groupFeatureRoutes");
 const { renderDashboardHtml } = require("./lib/dashboard");
 
 const HOST = process.env.HOST || "0.0.0.0";
@@ -163,6 +165,9 @@ function createDarkChatServer(dataDir = DATA_DIR) {
           brevoSenderName: getBrevoSenderName(),
           livekitConfigured: isLiveKitConfigured(),
           livekitUrl: getLiveKitUrl(),
+          mediaUploadsEnabled: true,
+          e2eeImplemented: false,
+          fcmPushEnabled: false,
           hasAdmin: hasAnyAdmin(store),
           uptimeSec: Math.floor(process.uptime()),
           stats: store.stats(),
@@ -192,6 +197,17 @@ function createDarkChatServer(dataDir = DATA_DIR) {
         return;
       }
 
+      if (pathname.startsWith("/api/media")) {
+        return await handleMediaRoutes({
+          store,
+          req,
+          res,
+          pathname,
+          sendJson,
+          authCtx,
+        });
+      }
+
       if (pathname.startsWith("/api/auth/") || pathname === "/api/me") {
         const handled = await handleAuthRoutes({
           store,
@@ -206,6 +222,16 @@ function createDarkChatServer(dataDir = DATA_DIR) {
       }
 
       if (pathname.startsWith("/api/")) {
+        const handledExt = await handleGroupFeatureRoutes({
+          store,
+          req,
+          res,
+          pathname,
+          readJson,
+          sendJson,
+          authCtx,
+        });
+        if (handledExt !== false) return;
         return await handleAppRoutes({
           store,
           req,

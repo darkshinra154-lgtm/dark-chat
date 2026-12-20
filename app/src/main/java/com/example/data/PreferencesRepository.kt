@@ -29,6 +29,8 @@ class PreferencesRepository(private val context: Context) {
         val AUTH_USER_ID = stringPreferencesKey("auth_user_id")
         val AUTH_EMAIL = stringPreferencesKey("auth_email")
         val AUTH_IS_ADMIN = booleanPreferencesKey("auth_is_admin")
+        val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+        val LOCKED_CHAT_IDS = stringPreferencesKey("locked_chat_ids")
     }
 
     val themeMode: Flow<ThemeMode> = context.darkChatDataStore.data.map { prefs ->
@@ -69,6 +71,14 @@ class PreferencesRepository(private val context: Context) {
             email = prefs[Keys.AUTH_EMAIL].orEmpty(),
             isAdmin = prefs[Keys.AUTH_IS_ADMIN] ?: false
         )
+    }
+
+    val appLockPinHash: Flow<String> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.APP_LOCK_PIN_HASH].orEmpty()
+    }
+
+    val lockedChatIds: Flow<Set<String>> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.LOCKED_CHAT_IDS].orEmpty().split(",").filter { it.isNotBlank() }.toSet()
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -123,6 +133,19 @@ class PreferencesRepository(private val context: Context) {
             prefs.remove(Keys.AUTH_USER_ID)
             prefs.remove(Keys.AUTH_EMAIL)
             prefs.remove(Keys.AUTH_IS_ADMIN)
+        }
+    }
+
+    suspend fun setAppLockPinHash(hash: String) {
+        context.darkChatDataStore.edit { prefs ->
+            if (hash.isBlank()) prefs.remove(Keys.APP_LOCK_PIN_HASH)
+            else prefs[Keys.APP_LOCK_PIN_HASH] = hash
+        }
+    }
+
+    suspend fun setLockedChatIds(ids: Set<String>) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.LOCKED_CHAT_IDS] = ids.joinToString(",")
         }
     }
 }

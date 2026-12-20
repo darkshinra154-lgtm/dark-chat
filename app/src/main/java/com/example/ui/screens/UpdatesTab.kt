@@ -27,15 +27,18 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
 import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -68,8 +71,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.rememberCoroutineScope
 import com.example.data.Channel
 import com.example.data.ChannelPost
+import com.example.data.ChannelStats
 import com.example.data.StatusUpdate
 import com.example.data.UiState
 import com.example.ui.components.EmptyStateCard
@@ -79,6 +84,7 @@ import com.example.ui.components.formatTimestamp
 import com.example.ui.components.parseHexColor
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.DarkChatThemeDefaults
+import kotlinx.coroutines.launch
 import kotlin.math.max
 
 @Composable
@@ -96,7 +102,9 @@ fun UpdatesTab(
     onPublishPost: (String, String) -> Unit,
     onReactPost: (String, String) -> Unit,
     onDeletePost: (String, String) -> Unit,
-    onReportChannel: (Channel) -> Unit
+    onReportChannel: (Channel) -> Unit,
+    onLoadChannelStats: suspend (String) -> Result<ChannelStats> = { Result.failure(Exception("Unavailable")) },
+    onTogglePinPost: (channelId: String, postId: String, pinned: Boolean) -> Unit = { _, _, _ -> }
 ) {
     val strings = LocalStrings.current
     val statuses = (statusesState as? UiState.Success)?.data ?: emptyList()
@@ -116,6 +124,8 @@ fun UpdatesTab(
             onPublishPost = { body -> onPublishPost(selectedChannel.id, body) },
             onReactPost = { postId -> onReactPost(selectedChannel.id, postId) },
             onDeletePost = { postId -> onDeletePost(selectedChannel.id, postId) },
+            onTogglePinPost = { postId, pinned -> onTogglePinPost(selectedChannel.id, postId, pinned) },
+            onLoadStats = { onLoadChannelStats(selectedChannel.id) },
             onReport = { onReportChannel(selectedChannel) }
         )
         return
@@ -456,12 +466,19 @@ private fun ChannelDetailView(
     onPublishPost: (String) -> Unit,
     onReactPost: (String) -> Unit,
     onDeletePost: (String) -> Unit,
+    onTogglePinPost: (String, Boolean) -> Unit,
+    onLoadStats: suspend () -> Result<ChannelStats>,
     onReport: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    val isAr = strings.filterAll == "الكل"
     val isChannelAdmin = currentUserId in channel.adminUids
     val isFollowing = currentUserId in channel.followerUids
     var newPostText by remember { mutableStateOf("") }
+    var showStatsDialog by remember { mutableStateOf(false) }
+    var stats by remember { mutableStateOf<ChannelStats?>(null) }
+    var statsError by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
@@ -482,6 +499,20 @@ private fun ChannelDetailView(
                         }
                     }
                     Text("${channel.followerCount} ${strings.followersLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (isChannelAdmin) {
+                    IconButton(onClick = {
+                        showStatsDialog = true
+                        stats = null
+                        statsError = null
+                        scope.launch {
+                            onLoadStats()
+                                .onSuccess { stats = it }
+                                .onFailure { statsError = it.localizedMessage }
+                        }
+                    }) {
+                        Icon(Icons.Outlined.Analytics, contentDescription = if (isAr) "الإحصاءات" else "Stats")
+                    }
                 }
                 IconButton(onClick = onReport) {
                     Icon(Icons.Outlined.Flag, contentDescription = strings.report)
@@ -506,13 +537,23 @@ private fun ChannelDetailView(
                             EmptyStateCard(title = channel.name, subtitle = channel.description.ifBlank { strings.postHint }, icon = Icons.Outlined.Campaign)
                         }
                     } else {
-                        items(postsState.data, key = { it.id }) { post ->
+                        items(postsState.data.sortedByDescending { it.pinnedFlag }, key = { it.id }) { post ->
                             Card(
                                 shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                border = BorderStroke(
+                                    if (post.pinnedFlag) 1.5.dp else 1.dp,
+                                    if (post.pinnedFlag) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                )
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
+                                    if (post.pinnedFlag) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(Icons.Rounded.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                            Text(if (isAr) "منشور مثبت" else "Pinned Post", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                    }
                                     Text(post.body, style = MaterialTheme.typography.bodyLarge)
                                     Spacer(Modifier.height(8.dp))
                                     Row(
@@ -523,6 +564,14 @@ private fun ChannelDetailView(
                                         Text(formatTimestamp(post.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             if (isChannelAdmin) {
+                                                IconButton(onClick = { onTogglePinPost(post.id, !post.pinnedFlag) }) {
+                                                    Icon(
+                                                        if (post.pinnedFlag) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
+                                                        contentDescription = if (post.pinnedFlag) strings.unpin else strings.pin,
+                                                        tint = if (post.pinnedFlag) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
                                                 IconButton(onClick = { onDeletePost(post.id) }) {
                                                     Icon(Icons.Outlined.Delete, contentDescription = strings.delete, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                                 }
@@ -579,5 +628,28 @@ private fun ChannelDetailView(
                 }
             }
         }
+    }
+
+    if (showStatsDialog) {
+        AlertDialog(
+            onDismissRequest = { showStatsDialog = false },
+            title = { Text(if (isAr) "إحصاءات القناة (بدون بيانات المتابعين)" else "Channel Stats (Aggregate Only)") },
+            text = {
+                val st = stats
+                when {
+                    statsError != null -> Text(statsError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    st == null -> Text(if (isAr) "جاري التحميل..." else "Loading...")
+                    else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${if (isAr) "المتابعون" else "Followers"}: ${st.followerCount}", style = MaterialTheme.typography.bodyLarge)
+                        Text("${if (isAr) "المنشورات" else "Posts"}: ${st.postCount}", style = MaterialTheme.typography.bodyLarge)
+                        Text("${if (isAr) "المثبتة" else "Pinned"}: ${st.pinnedPostCount}", style = MaterialTheme.typography.bodyLarge)
+                        Text("${if (isAr) "إجمالي التفاعلات" else "Total Reactions"}: ${st.totalReactions}", style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStatsDialog = false }) { Text(strings.close) }
+            }
+        )
     }
 }

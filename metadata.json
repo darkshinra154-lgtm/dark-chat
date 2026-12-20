@@ -1,6 +1,6 @@
 {
   "name": "Dark Chat",
-  "description": "Advanced Firebase messaging app with Arabic RTL & English LTR, chats, groups, communities, channels, statuses, privacy, reports, in-app admin center, and CodeAssist Java/XML blueprint.",
+  "description": "Dark Chat messaging app with Arabic RTL & English LTR, self-hosted Node.js JSON server (Termux-ready), Brevo OTP/reset emails, LiveKit call tokens & signaling, real media uploads, voice messages, view-once, groups, events, channels, communities, statuses, linked devices, and admin moderation.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

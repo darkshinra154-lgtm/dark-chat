@@ -8,20 +8,31 @@ import com.example.data.AdminLog
 import com.example.data.AuthProfileRepository
 import com.example.data.BlockedUser
 import com.example.data.CallLog
+import com.example.data.CallSignal
 import com.example.data.Channel
 import com.example.data.ChannelPost
+import com.example.data.ChannelStats
+import com.example.data.ChatEvent
 import com.example.data.ChatMessage
 import com.example.data.Community
 import com.example.data.CommunityChannelRepository
 import com.example.data.Conversation
+import com.example.data.GlobalSearchResult
+import com.example.data.GroupAndMediaRepository
+import com.example.data.GroupMemberInfo
+import com.example.data.JoinRequest
+import com.example.data.LinkChallenge
 import com.example.data.LinkedDevice
 import com.example.data.MessagingRepository
 import com.example.data.ModerationReport
 import com.example.data.ModerationRepository
 import com.example.data.PublicProfile
 import com.example.data.StatusUpdate
+import com.example.data.TypingEntry
 import com.example.data.UiState
 import com.example.data.UserProfile
+import com.example.data.VoiceChatState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -35,7 +46,19 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.UUID
+
+data class PendingOutboxItem(
+    val clientMessageId: String,
+    val conversation: Conversation,
+    val body: String,
+    val kind: String = "text",
+    val replyToId: String? = null,
+    val replyToPreview: String? = null,
+    val error: String = ""
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DarkChatViewModel(
@@ -43,7 +66,8 @@ class DarkChatViewModel(
     private val profileRepo: AuthProfileRepository,
     private val messagingRepo: MessagingRepository,
     private val communityRepo: CommunityChannelRepository,
-    private val moderationRepo: ModerationRepository
+    private val moderationRepo: ModerationRepository,
+    private val groupMediaRepo: GroupAndMediaRepository
 ) : ViewModel() {
 
     private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -72,6 +96,15 @@ class DarkChatViewModel(
     private val _activeCall = MutableStateFlow<ActiveCallState?>(null)
     val activeCall: StateFlow<ActiveCallState?> = _activeCall.asStateFlow()
 
+    private val _activeIncomingCall = MutableStateFlow<CallSignal?>(null)
+    val activeIncomingCall: StateFlow<CallSignal?> = _activeIncomingCall.asStateFlow()
+
+    private val _typingEntries = MutableStateFlow<List<TypingEntry>>(emptyList())
+    val typingEntries: StateFlow<List<TypingEntry>> = _typingEntries.asStateFlow()
+
+    private val _failedOutbox = MutableStateFlow<List<PendingOutboxItem>>(emptyList())
+    val failedOutbox: StateFlow<List<PendingOutboxItem>> = _failedOutbox.asStateFlow()
+
     private val _retryTrigger = MutableStateFlow(0)
 
     fun retryAll() {
@@ -87,6 +120,26 @@ class DarkChatViewModel(
             profileRepo.ensureUserProfileExists()
                 .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Profile sync failed") }
             _isAdmin.value = profileRepo.checkIsAdmin()
+        }
+        // Lightweight polling for active incoming call signals and typing indicators
+        viewModelScope.launch {
+            while (isActive) {
+                runCatching {
+                    val calls = groupMediaRepo.fetchActiveCallSignals()
+                    val incoming = calls.firstOrNull {
+                        it.calleeUid == currentUserId && it.status == "ringing"
+                    }
+                    _activeIncomingCall.value = incoming
+                }
+                val convId = _activeConversationId.value
+                if (!convId.isNullOrBlank()) {
+                    _typingEntries.value = groupMediaRepo.fetchTypingEntries(convId)
+                        .filter { it.userId != currentUserId && it.state != "idle" }
+                } else {
+                    _typingEntries.value = emptyList()
+                }
+                delay(3000L)
+            }
         }
     }
 
@@ -308,8 +361,17 @@ class DarkChatViewModel(
         replyToId: String? = null,
         replyToPreview: String? = null,
         pollQuestion: String? = null,
-        pollOptions: List<String>? = null
+        pollOptions: List<String>? = null,
+        mediaId: String = "",
+        voiceDurationMs: Long = 0L,
+        viewOnce: Boolean = false,
+        forwarded: Boolean = false,
+        pollAllowMultiple: Boolean = false,
+        pollAnonymous: Boolean = false,
+        pollExpiresAt: Long = 0L,
+        existingClientMsgId: String = ""
     ) {
+        val clientId = existingClientMsgId.ifBlank { UUID.randomUUID().toString() }
         viewModelScope.launch {
             messagingRepo.sendMessage(
                 conversation = conversation,
@@ -319,8 +381,123 @@ class DarkChatViewModel(
                 replyToId = replyToId,
                 replyToPreview = replyToPreview,
                 pollQuestion = pollQuestion,
-                pollOptions = pollOptions
-            ).onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Send failed") }
+                pollOptions = pollOptions,
+                clientMessageId = clientId,
+                mediaId = mediaId,
+                voiceDurationMs = voiceDurationMs,
+                viewOnce = viewOnce,
+                forwarded = forwarded,
+                pollAllowMultiple = pollAllowMultiple,
+                pollAnonymous = pollAnonymous,
+                pollExpiresAt = pollExpiresAt
+            ).onSuccess {
+                _failedOutbox.value = _failedOutbox.value.filterNot { it.clientMessageId == clientId }
+            }.onFailure { err ->
+                val msg = err.localizedMessage ?: "Send failed"
+                _toastMessage.tryEmit(msg)
+                if (kind == "text" && mediaId.isBlank()) {
+                    val already = _failedOutbox.value.any { it.clientMessageId == clientId }
+                    if (!already) {
+                        _failedOutbox.value = _failedOutbox.value + PendingOutboxItem(
+                            clientMessageId = clientId,
+                            conversation = conversation,
+                            body = body,
+                            kind = kind,
+                            replyToId = replyToId,
+                            replyToPreview = replyToPreview,
+                            error = msg
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun retryOutboxItem(item: PendingOutboxItem) {
+        _failedOutbox.value = _failedOutbox.value.filterNot { it.clientMessageId == item.clientMessageId }
+        sendMessage(
+            conversation = item.conversation,
+            body = item.body,
+            kind = item.kind,
+            replyToId = item.replyToId,
+            replyToPreview = item.replyToPreview,
+            existingClientMsgId = item.clientMessageId
+        )
+    }
+
+    fun dismissOutboxItem(clientMessageId: String) {
+        _failedOutbox.value = _failedOutbox.value.filterNot { it.clientMessageId == clientMessageId }
+    }
+
+    fun uploadAndSendMedia(
+        conversation: Conversation,
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+        kind: String,
+        viewOnce: Boolean = false,
+        durationMs: Long = 0L,
+        caption: String = "",
+        replyToId: String? = null,
+        replyToPreview: String? = null,
+        onDone: (Result<Unit>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val uploadRes = groupMediaRepo.uploadMedia(
+                bytes = bytes,
+                fileName = fileName,
+                mimeType = mimeType,
+                conversationId = conversation.id,
+                viewOnce = viewOnce,
+                durationMs = durationMs
+            )
+            uploadRes.onSuccess { uploaded ->
+                val displayBody = caption.ifBlank {
+                    when (kind) {
+                        "image" -> if (viewOnce) "📷 View Once Photo" else "📷 $fileName"
+                        "voice", "audio" -> "🎤 Voice message"
+                        else -> "📎 $fileName"
+                    }
+                }
+                sendMessage(
+                    conversation = conversation,
+                    body = displayBody,
+                    kind = kind,
+                    replyToId = replyToId,
+                    replyToPreview = replyToPreview,
+                    mediaId = uploaded.id,
+                    voiceDurationMs = durationMs,
+                    viewOnce = viewOnce
+                )
+                onDone(Result.success(Unit))
+            }.onFailure { err ->
+                _toastMessage.tryEmit(err.localizedMessage ?: "Media upload failed")
+                onDone(Result.failure(err))
+            }
+        }
+    }
+
+    suspend fun downloadMedia(mediaId: String): Result<Pair<ByteArray, String>> =
+        groupMediaRepo.downloadMedia(mediaId)
+
+    fun toggleStarMessage(conversationId: String, messageId: String, starred: Boolean) {
+        viewModelScope.launch {
+            messagingRepo.toggleStarMessage(conversationId, messageId, starred)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Star update failed") }
+        }
+    }
+
+    fun toggleKeepMessage(conversationId: String, messageId: String, kept: Boolean) {
+        viewModelScope.launch {
+            messagingRepo.toggleKeepMessage(conversationId, messageId, kept)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Keep update failed") }
+        }
+    }
+
+    fun editPollQuestion(conversationId: String, messageId: String, newQuestion: String) {
+        viewModelScope.launch {
+            messagingRepo.editPollQuestion(conversationId, messageId, newQuestion)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Poll edit failed") }
         }
     }
 
@@ -392,10 +569,23 @@ class DarkChatViewModel(
         disappearingHours: Long,
         onlyAdminsPost: Boolean,
         description: String,
-        successMsg: String
+        successMsg: String,
+        requireApproval: Boolean? = null,
+        onlyAdminsAddMembers: Boolean? = null,
+        allowAllMentionAdminsOnly: Boolean? = null,
+        title: String? = null
     ) {
         viewModelScope.launch {
-            messagingRepo.updateConversationSettings(conversationId, disappearingHours, onlyAdminsPost, description)
+            messagingRepo.updateConversationSettings(
+                conversationId = conversationId,
+                disappearingHours = disappearingHours,
+                onlyAdminsPost = onlyAdminsPost,
+                description = description,
+                requireApproval = requireApproval,
+                onlyAdminsAddMembers = onlyAdminsAddMembers,
+                allowAllMentionAdminsOnly = allowAllMentionAdminsOnly,
+                title = title
+            )
                 .onSuccess { _toastMessage.tryEmit(successMsg) }
                 .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Update failed") }
         }
@@ -660,4 +850,114 @@ class DarkChatViewModel(
                 }
         }
     }
+
+    // ---- Typing, Group Management, Events, Calls, Voice Chats, Link QR, Search, Channel Stats, Export/Delete ----
+    fun sendTypingState(conversationId: String, state: String) {
+        viewModelScope.launch { groupMediaRepo.sendTypingState(conversationId, state) }
+    }
+
+    suspend fun fetchGroupDetails(conversationId: String): Result<Triple<Conversation, List<GroupMemberInfo>, Int>> =
+        groupMediaRepo.fetchGroupDetails(conversationId)
+
+    suspend fun addGroupMember(conversationId: String, userId: String): Result<Unit> =
+        groupMediaRepo.addGroupMember(conversationId, userId)
+
+    suspend fun removeGroupMember(conversationId: String, userId: String): Result<Unit> =
+        groupMediaRepo.removeGroupMember(conversationId, userId)
+
+    suspend fun setMemberAdmin(conversationId: String, userId: String, isAdmin: Boolean): Result<Unit> =
+        groupMediaRepo.setMemberAdmin(conversationId, userId, isAdmin)
+
+    suspend fun setMyMemberTag(conversationId: String, tag: String): Result<String> =
+        groupMediaRepo.setMyMemberTag(conversationId, tag)
+
+    suspend fun rotateInviteCode(conversationId: String): Result<String> =
+        groupMediaRepo.rotateInviteCode(conversationId)
+
+    suspend fun fetchJoinRequests(conversationId: String): Result<List<JoinRequest>> =
+        groupMediaRepo.fetchJoinRequests(conversationId)
+
+    suspend fun decideJoinRequest(conversationId: String, requestId: String, approve: Boolean): Result<Unit> =
+        groupMediaRepo.decideJoinRequest(conversationId, requestId, approve)
+
+    suspend fun fetchConversationGallery(conversationId: String): Result<Pair<List<ChatMessage>, List<String>>> =
+        groupMediaRepo.fetchConversationGallery(conversationId)
+
+    suspend fun fetchEvents(conversationId: String): Result<List<ChatEvent>> =
+        groupMediaRepo.fetchEvents(conversationId)
+
+    suspend fun createEvent(
+        conversationId: String,
+        title: String,
+        desc: String,
+        location: String,
+        startsAt: Long,
+        allowGuests: Boolean
+    ): Result<ChatEvent> = groupMediaRepo.createEvent(conversationId, title, desc, location, startsAt, allowGuests)
+
+    suspend fun rsvpEvent(conversationId: String, eventId: String, status: String): Result<Unit> =
+        groupMediaRepo.rsvpEvent(conversationId, eventId, status)
+
+    suspend fun deleteEvent(conversationId: String, eventId: String): Result<Unit> =
+        groupMediaRepo.deleteEvent(conversationId, eventId)
+
+    fun startCallSignal(peerUid: String, peerName: String, callType: String, roomName: String) {
+        viewModelScope.launch {
+            groupMediaRepo.sendCallSignal(
+                action = "start",
+                peerUid = peerUid,
+                peerName = peerName,
+                callType = callType,
+                roomName = roomName
+            )
+        }
+    }
+
+    fun respondCallSignal(signal: CallSignal, action: String) {
+        viewModelScope.launch {
+            groupMediaRepo.sendCallSignal(
+                action = action,
+                signalId = signal.id,
+                peerUid = signal.callerUid,
+                peerName = signal.callerName,
+                callType = signal.callType,
+                roomName = signal.roomName
+            )
+            _activeIncomingCall.value = null
+            if (action == "accept") {
+                startLiveKitCall(signal.callerName.ifBlank { signal.peerName }, signal.callType, signal.roomName, signal.callerUid)
+            }
+        }
+    }
+
+    suspend fun fetchVoiceChat(conversationId: String): VoiceChatState? =
+        groupMediaRepo.fetchVoiceChat(conversationId)
+
+    suspend fun voiceChatAction(conversationId: String, action: String): Result<VoiceChatState?> =
+        groupMediaRepo.voiceChatAction(conversationId, action)
+
+    suspend fun createLinkChallenge(): Result<LinkChallenge> =
+        groupMediaRepo.createLinkChallenge()
+
+    suspend fun approveLinkCode(codeOrPayload: String): Result<String> =
+        groupMediaRepo.approveLinkCode(codeOrPayload)
+
+    suspend fun globalSearch(query: String): Result<GlobalSearchResult> =
+        groupMediaRepo.globalSearch(query)
+
+    suspend fun fetchChannelStats(channelId: String): Result<ChannelStats> =
+        groupMediaRepo.fetchChannelStats(channelId)
+
+    fun togglePinChannelPost(channelId: String, postId: String, pinned: Boolean) {
+        viewModelScope.launch {
+            groupMediaRepo.togglePinChannelPost(channelId, postId, pinned)
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Pin failed") }
+        }
+    }
+
+    suspend fun exportMyDataJson(): Result<String> =
+        groupMediaRepo.exportMyDataJson()
+
+    suspend fun deleteMyAccount(password: String): Result<String> =
+        groupMediaRepo.deleteMyAccount(password)
 }

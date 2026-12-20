@@ -83,6 +83,7 @@ import com.example.core.CrashGuard
 import com.example.core.ServerApiClient
 import com.example.data.AuthProfileRepository
 import com.example.data.CommunityChannelRepository
+import com.example.data.GroupAndMediaRepository
 import com.example.data.MessagingRepository
 import com.example.data.ModerationRepository
 import com.example.data.PreferencesRepository
@@ -105,13 +106,25 @@ import com.example.ui.screens.CallsTab
 import com.example.ui.screens.ChatDetailScreen
 import com.example.ui.screens.ChatsTab
 import com.example.ui.screens.CommunitiesTab
+import com.example.ui.screens.GlobalSearchDialog
 import com.example.ui.screens.GuestWorkspaceScreen
+import com.example.ui.screens.LockGateScreen
 import com.example.ui.screens.SettingsTab
 import com.example.ui.screens.UpdatesTab
+import com.example.ui.screens.VerifyPinDialog
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.DarkChatTheme
 import com.example.ui.theme.DarkChatThemeDefaults
 import com.example.ui.theme.ThemeMode
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -177,8 +190,11 @@ private fun DarkChatAppRoot() {
     val serverUrl by api.baseUrl.collectAsStateWithLifecycle()
     val session by api.session.collectAsStateWithLifecycle()
     val streamConnected by api.streamConnected.collectAsStateWithLifecycle()
+    val appLockPinHash by prefs.appLockPinHash.collectAsStateWithLifecycle(initialValue = "")
+    val lockedChatIds by prefs.lockedChatIds.collectAsStateWithLifecycle(initialValue = emptySet())
 
     var bootstrapped by remember { mutableStateOf(false) }
+    var appUnlocked by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(api) {
         onDispose { api.stopEventStream() }
@@ -202,12 +218,22 @@ private fun DarkChatAppRoot() {
                         CircularProgressIndicator()
                     }
                 }
+                session.isAuthenticated && appLockPinHash.isNotBlank() && !appUnlocked -> {
+                    LockGateScreen(
+                        expectedPinHash = appLockPinHash,
+                        isAr = language == AppLanguage.AR,
+                        onUnlocked = { appUnlocked = true }
+                    )
+                }
                 session.isAuthenticated -> {
                     key(session.userId, serverUrl) {
                         AuthenticatedAppShell(
                             currentUserId = session.userId,
                             api = api,
                             authRepo = authRepo,
+                            prefs = prefs,
+                            appLockPinHash = appLockPinHash,
+                            lockedChatIds = lockedChatIds,
                             serverUrl = serverUrl,
                             streamConnected = streamConnected,
                             themeMode = themeMode,
@@ -222,6 +248,7 @@ private fun DarkChatAppRoot() {
                                 scope.launch {
                                     authRepo.logout()
                                     prefs.clearSession()
+                                    appUnlocked = false
                                 }
                             }
                         )
@@ -288,6 +315,9 @@ private fun AuthenticatedAppShell(
     currentUserId: String,
     api: ServerApiClient,
     authRepo: AuthProfileRepository,
+    prefs: PreferencesRepository,
+    appLockPinHash: String,
+    lockedChatIds: Set<String>,
     serverUrl: String,
     streamConnected: Boolean,
     themeMode: ThemeMode,
@@ -300,6 +330,7 @@ private fun AuthenticatedAppShell(
     val strings = LocalStrings.current
     val isAr = language == AppLanguage.AR
     val extras = DarkChatThemeDefaults.colors
+    val shellScope = rememberCoroutineScope()
 
     val vm: DarkChatViewModel = viewModel(
         key = "${currentUserId}_$serverUrl",
@@ -310,7 +341,8 @@ private fun AuthenticatedAppShell(
                     profileRepo = authRepo,
                     messagingRepo = MessagingRepository(api),
                     communityRepo = CommunityChannelRepository(api),
-                    moderationRepo = ModerationRepository(api)
+                    moderationRepo = ModerationRepository(api),
+                    groupMediaRepo = GroupAndMediaRepository(api)
                 )
             }
         }
@@ -337,6 +369,9 @@ private fun AuthenticatedAppShell(
     val statusesState by vm.statuses.collectAsStateWithLifecycle()
     val callLogsState by vm.callLogs.collectAsStateWithLifecycle()
     val activeCall by vm.activeCall.collectAsStateWithLifecycle()
+    val activeIncomingCall by vm.activeIncomingCall.collectAsStateWithLifecycle()
+    val typingEntries by vm.typingEntries.collectAsStateWithLifecycle()
+    val failedOutbox by vm.failedOutbox.collectAsStateWithLifecycle()
     val myReports by vm.myReports.collectAsStateWithLifecycle()
     val isAdmin by vm.isAdmin.collectAsStateWithLifecycle()
     val adminUsersState by vm.adminUsers.collectAsStateWithLifecycle()
@@ -349,12 +384,55 @@ private fun AuthenticatedAppShell(
     var showQuickCreateSheet by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
     var showNewCallDialog by remember { mutableStateOf(false) }
+    var showGlobalSearch by remember { mutableStateOf(false) }
+    var showPinForLocked by remember { mutableStateOf(false) }
+    var showLockedFolderDialog by remember { mutableStateOf(false) }
     var activeDialogType by remember { mutableStateOf<QuickCreateType?>(null) }
     var pendingReport by remember { mutableStateOf<PendingReport?>(null) }
 
     val allConversations = (conversationsState as? UiState.Success)?.data ?: emptyList()
     val activeConversation = allConversations.firstOrNull { it.id == activeConversationId }
-    val totalUnreadChats = allConversations.count { it.unreadCount > 0 && !it.archivedFlag }
+    val totalUnreadChats = allConversations.count { it.unreadCount > 0 && !it.archivedFlag && it.id !in lockedChatIds }
+
+    // Incoming Call Signaling Prompt
+    activeIncomingCall?.let { incoming ->
+        AlertDialog(
+            onDismissRequest = { vm.respondCallSignal(incoming, "reject") },
+            title = {
+                Text(
+                    if (isAr) {
+                        if (incoming.callType == "video") "مكالمة فيديو واردة" else "مكالمة صوتية واردة"
+                    } else {
+                        if (incoming.callType == "video") "Incoming Video Call" else "Incoming Voice Call"
+                    }
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(incoming.callerName.ifBlank { incoming.peerName }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isAr) "غرفة: ${incoming.roomName} (بث الإشارة عبر الخادم، بدون WebRTC مدمج)"
+                        else "Room: ${incoming.roomName} (server signaling; native WebRTC not bundled)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { vm.respondCallSignal(incoming, "accept") }) {
+                    Text(if (isAr) "قبول" else "Accept")
+                }
+            },
+            dismissButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    onClick = { vm.respondCallSignal(incoming, "reject") }
+                ) {
+                    Text(if (isAr) "رفض" else "Decline")
+                }
+            }
+        )
+    }
 
     // Full-screen LiveKit Active Call Overlay
     activeCall?.let { call ->
@@ -436,7 +514,13 @@ private fun AuthenticatedAppShell(
                     onOpenReportDialog = {
                         pendingReport = PendingReport("user", "general_issue", "ShinraChat User", null)
                     },
-                    onSignOut = onSignedOut
+                    onSignOut = onSignedOut,
+                    appLockPinHash = appLockPinHash,
+                    onSaveAppLockPinHash = { hash -> shellScope.launch { prefs.setAppLockPinHash(hash) } },
+                    onCreateLinkChallenge = { vm.createLinkChallenge() },
+                    onApproveLinkCode = { code -> vm.approveLinkCode(code) },
+                    onExportDataJson = { vm.exportMyDataJson() },
+                    onDeleteAccount = { pw -> vm.deleteMyAccount(pw) }
                 )
             }
         }
@@ -465,16 +549,22 @@ private fun AuthenticatedAppShell(
                 isAr = isAr,
                 onBack = { vm.openConversation(null) },
                 onStartVoiceCall = {
-                    vm.startLiveKitCall(activeConversation.title, "voice", "chat-${activeConversation.id.takeLast(8)}")
+                    val peer = activeConversation.memberUids.firstOrNull { it != currentUserId }.orEmpty()
+                    val room = "chat-${activeConversation.id.takeLast(8)}"
+                    if (peer.isNotBlank()) vm.startCallSignal(peer, activeConversation.title, "voice", room)
+                    vm.startLiveKitCall(activeConversation.title, "voice", room, peer)
                 },
                 onStartVideoCall = {
-                    vm.startLiveKitCall(activeConversation.title, "video", "chat-${activeConversation.id.takeLast(8)}")
+                    val peer = activeConversation.memberUids.firstOrNull { it != currentUserId }.orEmpty()
+                    val room = "chat-${activeConversation.id.takeLast(8)}"
+                    if (peer.isNotBlank()) vm.startCallSignal(peer, activeConversation.title, "video", room)
+                    vm.startLiveKitCall(activeConversation.title, "video", room, peer)
                 },
                 onSendMessage = { body, kind, replyId, replyPreview ->
                     vm.sendMessage(activeConversation, body, kind, replyId, replyPreview)
                 },
                 onForwardMessage = { targetConv, body ->
-                    vm.sendMessage(targetConv, "↪ $body", "text")
+                    vm.sendMessage(targetConv, body, "text", forwarded = true)
                 },
                 onSendPoll = { q, opts ->
                     vm.sendMessage(activeConversation, q, "poll", pollQuestion = q, pollOptions = opts)
@@ -495,7 +585,59 @@ private fun AuthenticatedAppShell(
                         snippet = msg.body
                     )
                 },
-                onRetry = { vm.retryAll() }
+                onRetry = { vm.retryAll() },
+                directory = publicDirectory,
+                typingEntries = typingEntries,
+                failedOutbox = failedOutbox,
+                onRetryOutbox = { vm.retryOutboxItem(it) },
+                onDismissOutbox = { vm.dismissOutboxItem(it) },
+                onTypingState = { state -> vm.sendTypingState(activeConversation.id, state) },
+                onUploadMedia = { bytes, name, mime, kind, viewOnce, durMs ->
+                    vm.uploadAndSendMedia(activeConversation, bytes, name, mime, kind, viewOnce, durMs)
+                },
+                onDownloadMedia = { mediaId -> vm.downloadMedia(mediaId) },
+                onToggleStarMessage = { msgId, starred -> vm.toggleStarMessage(activeConversation.id, msgId, starred) },
+                onToggleKeepMessage = { msgId, kept -> vm.toggleKeepMessage(activeConversation.id, msgId, kept) },
+                onSendPollEnhanced = { q, opts, allowMulti, anon, expAt ->
+                    vm.sendMessage(
+                        conversation = activeConversation,
+                        body = q,
+                        kind = "poll",
+                        pollQuestion = q,
+                        pollOptions = opts,
+                        pollAllowMultiple = allowMulti,
+                        pollAnonymous = anon,
+                        pollExpiresAt = expAt
+                    )
+                },
+                onEditPollQuestion = { msgId, newQ -> vm.editPollQuestion(activeConversation.id, msgId, newQ) },
+                onLoadGroupDetails = { vm.fetchGroupDetails(activeConversation.id) },
+                onLoadJoinRequests = { vm.fetchJoinRequests(activeConversation.id) },
+                onDecideJoinRequest = { reqId, approve -> vm.decideJoinRequest(activeConversation.id, reqId, approve) },
+                onAddGroupMember = { uid -> vm.addGroupMember(activeConversation.id, uid) },
+                onRemoveGroupMember = { uid -> vm.removeGroupMember(activeConversation.id, uid) },
+                onSetGroupAdmin = { uid, admin -> vm.setMemberAdmin(activeConversation.id, uid, admin) },
+                onSetMyMemberTag = { tag -> vm.setMyMemberTag(activeConversation.id, tag) },
+                onRotateInvite = { vm.rotateInviteCode(activeConversation.id) },
+                onUpdateGroupSettingsFull = { d, oap, oaa, reqApp, allAdmOnly, desc ->
+                    vm.updateConversationSettings(
+                        conversationId = activeConversation.id,
+                        disappearingHours = d,
+                        onlyAdminsPost = oap,
+                        description = desc,
+                        successMsg = strings.savedSuccess,
+                        requireApproval = reqApp,
+                        onlyAdminsAddMembers = oaa,
+                        allowAllMentionAdminsOnly = allAdmOnly
+                    )
+                },
+                onLoadGallery = { vm.fetchConversationGallery(activeConversation.id) },
+                onLoadEvents = { vm.fetchEvents(activeConversation.id) },
+                onCreateEvent = { title, desc, loc, startsAt, allowGuests ->
+                    vm.createEvent(activeConversation.id, title, desc, loc, startsAt, allowGuests)
+                },
+                onRsvpEvent = { evId, status -> vm.rsvpEvent(activeConversation.id, evId, status) },
+                onDeleteEvent = { evId -> vm.deleteEvent(activeConversation.id, evId) }
             )
         }
         pendingReport?.let { rep ->
@@ -700,11 +842,21 @@ private fun AuthenticatedAppShell(
                         HomeTab.CHATS -> ChatsTab(
                             conversationsState = conversationsState,
                             currentUserId = currentUserId,
+                            lockedChatIds = lockedChatIds,
                             onOpenConversation = { vm.openConversation(it.id) },
                             onTogglePin = { vm.updateConversationFlags(it.id, pinned = !it.pinnedFlag) },
                             onToggleMute = { vm.updateConversationFlags(it.id, muted = !it.mutedFlag) },
                             onToggleFavorite = { vm.updateConversationFlags(it.id, favorite = !it.favoriteFlag) },
                             onToggleArchive = { vm.updateConversationFlags(it.id, archived = !it.archivedFlag) },
+                            onToggleLockChat = { conv ->
+                                val next = if (conv.id in lockedChatIds) lockedChatIds - conv.id else lockedChatIds + conv.id
+                                shellScope.launch { prefs.setLockedChatIds(next) }
+                            },
+                            onOpenLockedFolder = {
+                                if (appLockPinHash.isNotBlank()) showPinForLocked = true
+                                else showLockedFolderDialog = true
+                            },
+                            onOpenGlobalSearch = { showGlobalSearch = true },
                             onMarkRead = { vm.markConversationRead(it.id) },
                             onDeleteConversation = { vm.deleteConversation(it.id) },
                             onReportConversation = {
@@ -729,7 +881,9 @@ private fun AuthenticatedAppShell(
                             onDeletePost = { chId, postId -> vm.deleteChannelPost(chId, postId) },
                             onReportChannel = {
                                 pendingReport = PendingReport("channel", it.id, it.name, it.description)
-                            }
+                            },
+                            onLoadChannelStats = { chId -> vm.fetchChannelStats(chId) },
+                            onTogglePinPost = { chId, postId, pinned -> vm.togglePinChannelPost(chId, postId, pinned) }
                         )
                         HomeTab.COMMUNITIES -> CommunitiesTab(
                             communitiesState = communitiesState,
@@ -815,6 +969,77 @@ private fun AuthenticatedAppShell(
             }
         )
         null -> Unit
+    }
+
+    if (showGlobalSearch) {
+        GlobalSearchDialog(
+            isAr = isAr,
+            onSearch = { q -> vm.globalSearch(q) },
+            onOpenConversation = { convId ->
+                currentTab = HomeTab.CHATS
+                vm.openConversation(convId)
+            },
+            onOpenChannel = { chId ->
+                currentTab = HomeTab.UPDATES
+                vm.openChannel(chId)
+            },
+            onDismiss = { showGlobalSearch = false }
+        )
+    }
+
+    if (showPinForLocked) {
+        VerifyPinDialog(
+            expectedPinHash = appLockPinHash,
+            isAr = isAr,
+            onVerified = {
+                showPinForLocked = false
+                showLockedFolderDialog = true
+            },
+            onDismiss = { showPinForLocked = false }
+        )
+    }
+
+    if (showLockedFolderDialog) {
+        val lockedList = allConversations.filter { it.id in lockedChatIds }
+        AlertDialog(
+            onDismissRequest = { showLockedFolderDialog = false },
+            title = { Text(if (isAr) "المحادثات المقفلة (${lockedList.size})" else "Locked Chats (${lockedList.size})") },
+            text = {
+                if (lockedList.isEmpty()) {
+                    Text(if (isAr) "لا توجد محادثات مقفلة." else "No locked chats.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        lockedList.forEach { c ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(c.title, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                                    Row {
+                                        TextButton(onClick = {
+                                            showLockedFolderDialog = false
+                                            vm.openConversation(c.id)
+                                        }) { Text(if (isAr) "فتح" else "Open") }
+                                        TextButton(onClick = {
+                                            shellScope.launch { prefs.setLockedChatIds(lockedChatIds - c.id) }
+                                        }) { Text(if (isAr) "إلغاء" else "Unlock") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLockedFolderDialog = false }) { Text(strings.close) }
+            }
+        )
     }
 
     pendingReport?.let { rep ->

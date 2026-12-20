@@ -29,6 +29,28 @@ private fun JSONObject.stringMap(key: String): Map<String, String> {
     return out
 }
 
+private fun JSONObject.longMap(key: String): Map<String, Long> {
+    val obj = optJSONObject(key) ?: return emptyMap()
+    val out = linkedMapOf<String, Long>()
+    val keys = obj.keys()
+    while (keys.hasNext()) {
+        val k = keys.next()
+        out[k] = obj.optLong(k, 0L)
+    }
+    return out
+}
+
+private fun JSONObject.intMap(key: String): Map<String, Int> {
+    val obj = optJSONObject(key) ?: return emptyMap()
+    val out = linkedMapOf<String, Int>()
+    val keys = obj.keys()
+    while (keys.hasNext()) {
+        val k = keys.next()
+        out[k] = obj.optInt(k, 0)
+    }
+    return out
+}
+
 fun JSONArray.mapObjects(): List<JSONObject> = buildList {
     for (i in 0 until length()) {
         optJSONObject(i)?.let { add(it) }
@@ -105,6 +127,9 @@ fun JSONObject.toConversation(): Conversation = Conversation(
     favoriteFlag = optBoolean("favoriteFlag", false),
     unreadCount = optLong("unreadCount", 0L),
     onlyAdminsPost = optBoolean("onlyAdminsPost", false),
+    onlyAdminsAddMembers = optBoolean("onlyAdminsAddMembers", false),
+    requireApproval = optBoolean("requireApproval", false),
+    allowAllMentionAdminsOnly = optBoolean("allowAllMentionAdminsOnly", false),
     disappearingHours = optLong("disappearingHours", 0L),
     avatarColorHex = optString("avatarColorHex", "#00A884"),
     createdAt = toTimestampOrNull("createdAt"),
@@ -113,6 +138,7 @@ fun JSONObject.toConversation(): Conversation = Conversation(
 
 fun JSONObject.toChatMessage(): ChatMessage = ChatMessage(
     id = optString("id"),
+    clientMessageId = optString("clientMessageId"),
     conversationId = optString("conversationId"),
     senderUid = optString("senderUid"),
     senderName = optString("senderName"),
@@ -120,18 +146,124 @@ fun JSONObject.toChatMessage(): ChatMessage = ChatMessage(
     body = optString("body"),
     kind = optString("kind", "text"),
     mediaUri = optString("mediaUri"),
+    mediaId = optString("mediaId"),
+    mediaMime = optString("mediaMime"),
+    mediaName = optString("mediaName"),
+    mediaSize = optLong("mediaSize", 0L),
+    voiceDurationMs = optLong("voiceDurationMs", 0L),
+    viewOnce = optBoolean("viewOnce", false),
+    viewOnceOpenedBy = longMap("viewOnceOpenedBy"),
+    forwarded = optBoolean("forwarded", false),
     replyToMessageId = optString("replyToMessageId"),
     replyToPreview = optString("replyToPreview"),
     deliveryState = optString("deliveryState", "sent"),
+    readBy = longMap("readBy"),
+    starredBy = stringList("starredBy"),
+    keptBy = stringList("keptBy"),
     editedFlag = optBoolean("editedFlag", false),
     deletedForAll = optBoolean("deletedForAll", false),
     pinnedFlag = optBoolean("pinnedFlag", false),
+    expiresAtMillis = optLong("expiresAtMillis", 0L),
     reactions = stringMap("reactions"),
     pollQuestion = optString("pollQuestion"),
     pollOptions = stringList("pollOptions"),
+    pollAllowMultiple = optBoolean("pollAllowMultiple", false),
+    pollAnonymous = optBoolean("pollAnonymous", false),
+    pollExpiresAt = optLong("pollExpiresAt", 0L),
     pollVoterMap = stringMap("pollVoterMap"),
+    pollOptionCounts = intMap("pollOptionCounts"),
     createdAt = toTimestampOrNull("createdAt"),
     updatedAt = toTimestampOrNull("updatedAt")
+)
+
+fun JSONObject.toGroupMemberInfo(): GroupMemberInfo = GroupMemberInfo(
+    userId = optString("userId"),
+    displayName = optString("displayName"),
+    username = optString("username"),
+    avatarColorHex = optString("avatarColorHex", "#00A884"),
+    isAdmin = optBoolean("isAdmin", false),
+    isCreator = optBoolean("isCreator", false),
+    memberTag = optString("memberTag"),
+    onlineState = optString("onlineState", "offline")
+)
+
+fun JSONObject.toJoinRequest(): JoinRequest = JoinRequest(
+    id = optString("id"),
+    conversationId = optString("conversationId"),
+    requesterUid = optString("requesterUid"),
+    requesterName = optString("requesterName"),
+    status = optString("status", "pending"),
+    createdAt = toTimestampOrNull("createdAt")
+)
+
+fun JSONObject.toChatEvent(): ChatEvent = ChatEvent(
+    id = optString("id"),
+    conversationId = optString("conversationId"),
+    creatorUid = optString("creatorUid"),
+    creatorName = optString("creatorName"),
+    title = optString("title"),
+    description = optString("description"),
+    location = optString("location"),
+    callLink = optString("callLink"),
+    allowGuests = optBoolean("allowGuests", false),
+    startsAt = optLong("startsAt", 0L),
+    endsAt = optLong("endsAt", 0L),
+    rsvps = stringMap("rsvps"),
+    createdAt = toTimestampOrNull("createdAt")
+)
+
+fun JSONObject.toUploadedMedia(): UploadedMedia = UploadedMedia(
+    id = optString("id"),
+    mimeType = optString("mimeType"),
+    kind = optString("kind"),
+    originalName = optString("originalName"),
+    sizeBytes = optLong("sizeBytes", 0L),
+    durationMs = optLong("durationMs", 0L),
+    viewOnce = optBoolean("viewOnce", false)
+)
+
+fun JSONObject.toCallSignal(): CallSignal = CallSignal(
+    id = optString("id"),
+    callerUid = optString("callerUid"),
+    callerName = optString("callerName"),
+    calleeUid = optString("calleeUid"),
+    peerName = optString("peerName"),
+    callType = optString("callType", "voice"),
+    roomName = optString("roomName"),
+    status = optString("status", "ringing"),
+    createdAt = optLong("createdAt", 0L)
+)
+
+fun JSONObject.toVoiceChatState(): VoiceChatState = VoiceChatState(
+    id = optString("id"),
+    conversationId = optString("conversationId"),
+    hostUid = optString("hostUid"),
+    roomName = optString("roomName"),
+    participantUids = stringList("participantUids"),
+    active = optBoolean("active", false),
+    startedAt = optLong("startedAt", 0L)
+)
+
+fun JSONObject.toLinkChallenge(): LinkChallenge = LinkChallenge(
+    id = optString("id"),
+    code = optString("code"),
+    challengeToken = optString("challengeToken"),
+    qrPayload = optString("qrPayload"),
+    expiresAt = optLong("expiresAt", 0L)
+)
+
+fun JSONObject.toChannelStats(): ChannelStats = ChannelStats(
+    channelId = optString("channelId"),
+    followerCount = optLong("followerCount", 0L),
+    postCount = optLong("postCount", 0L),
+    pinnedPostCount = optLong("pinnedPostCount", 0L),
+    totalReactions = optLong("totalReactions", 0L)
+)
+
+fun JSONObject.toTypingEntry(): TypingEntry = TypingEntry(
+    userId = optString("userId"),
+    name = optString("name"),
+    state = optString("state", "typing")
 )
 
 fun JSONObject.toCommunity(): Community = Community(
@@ -185,8 +317,10 @@ fun JSONObject.toStatusUpdate(): StatusUpdate = StatusUpdate(
     authorUid = optString("authorUid"),
     authorName = optString("authorName"),
     caption = optString("caption"),
+    mediaId = optString("mediaId"),
+    groupId = optString("groupId"),
     bgColorHex = optString("bgColorHex", "#0B3F36"),
-    privacy = optString("privacy", "everyone"),
+    privacy = optString("privacy", "contacts"),
     viewerUids = stringList("viewerUids"),
     reactionCount = optLong("reactionCount", 0L),
     activeFlag = optBoolean("activeFlag", true),

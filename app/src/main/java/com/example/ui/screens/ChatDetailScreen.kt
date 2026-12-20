@@ -1,10 +1,17 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -42,25 +49,33 @@ import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
@@ -71,6 +86,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -113,18 +129,31 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.example.core.SecurityUtils
+import com.example.data.ChatEvent
 import com.example.data.ChatMessage
 import com.example.data.Conversation
+import com.example.data.GroupMemberInfo
+import com.example.data.JoinRequest
+import com.example.data.PublicProfile
+import com.example.data.TypingEntry
 import com.example.data.UiState
+import com.example.ui.PendingOutboxItem
 import com.example.ui.components.ErrorRetryPanel
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.LoadingStatePanel
+import com.example.ui.components.VoiceMessageBubble
+import com.example.ui.components.VoiceRecorderBar
 import com.example.ui.components.formatMessageText
 import com.example.ui.components.formatTimestamp
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.DarkChatThemeDefaults
 import com.example.ui.theme.JetBrainsMonoFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -151,7 +180,33 @@ fun ChatDetailScreen(
     onReact: (ChatMessage, String) -> Unit,
     onUpdateConversationSettings: (disappearingHours: Long, onlyAdminsPost: Boolean, description: String) -> Unit,
     onReportMessage: (ChatMessage) -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    directory: List<PublicProfile> = emptyList(),
+    typingEntries: List<TypingEntry> = emptyList(),
+    failedOutbox: List<PendingOutboxItem> = emptyList(),
+    onRetryOutbox: (PendingOutboxItem) -> Unit = {},
+    onDismissOutbox: (String) -> Unit = {},
+    onTypingState: (String) -> Unit = {},
+    onUploadMedia: (bytes: ByteArray, fileName: String, mimeType: String, kind: String, viewOnce: Boolean, durationMs: Long) -> Unit = { _, _, _, _, _, _ -> },
+    onDownloadMedia: suspend (String) -> Result<Pair<ByteArray, String>> = { Result.failure(Exception("Unavailable")) },
+    onToggleStarMessage: (messageId: String, starred: Boolean) -> Unit = { _, _ -> },
+    onToggleKeepMessage: (messageId: String, kept: Boolean) -> Unit = { _, _ -> },
+    onSendPollEnhanced: (question: String, options: List<String>, allowMultiple: Boolean, anonymous: Boolean, expiresAt: Long) -> Unit = { q, opts, _, _, _ -> onSendPoll(q, opts) },
+    onEditPollQuestion: (messageId: String, newQuestion: String) -> Unit = { _, _ -> },
+    onLoadGroupDetails: suspend () -> Result<Triple<Conversation, List<GroupMemberInfo>, Int>> = { Result.failure(Exception("Unavailable")) },
+    onLoadJoinRequests: suspend () -> Result<List<JoinRequest>> = { Result.failure(Exception("Unavailable")) },
+    onDecideJoinRequest: suspend (String, Boolean) -> Result<Unit> = { _, _ -> Result.failure(Exception("Unavailable")) },
+    onAddGroupMember: suspend (String) -> Result<Unit> = { Result.failure(Exception("Unavailable")) },
+    onRemoveGroupMember: suspend (String) -> Result<Unit> = { Result.failure(Exception("Unavailable")) },
+    onSetGroupAdmin: suspend (String, Boolean) -> Result<Unit> = { _, _ -> Result.failure(Exception("Unavailable")) },
+    onSetMyMemberTag: suspend (String) -> Result<String> = { Result.failure(Exception("Unavailable")) },
+    onRotateInvite: suspend () -> Result<String> = { Result.failure(Exception("Unavailable")) },
+    onUpdateGroupSettingsFull: (Long, Boolean, Boolean, Boolean, Boolean, String) -> Unit = { d, oap, _, _, _, desc -> onUpdateConversationSettings(d, oap, desc) },
+    onLoadGallery: suspend () -> Result<Pair<List<ChatMessage>, List<String>>> = { Result.failure(Exception("Unavailable")) },
+    onLoadEvents: suspend () -> Result<List<ChatEvent>> = { Result.failure(Exception("Unavailable")) },
+    onCreateEvent: suspend (String, String, String, Long, Boolean) -> Result<ChatEvent> = { _, _, _, _, _ -> Result.failure(Exception("Unavailable")) },
+    onRsvpEvent: suspend (String, String) -> Result<Unit> = { _, _ -> Result.failure(Exception("Unavailable")) },
+    onDeleteEvent: suspend (String) -> Result<Unit> = { Result.failure(Exception("Unavailable")) }
 ) {
     BackHandler { onBack() }
 
@@ -163,33 +218,123 @@ fun ChatDetailScreen(
     var composerText by remember { mutableStateOf("") }
     var replyingTo by remember { mutableStateOf<ChatMessage?>(null) }
     var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var editingPollMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var selectedMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var messageInfoTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var viewingMediaMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var forwardingMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var showPollDialog by remember { mutableStateOf(false) }
     var showAttachSheet by remember { mutableStateOf(false) }
-    var showInfoSheet by remember { mutableStateOf(false) }
+    var showGroupInfoScreen by remember { mutableStateOf(false) }
+    var showEventsSheet by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showEmojiBar by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showStarredOnly by remember { mutableStateOf(false) }
+    var isRecordingVoice by remember { mutableStateOf(false) }
+    var pendingViewOncePhoto by remember { mutableStateOf(false) }
 
-    // Local starred messages set (persisted in SharedPreferences per conversation)
-    val starPrefs = remember(context) { context.getSharedPreferences("shinra_starred_msgs", Context.MODE_PRIVATE) }
-    var starredIds by remember(conversation.id) {
-        mutableStateOf(starPrefs.getStringSet(conversation.id, emptySet())?.toSet() ?: emptySet())
+    // Helper to read bytes & metadata from content URI safely on IO dispatcher
+    fun readUriAndSend(uri: Uri, kind: String, viewOnce: Boolean) {
+        scope.launch {
+            val pair = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cr = context.contentResolver
+                    val mime = cr.getType(uri) ?: if (kind == "image") "image/jpeg" else "application/octet-stream"
+                    var fileName = if (kind == "image") "photo.jpg" else "document"
+                    cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) fileName = c.getString(idx) ?: fileName
+                        }
+                    }
+                    val bytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                    Triple(bytes, fileName, mime)
+                }.getOrNull()
+            }
+            if (pair == null || pair.first.isEmpty()) {
+                Toast.makeText(context, if (isAr) "تعذر قراءة الملف." else "Could not read file.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (pair.first.size > 15 * 1024 * 1024) {
+                Toast.makeText(context, if (isAr) "الحد الأقصى لحجم الملف 15 ميجابايت." else "Max file size is 15 MB.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            onUploadMedia(pair.first, pair.second, pair.third, kind, viewOnce, 0L)
+        }
     }
-    fun toggleStar(msgId: String) {
-        val next = if (msgId in starredIds) starredIds - msgId else starredIds + msgId
-        starredIds = next
-        starPrefs.edit().putStringSet(conversation.id, next).apply()
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val vo = pendingViewOncePhoto
+        pendingViewOncePhoto = false
+        if (uri != null) readUriAndSend(uri, "image", vo)
+    }
+
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) readUriAndSend(uri, "document", false)
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            isRecordingVoice = true
+            onTypingState("recording")
+        } else {
+            Toast.makeText(
+                context,
+                if (isAr) "يلزم إذن الميكروفون لتسجيل الرسائل الصوتية." else "Microphone permission is required for voice messages.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    // Typing indicator heartbeat
+    LaunchedEffect(composerText) {
+        if (composerText.isNotBlank()) {
+            onTypingState("typing")
+            delay(4000L)
+            onTypingState("idle")
+        }
+    }
+
+    // Full-screen Group Info screen
+    if (showGroupInfoScreen) {
+        GroupInfoScreen(
+            conversation = conversation,
+            currentUserId = currentUserId,
+            directory = directory,
+            isAr = isAr,
+            onBack = { showGroupInfoScreen = false },
+            onLoadDetails = onLoadGroupDetails,
+            onLoadJoinRequests = onLoadJoinRequests,
+            onDecideJoinRequest = onDecideJoinRequest,
+            onAddMember = onAddGroupMember,
+            onRemoveMember = onRemoveGroupMember,
+            onSetAdmin = onSetGroupAdmin,
+            onSetMyTag = onSetMyMemberTag,
+            onRotateInvite = onRotateInvite,
+            onUpdateSettings = onUpdateGroupSettingsFull,
+            onLoadGallery = onLoadGallery,
+            onOpenMedia = { msg ->
+                showGroupInfoScreen = false
+                viewingMediaMessage = msg
+            }
+        )
+        return
     }
 
     val listState = rememberLazyListState()
     val allMessages = (messagesState as? UiState.Success)?.data ?: emptyList()
-    val displayedMessages by remember(allMessages, searchQuery, showSearchBar, showStarredOnly, starredIds) {
+    val starredCount = allMessages.count { currentUserId in it.starredBy && !it.deletedForAll }
+    val displayedMessages by remember(allMessages, searchQuery, showSearchBar, showStarredOnly, currentUserId) {
         derivedStateOf {
-            val base = if (showStarredOnly) allMessages.filter { it.id in starredIds && !it.deletedForAll } else allMessages
+            val base = if (showStarredOnly) allMessages.filter { currentUserId in it.starredBy && !it.deletedForAll } else allMessages
             val q = if (showSearchBar) searchQuery.trim().lowercase() else ""
             if (q.isEmpty()) base
             else base.filter {
@@ -210,6 +355,7 @@ fun ChatDetailScreen(
     }
     val isConvAdmin = currentUserId in conversation.adminUids || conversation.creatorUid == currentUserId
     val canPost = !conversation.onlyAdminsPost || isConvAdmin || conversation.conversationType == "direct"
+    val convOutbox = failedOutbox.filter { it.conversation.id == conversation.id }
 
     LaunchedEffect(allMessages.size) {
         if (allMessages.isNotEmpty() && !showSearchBar && !showStarredOnly) {
@@ -235,14 +381,14 @@ fun ChatDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable { showInfoSheet = true }
+                                .clickable { showGroupInfoScreen = true }
                                 .padding(end = 6.dp)
                         ) {
                             InitialsAvatar(
                                 name = conversation.title,
                                 colorHex = conversation.avatarColorHex,
                                 size = 38.dp,
-                                onlineDot = conversation.conversationType == "direct"
+                                onlineDot = false
                             )
                             Spacer(Modifier.width(10.dp))
                             Column {
@@ -254,15 +400,24 @@ fun ChatDetailScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    val typingLabel = typingEntries.firstOrNull()?.let { entry ->
+                                        if (entry.state == "recording") {
+                                            if (isAr) "${entry.name} يسجل صوتية..." else "${entry.name} recording audio..."
+                                        } else {
+                                            if (isAr) "${entry.name} يكتب..." else "${entry.name} typing..."
+                                        }
+                                    }
                                     Text(
-                                        text = if (conversation.conversationType == "direct") {
-                                            if (isAr) "متصل الآن" else "online"
+                                        text = typingLabel ?: if (conversation.conversationType == "direct") {
+                                            if (isAr) "اضغط للمعلومات والوسائط" else "Tap for info & media"
                                         } else {
                                             "${conversation.memberUids.size} ${strings.membersLabel}"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (conversation.conversationType == "direct") MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (typingLabel != null) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     if (conversation.disappearingHours > 0L) {
                                         Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
@@ -303,10 +458,18 @@ fun ChatDetailScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(if (showStarredOnly) (if (isAr) "عرض كل الرسائل" else "All messages") else (if (isAr) "الرسائل المميزة بنجمة (${starredIds.size})" else "Starred (${starredIds.size})")) },
+                                    text = { Text(if (showStarredOnly) (if (isAr) "عرض كل الرسائل" else "All messages") else (if (isAr) "الرسائل المميزة بنجمة ($starredCount)" else "Starred ($starredCount)")) },
                                     leadingIcon = { Icon(Icons.Rounded.Star, null, tint = extras.warning) },
                                     onClick = {
                                         showStarredOnly = !showStarredOnly
+                                        showOverflowMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "الفعاليات" else "Events") },
+                                    leadingIcon = { Icon(Icons.Outlined.CalendarMonth, null) },
+                                    onClick = {
+                                        showEventsSheet = true
                                         showOverflowMenu = false
                                     }
                                 )
@@ -334,7 +497,7 @@ fun ChatDetailScreen(
                                     text = { Text(strings.chatInfoTitle) },
                                     leadingIcon = { Icon(Icons.Outlined.Info, null) },
                                     onClick = {
-                                        showInfoSheet = true
+                                        showGroupInfoScreen = true
                                         showOverflowMenu = false
                                     }
                                 )
@@ -477,9 +640,12 @@ fun ChatDetailScreen(
                                             message = msg,
                                             isMine = msg.senderUid == currentUserId,
                                             isGroup = conversation.conversationType != "direct",
-                                            isStarred = msg.id in starredIds,
+                                            isStarred = currentUserId in msg.starredBy,
+                                            isKept = currentUserId in msg.keptBy,
                                             currentUserId = currentUserId,
                                             onVotePoll = { optIdx -> onVotePoll(msg, optIdx) },
+                                            onOpenMedia = { viewingMediaMessage = msg },
+                                            onDownloadMedia = onDownloadMedia,
                                             onLongClick = { selectedMessage = msg }
                                         )
                                     }
@@ -508,7 +674,40 @@ fun ChatDetailScreen(
                     }
                 }
 
-                // Quick Emoji / Formatting Bar
+                // Failed offline outbox retry banner
+                if (convOutbox.isNotEmpty()) {
+                    convOutbox.forEach { pending ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "${if (isAr) "فشل الإرسال:" else "Failed:"} ${pending.body.take(40)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                TextButton(onClick = { onRetryOutbox(pending) }) {
+                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (isAr) "إعادة" else "Retry")
+                                }
+                                IconButton(onClick = { onDismissOutbox(pending.clientMessageId) }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Quick Emoji / Formatting / @all Bar
                 AnimatedVisibility(visible = showEmojiBar && canPost) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
@@ -535,6 +734,9 @@ fun ChatDetailScreen(
                                     }
                                 }
                             }
+                            if (conversation.conversationType != "direct") {
+                                FilterChip(selected = false, onClick = { composerText += "@all " }, label = { Text("@all", fontWeight = FontWeight.Bold) })
+                            }
                             FilterChip(selected = false, onClick = { composerText += "*bold*" }, label = { Text("B", fontWeight = FontWeight.Bold) })
                             FilterChip(selected = false, onClick = { composerText += "_italic_" }, label = { Text("I", fontStyle = FontStyle.Italic) })
                             FilterChip(selected = false, onClick = { composerText += "`code`" }, label = { Text("<>", fontFamily = JetBrainsMonoFamily) })
@@ -542,7 +744,7 @@ fun ChatDetailScreen(
                     }
                 }
 
-                // WhatsApp-authentic floating pill composer + circular green Send/Mic button
+                // WhatsApp-authentic floating pill composer OR live VoiceRecorderBar
                 if (!canPost) {
                     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -552,6 +754,20 @@ fun ChatDetailScreen(
                             modifier = Modifier.fillMaxWidth().padding(16.dp)
                         )
                     }
+                } else if (isRecordingVoice) {
+                    VoiceRecorderBar(
+                        isAr = isAr,
+                        onCancel = {
+                            isRecordingVoice = false
+                            onTypingState("idle")
+                        },
+                        onRecorded = { bytes, durationMs ->
+                            isRecordingVoice = false
+                            onTypingState("idle")
+                            onUploadMedia(bytes, "voice_${System.currentTimeMillis()}.m4a", "audio/mp4", "voice", false, durationMs)
+                        },
+                        onError = { err -> Toast.makeText(context, err, Toast.LENGTH_SHORT).show() }
+                    )
                 } else {
                     val bannerMsg = editingMessage ?: replyingTo
                     Row(
@@ -684,10 +900,14 @@ fun ChatDetailScreen(
                                         }
                                         composerText = ""
                                     } else {
-                                        // Quick voice-note message shortcut
-                                        val note = if (isAr) "🎤 رسالة صوتية (0:08)" else "🎤 Voice message (0:08)"
-                                        onSendMessage(note, "voice", replyingTo?.id, replyingTo?.body?.take(120))
-                                        replyingTo = null
+                                        // Start REAL MediaRecorder voice note (runtime permission checked)
+                                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                        if (granted) {
+                                            isRecordingVoice = true
+                                            onTypingState("recording")
+                                        } else {
+                                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
                                     }
                                 },
                                 modifier = Modifier.testTag("chat_send_button")
@@ -709,30 +929,56 @@ fun ChatDetailScreen(
         }
     }
 
-    // WhatsApp Attachment Bottom Sheet
+    // Real Attachment Bottom Sheet (Zero-permission Photo Picker, View Once, Document, Voice, Poll, Events)
     if (showAttachSheet) {
         ModalBottomSheet(onDismissRequest = { showAttachSheet = false }) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(
-                    if (isAr) "إرسال مرفق" else "Share Attachment",
+                    if (isAr) "إرسال مرفق حقيقي" else "Share Attachment",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    AttachTile(Icons.Outlined.Image, if (isAr) "صورة" else "Photo", Color(0xFF8B5CF6)) {
+                        showAttachSheet = false
+                        pendingViewOncePhoto = false
+                        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    AttachTile(Icons.Outlined.VisibilityOff, if (isAr) "مرة واحدة" else "View Once", Color(0xFFEF4444)) {
+                        showAttachSheet = false
+                        pendingViewOncePhoto = true
+                        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    AttachTile(Icons.Outlined.Description, if (isAr) "مستند" else "Document", Color(0xFF3B82F6)) {
+                        showAttachSheet = false
+                        documentPickerLauncher.launch(arrayOf("*/*"))
+                    }
+                    AttachTile(Icons.Outlined.Mic, if (isAr) "صوتية" else "Voice", Color(0xFFF59E0B)) {
+                        showAttachSheet = false
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            isRecordingVoice = true
+                            onTypingState("recording")
+                        } else {
+                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     AttachTile(Icons.Outlined.Poll, if (isAr) "استطلاع" else "Poll", Color(0xFF00A884)) {
                         showAttachSheet = false
                         showPollDialog = true
                     }
-                    AttachTile(Icons.Outlined.Mic, if (isAr) "صوتية" else "Voice", Color(0xFFF5B749)) {
-                        onSendMessage(if (isAr) "🎤 رسالة صوتية (0:12)" else "🎤 Voice note (0:12)", "voice", null, null)
+                    AttachTile(Icons.Outlined.CalendarMonth, if (isAr) "فعالية" else "Event", Color(0xFF10B981)) {
                         showAttachSheet = false
+                        showEventsSheet = true
                     }
-                    AttachTile(Icons.Outlined.LocationOn, if (isAr) "موقع" else "Location", Color(0xFF25D366)) {
-                        onSendMessage(if (isAr) "📍 مشاركة موقع مباشر" else "📍 Shared live location", "location", null, null)
+                    AttachTile(Icons.Outlined.LocationOn, if (isAr) "موقع نصي" else "Location", Color(0xFF25D366)) {
+                        onSendMessage(if (isAr) "📍 موقع مشارك (نص)" else "📍 Location note", "location", null, null)
                         showAttachSheet = false
                     }
                     AttachTile(Icons.Outlined.Person, if (isAr) "جهة اتصال" else "Contact", Color(0xFF53BDEB)) {
-                        onSendMessage(if (isAr) "👤 بطاقة جهة اتصال: ${conversation.title}" else "👤 Contact card: ${conversation.title}", "contact", null, null)
+                        onSendMessage(if (isAr) "👤 جهة اتصال: ${conversation.title}" else "👤 Contact: ${conversation.title}", "contact", null, null)
                         showAttachSheet = false
                     }
                 }
@@ -785,20 +1031,54 @@ fun ChatDetailScreen(
                             selectedMessage = null
                         }
                     )
+                    val isStarred = currentUserId in msg.starredBy
+                    val isKept = currentUserId in msg.keptBy
                     ListItem(
-                        headlineContent = { Text(if (msg.id in starredIds) (if (isAr) "إزالة النجمة" else "Unstar") else (if (isAr) "تمييز بنجمة" else "Star message")) },
+                        headlineContent = { Text(if (isStarred) (if (isAr) "إزالة النجمة" else "Unstar") else (if (isAr) "تمييز بنجمة (على الخادم)" else "Star message")) },
                         leadingContent = {
                             Icon(
-                                if (msg.id in starredIds) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                                if (isStarred) Icons.Rounded.Star else Icons.Outlined.StarOutline,
                                 contentDescription = null,
                                 tint = extras.warning
                             )
                         },
                         modifier = Modifier.clickable {
-                            toggleStar(msg.id)
+                            onToggleStarMessage(msg.id, !isStarred)
                             selectedMessage = null
                         }
                     )
+                    ListItem(
+                        headlineContent = { Text(if (isKept) (if (isAr) "إلغاء الاحتفاظ" else "Unkeep") else (if (isAr) "الاحتفاظ في الدردشة" else "Keep in Chat")) },
+                        leadingContent = {
+                            Icon(
+                                if (isKept) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        modifier = Modifier.clickable {
+                            onToggleKeepMessage(msg.id, !isKept)
+                            selectedMessage = null
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text(if (isAr) "معلومات الرسالة (readBy)" else "Message Info (readBy)") },
+                        leadingContent = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            messageInfoTarget = msg
+                            selectedMessage = null
+                        }
+                    )
+                    if (msg.kind == "poll" && msg.senderUid == currentUserId) {
+                        ListItem(
+                            headlineContent = { Text(if (isAr) "تعديل سؤال الاستطلاع" else "Edit Poll Question") },
+                            leadingContent = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                            modifier = Modifier.clickable {
+                                editingPollMessage = msg
+                                selectedMessage = null
+                            }
+                        )
+                    }
                     ListItem(
                         headlineContent = { Text(strings.copy) },
                         leadingContent = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
@@ -889,98 +1169,101 @@ fun ChatDetailScreen(
         )
     }
 
-    if (showInfoSheet) {
-        var desc by remember(conversation.id) { mutableStateOf(conversation.description) }
-        var disappearing by remember(conversation.id) { mutableLongStateOf(conversation.disappearingHours) }
-        var onlyAdmins by remember(conversation.id) { mutableStateOf(conversation.onlyAdminsPost) }
-        ModalBottomSheet(onDismissRequest = { showInfoSheet = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    InitialsAvatar(name = conversation.title, colorHex = conversation.avatarColorHex, size = 54.dp)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(conversation.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("${conversation.memberUids.size} ${strings.membersLabel} • ${conversation.conversationType}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Full-screen Media Viewer Dialog (FLAG_SECURE for View Once)
+    viewingMediaMessage?.let { mediaMsg ->
+        MediaViewerDialog(
+            message = mediaMsg,
+            isAr = isAr,
+            onDownloadMedia = onDownloadMedia,
+            onDismiss = { viewingMediaMessage = null }
+        )
+    }
+
+    // Chat Events Bottom Sheet
+    if (showEventsSheet) {
+        ChatEventsSheet(
+            conversationId = conversation.id,
+            currentUserId = currentUserId,
+            isAdmin = isConvAdmin,
+            isAr = isAr,
+            onLoadEvents = onLoadEvents,
+            onCreateEvent = onCreateEvent,
+            onRsvp = onRsvpEvent,
+            onDelete = onDeleteEvent,
+            onDismiss = { showEventsSheet = false }
+        )
+    }
+
+    // Message Info Dialog (showing readBy respecting privacy settings)
+    messageInfoTarget?.let { infoMsg ->
+        AlertDialog(
+            onDismissRequest = { messageInfoTarget = null },
+            title = { Text(if (isAr) "معلومات الرسالة" else "Message Info") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${if (isAr) "المرسل:" else "Sender:"} ${infoMsg.senderName}", style = MaterialTheme.typography.bodyMedium)
+                    Text("${if (isAr) "الحالة:" else "State:"} ${infoMsg.deliveryState}", style = MaterialTheme.typography.bodyMedium)
+                    Text("${if (isAr) "الوقت:" else "Sent:"} ${formatTimestamp(infoMsg.createdAt)}", style = MaterialTheme.typography.bodySmall)
+                    if (infoMsg.expiresAtMillis > 0L) {
+                        val remH = ((infoMsg.expiresAtMillis - System.currentTimeMillis()) / 3_600_000L).coerceAtLeast(0L)
+                        Text("${if (isAr) "تختفي بعد:" else "Expires in:"} ${remH}h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
-                }
-                if (conversation.inviteCode.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                Text(conversation.inviteCode, fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                            }
-                            TextButton(onClick = {
-                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cb.setPrimaryClip(ClipData.newPlainText("Invite Code", conversation.inviteCode))
-                                Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
-                            }) {
-                                Text(strings.copyBtn)
-                            }
+                    HorizontalDivider()
+                    Text(
+                        text = if (isAr) "قرأها (${infoMsg.readBy.size}):" else "Read by (${infoMsg.readBy.size}):",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (infoMsg.readBy.isEmpty()) {
+                        Text(if (isAr) "لم تُقرأ بعد أو إيصالات القراءة مخفية." else "Not read yet or read receipts disabled.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        infoMsg.readBy.keys.forEach { uid ->
+                            Text("• $uid", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = desc,
-                    onValueChange = { desc = it },
-                    label = { Text(strings.descriptionLabel) },
-                    enabled = isConvAdmin,
-                    maxLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(strings.disappearingLabel, style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0L to strings.disappearingOff, 24L to "24h", 168L to "7d").forEach { (h, label) ->
-                        FilterChip(
-                            selected = disappearing == h,
-                            onClick = { if (isConvAdmin) disappearing = h },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-                if (conversation.conversationType != "direct") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(strings.onlyAdminsPostLabel, style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = onlyAdmins, onCheckedChange = { if (isConvAdmin) onlyAdmins = it })
-                    }
-                }
-                if (isConvAdmin) {
-                    Button(
-                        onClick = {
-                            onUpdateConversationSettings(disappearing, onlyAdmins, desc)
-                            showInfoSheet = false
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(strings.save)
-                    }
-                }
-            }
-        }
+            },
+            confirmButton = { TextButton(onClick = { messageInfoTarget = null }) { Text(strings.close) } }
+        )
     }
 
+    // Edit Poll Question Dialog (within 15 min enforced server-side)
+    editingPollMessage?.let { pollMsg ->
+        var qDraft by remember(pollMsg.id) { mutableStateOf(pollMsg.pollQuestion) }
+        AlertDialog(
+            onDismissRequest = { editingPollMessage = null },
+            title = { Text(if (isAr) "تعديل سؤال الاستطلاع" else "Edit Poll Question") },
+            text = {
+                OutlinedTextField(
+                    value = qDraft,
+                    onValueChange = { qDraft = it },
+                    label = { Text(strings.pollQuestionLabel) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = qDraft.isNotBlank(),
+                    onClick = {
+                        onEditPollQuestion(pollMsg.id, qDraft.trim())
+                        editingPollMessage = null
+                    }
+                ) { Text(strings.save) }
+            },
+            dismissButton = { TextButton(onClick = { editingPollMessage = null }) { Text(strings.cancel) } }
+        )
+    }
+
+    // Enhanced Poll Creation Dialog (multi-choice, anonymous, expiry)
     if (showPollDialog) {
         var question by remember { mutableStateOf("") }
         var opt1 by remember { mutableStateOf("") }
         var opt2 by remember { mutableStateOf("") }
         var opt3 by remember { mutableStateOf("") }
+        var allowMultiple by remember { mutableStateOf(false) }
+        var anonymous by remember { mutableStateOf(false) }
+        var expiryHours by remember { mutableLongStateOf(0L) }
         AlertDialog(
             onDismissRequest = { showPollDialog = false },
             title = { Text(strings.pollTitle) },
@@ -990,13 +1273,28 @@ fun ChatDetailScreen(
                     OutlinedTextField(value = opt1, onValueChange = { opt1 = it }, label = { Text("${strings.pollOptionHint} 1") }, singleLine = true)
                     OutlinedTextField(value = opt2, onValueChange = { opt2 = it }, label = { Text("${strings.pollOptionHint} 2") }, singleLine = true)
                     OutlinedTextField(value = opt3, onValueChange = { opt3 = it }, label = { Text("${strings.pollOptionHint} 3") }, singleLine = true)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = allowMultiple, onCheckedChange = { allowMultiple = it })
+                        Text(if (isAr) "السماح باختيار متعدد" else "Allow multiple answers", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = anonymous, onCheckedChange = { anonymous = it })
+                        Text(if (isAr) "تصويت سري (إخفاء أسماء المصوّتين)" else "Anonymous poll (hide voter IDs)", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(if (isAr) "مدة الانتهاء:" else "Expiry:", style = MaterialTheme.typography.labelSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0L to if (isAr) "دائم" else "None", 24L to "24h", 168L to "7d").forEach { (h, lbl) ->
+                            FilterChip(selected = expiryHours == h, onClick = { expiryHours = h }, label = { Text(lbl) })
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     val opts = listOf(opt1, opt2, opt3).map { it.trim() }.filter { it.isNotEmpty() }
                     if (question.isNotBlank() && opts.size >= 2) {
-                        onSendPoll(question.trim(), opts)
+                        val expAt = if (expiryHours > 0L) System.currentTimeMillis() + expiryHours * 3_600_000L else 0L
+                        onSendPollEnhanced(question.trim(), opts, allowMultiple, anonymous, expAt)
                         showPollDialog = false
                     }
                 }) { Text(strings.create) }
@@ -1111,14 +1409,19 @@ private fun MessageBubbleItem(
     isMine: Boolean,
     isGroup: Boolean,
     isStarred: Boolean,
+    isKept: Boolean,
     currentUserId: String,
     onVotePoll: (Int) -> Unit,
+    onOpenMedia: () -> Unit,
+    onDownloadMedia: suspend (String) -> Result<Pair<ByteArray, String>>,
     onLongClick: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val context = LocalContext.current
     val extras = DarkChatThemeDefaults.colors
     val bubbleColor = if (isMine) extras.sentBubble else extras.receivedBubble
     val textColor = if (isMine) extras.onSentBubble else extras.onReceivedBubble
+    val isAr = strings.filterAll == "الكل"
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1135,7 +1438,14 @@ private fun MessageBubbleItem(
             ),
             modifier = Modifier
                 .widthIn(max = 312.dp)
-                .combinedClickable(onClick = {}, onLongClick = onLongClick)
+                .combinedClickable(
+                    onClick = {
+                        if (message.mediaId.isNotBlank() && message.kind != "voice" && message.kind != "audio" && !message.deletedForAll) {
+                            onOpenMedia()
+                        }
+                    },
+                    onLongClick = onLongClick
+                )
         ) {
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 if (isGroup && !isMine) {
@@ -1146,6 +1456,14 @@ private fun MessageBubbleItem(
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(2.dp))
+                }
+                if (message.forwarded && !message.deletedForAll) {
+                    Text(
+                        text = if (isAr) "↪ مُعاد توجيهها" else "↪ Forwarded",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontStyle = FontStyle.Italic,
+                        color = textColor.copy(alpha = 0.65f)
+                    )
                 }
                 if (message.replyToPreview.isNotBlank() && !message.deletedForAll) {
                     Row(
@@ -1180,8 +1498,13 @@ private fun MessageBubbleItem(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else if (message.kind == "poll") {
-                    val totalVotes = message.pollVoterMap.size
-                    val myVote = message.pollVoterMap[currentUserId]
+                    val totalVotes = if (message.pollAnonymous && message.pollOptionCounts.isNotEmpty()) {
+                        message.pollOptionCounts.values.sum()
+                    } else {
+                        message.pollVoterMap.values.sumOf { raw -> raw.split(",").filter { it.isNotBlank() }.size }
+                    }
+                    val myVotes = message.pollVoterMap[currentUserId].orEmpty().split(",").filter { it.isNotBlank() }.toSet()
+                    val isExpired = message.pollExpiresAt > 0L && System.currentTimeMillis() > message.pollExpiresAt
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Rounded.Poll, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         Text(
@@ -1191,16 +1514,31 @@ private fun MessageBubbleItem(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
+                    if (message.pollAnonymous || message.pollAllowMultiple || isExpired) {
+                        Text(
+                            text = listOfNotNull(
+                                if (message.pollAnonymous) (if (isAr) "سري" else "Anonymous") else null,
+                                if (message.pollAllowMultiple) (if (isAr) "متعدد" else "Multi-choice") else null,
+                                if (isExpired) (if (isAr) "منتهي" else "Closed") else null
+                            ).joinToString(" • "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = textColor.copy(alpha = 0.65f)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
                     message.pollOptions.forEachIndexed { idx, option ->
-                        val count = message.pollVoterMap.values.count { it == idx.toString() }
+                        val count = if (message.pollAnonymous && message.pollOptionCounts.isNotEmpty()) {
+                            message.pollOptionCounts[idx.toString()] ?: 0
+                        } else {
+                            message.pollVoterMap.values.count { raw -> idx.toString() in raw.split(",") }
+                        }
                         val ratio = if (totalVotes > 0) count.toFloat() / totalVotes.toFloat() else 0f
-                        val isSelected = myVote == idx.toString()
+                        val isSelected = idx.toString() in myVotes
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { onVotePoll(idx) }
+                                .clickable(enabled = !isExpired) { onVotePoll(idx) }
                                 .padding(vertical = 4.dp, horizontal = 2.dp)
                         ) {
                             Row(
@@ -1233,14 +1571,63 @@ private fun MessageBubbleItem(
                         style = MaterialTheme.typography.labelSmall,
                         color = textColor.copy(alpha = 0.65f)
                     )
-                } else if (message.kind == "voice" || message.kind == "audio") {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Mic, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                } else if ((message.kind == "voice" || message.kind == "audio") && message.mediaId.isNotBlank()) {
+                    VoiceMessageBubble(
+                        mediaId = message.mediaId,
+                        durationMs = message.voiceDurationMs,
+                        isMine = isMine,
+                        isAr = isAr,
+                        onDownloadMedia = onDownloadMedia,
+                        onError = { err -> Toast.makeText(context, err, Toast.LENGTH_SHORT).show() }
+                    )
+                } else if (message.mediaId.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Black.copy(alpha = 0.16f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onOpenMedia() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    message.viewOnce -> Icons.Outlined.Lock
+                                    message.kind == "image" -> Icons.Outlined.Image
+                                    else -> Icons.Outlined.Description
+                                },
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (message.viewOnce) {
+                                        if (currentUserId in message.viewOnceOpenedBy.keys) {
+                                            if (isAr) "تم الفتح (عرض لمرة واحدة)" else "Opened (View Once)"
+                                        } else {
+                                            if (isAr) "وسائط لمرة واحدة — اضغط للعرض" else "View Once media — tap to open"
+                                        }
+                                    } else {
+                                        message.mediaName.ifBlank { message.body }
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = SecurityUtils.formatBytes(message.mediaSize).takeIf { message.mediaSize > 0 } ?: message.mediaMime,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = textColor.copy(alpha = 0.7f)
+                                )
                             }
                         }
-                        Text(message.body, style = MaterialTheme.typography.bodyMedium, color = textColor)
                     }
                 } else {
                     Text(
@@ -1256,8 +1643,11 @@ private fun MessageBubbleItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    if (isKept) {
+                        Icon(Icons.Rounded.Bookmark, contentDescription = "Kept", tint = textColor.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
+                    }
                     if (isStarred) {
-                        Icon(Icons.Rounded.Star, contentDescription = null, tint = textColor.copy(alpha = 0.65f), modifier = Modifier.size(12.dp))
+                        Icon(Icons.Rounded.Star, contentDescription = "Starred", tint = textColor.copy(alpha = 0.65f), modifier = Modifier.size(12.dp))
                     }
                     if (message.pinnedFlag && !message.deletedForAll) {
                         Icon(Icons.Rounded.PushPin, contentDescription = null, tint = textColor.copy(alpha = 0.65f), modifier = Modifier.size(12.dp))
@@ -1267,10 +1657,11 @@ private fun MessageBubbleItem(
                     }
                     Text(formatTimestamp(message.createdAt), style = MaterialTheme.typography.labelSmall, color = textColor.copy(alpha = 0.68f))
                     if (isMine && !message.deletedForAll) {
+                        val isReadByOther = message.readBy.keys.any { it != currentUserId }
                         Icon(
                             imageVector = Icons.Rounded.DoneAll,
                             contentDescription = message.deliveryState,
-                            tint = extras.readTickBlue,
+                            tint = if (isReadByOther) extras.readTickBlue else textColor.copy(alpha = 0.55f),
                             modifier = Modifier.size(15.dp)
                         )
                     }

@@ -11,11 +11,18 @@ const COLLECTIONS = [
   "devices",
   "conversations",
   "messages",
+  "events",
+  "joinRequests",
+  "memberTags",
+  "media",
   "communities",
   "channels",
   "channelPosts",
   "statuses",
   "calls",
+  "callSignals",
+  "voiceChats",
+  "linkChallenges",
   "reports",
   "adminLogs",
   "inviteCodes",
@@ -32,9 +39,11 @@ class JsonStore extends EventEmitter {
     super();
     this.setMaxListeners(200);
     this.dataDir = path.resolve(dataDir);
+    this.uploadsDir = path.join(this.dataDir, "uploads");
     this.cache = new Map();
     this.writeLocks = new Map();
     fs.mkdirSync(this.dataDir, { recursive: true });
+    fs.mkdirSync(this.uploadsDir, { recursive: true });
     this._loadAll();
   }
 
