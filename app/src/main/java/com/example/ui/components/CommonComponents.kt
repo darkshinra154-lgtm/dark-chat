@@ -44,10 +44,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.google.firebase.Timestamp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 fun parseHexColor(hex: String?, fallback: Color = Color(0xFF00A884)): Color {
     if (hex.isNullOrBlank()) return fallback
@@ -58,37 +58,12 @@ fun parseHexColor(hex: String?, fallback: Color = Color(0xFF00A884)): Color {
     }
 }
 
-private fun parseIsoDate(iso: String): Date? {
-    val cleaned = iso.trim()
-    if (cleaned.isEmpty()) return null
-    val normalized = cleaned
-        .replace(Regex("(\\.\\d{3})\\d+"), "$1")
-        .replace("Z", "+0000")
-        .replace(Regex("([+-]\\d{2}):(\\d{2})$"), "$1$2")
-    val patterns = listOf(
-        "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
-        "yyyy-MM-dd'T'HH:mm:ssZ",
-        "yyyy-MM-dd HH:mm:ssZ",
-        "yyyy-MM-dd'T'HH:mm:ss"
-    )
-    for (p in patterns) {
-        try {
-            val sdf = SimpleDateFormat(p, Locale.US)
-            sdf.timeZone = TimeZone.getTimeZone("UTC")
-            val d = sdf.parse(normalized)
-            if (d != null) return d
-        } catch (_: Exception) {
-        }
-    }
-    return null
-}
-
-fun formatTimestamp(iso: String?): String {
-    if (iso.isNullOrBlank()) return ""
-    val date = parseIsoDate(iso) ?: return ""
+fun formatTimestamp(ts: Timestamp?): String {
+    if (ts == null) return ""
+    val date = ts.toDate()
     val now = Date()
-    val dayFmt = SimpleDateFormat("yyyyMMdd", Locale.US)
-    val sameDay = dayFmt.format(date) == dayFmt.format(now)
+    val sameDay = SimpleDateFormat("yyyyMMdd", Locale.US).format(date) ==
+        SimpleDateFormat("yyyyMMdd", Locale.US).format(now)
     val pattern = if (sameDay) "HH:mm" else "dd/MM"
     return SimpleDateFormat(pattern, Locale.US).format(date)
 }

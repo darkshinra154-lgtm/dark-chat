@@ -1,49 +1,99 @@
 package com.example.data
 
-import com.example.core.SupabaseClient
-import com.example.core.currentIsoTimestamp
-import com.example.core.urlEncode
+import com.example.core.OperationType
+import com.example.core.extractFirestoreRootError
+import com.example.core.handleFirestoreError
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import org.json.JSONObject
+import kotlinx.coroutines.tasks.await
 
-class ModerationRepository(private val client: SupabaseClient) {
+class ModerationRepository(private val db: FirebaseFirestore) {
 
-    private fun currentUid(): String? = client.currentUserId
-    private fun nowIso(): String = currentIsoTimestamp()
+    private val auth = Firebase.auth
 
-    fun observeMyReports(): Flow<List<ModerationReport>> =
-        client.realtime.observeTable("reports", fallbackPollMs = 25_000L).map {
-            val uid = currentUid() ?: return@map emptyList()
-            val arr = client.getArray("reports?reporter_uid=eq.${urlEncode(uid)}&order=created_at.desc&limit=50")
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) add(ModerationReport.fromJson(arr.getJSONObject(i)))
-            }
-        }
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
 
-    fun observeAllReportsAdmin(): Flow<List<ModerationReport>> =
-        client.realtime.observeTable("reports", fallbackPollMs = 20_000L).map {
-            val arr = client.getArray("reports?order=created_at.desc&limit=100")
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) add(ModerationReport.fromJson(arr.getJSONObject(i)))
-            }
-        }
+    fun observeMyReports(): Flow<List<ModerationReport>> = flow {
+        val uid = requireUserId()
+        val path = "reports"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("reporterUid", uid)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(50)
+                .snapshots()
+                .map { it.toObjects(ModerationReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
 
-    fun observeAllUsersAdmin(): Flow<List<UserProfile>> =
-        client.realtime.observeTable("profiles", fallbackPollMs = 30_000L).map {
-            val arr = client.getArray("profiles?order=created_at.desc&limit=100")
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) add(UserProfile.fromJson(arr.getJSONObject(i)))
-            }
-        }
+    fun observeAllReportsAdmin(): Flow<List<ModerationReport>> = flow {
+        val uid = requireUserId()
+        val path = "reports"
+        emitAll(
+            db.collection(path)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(100)
+                .snapshots()
+                .map { it.toObjects(ModerationReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
 
-    fun observeAdminLogs(): Flow<List<AdminLog>> =
-        client.realtime.observeTable("admin_logs", fallbackPollMs = 30_000L).map {
-            val arr = client.getArray("admin_logs?order=created_at.desc&limit=100")
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) add(AdminLog.fromJson(arr.getJSONObject(i)))
-            }
-        }
+    fun observeAllUsersAdmin(): Flow<List<UserProfile>> = flow {
+        val uid = requireUserId()
+        val path = "users"
+        emitAll(
+            db.collection(path)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(100)
+                .snapshots()
+                .map { it.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeAdminLogs(): Flow<List<AdminLog>> = flow {
+        val uid = requireUserId()
+        val path = "adminLogs"
+        emitAll(
+            db.collection(path)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(100)
+                .snapshots()
+                .map { it.toObjects(AdminLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
 
     suspend fun submitReport(
         reporterName: String,
@@ -54,25 +104,30 @@ class ModerationRepository(private val client: SupabaseClient) {
         details: String,
         attachedSnippet: String? = null
     ): Result<Unit> = runCatching {
-        val uid = currentUid() ?: error("Not authenticated")
+        val uid = requireUserId()
         val safeTargetType = targetType.takeIf { it in listOf("user", "message", "group", "channel") } ?: "user"
         val safeReason = reason.takeIf {
             it in listOf("spam", "fraud", "impersonation", "abuse", "illegal", "harassment", "fake")
         } ?: "spam"
 
-        val body = JSONObject().apply {
-            put("reporter_uid", uid)
-            put("reporter_name", reporterName.ifBlank { "Dark Chat User" })
-            put("target_type", safeTargetType)
-            put("target_id", targetId.ifBlank { "unknown" })
-            put("target_label", targetLabel.ifBlank { "Target" }.take(80))
+        val data = buildMap<String, Any> {
+            put("reporterUid", uid)
+            put("reporterName", reporterName.ifBlank { "Dark Chat User" })
+            put("targetType", safeTargetType)
+            put("targetId", targetId.ifBlank { "unknown" })
+            put("targetLabel", targetLabel.ifBlank { "Target" }.take(80))
             put("reason", safeReason)
             put("details", details.trim().take(600))
-            if (!attachedSnippet.isNullOrBlank()) put("attached_snippet", attachedSnippet.take(300))
-            put("review_status", "open")
+            if (!attachedSnippet.isNullOrBlank()) put("attachedSnippet", attachedSnippet.take(300))
+            put("reviewStatus", "open")
+            put("createdAt", FieldValue.serverTimestamp())
+            put("updatedAt", FieldValue.serverTimestamp())
         }
-        client.postReturnArray("reports", body, prefer = "return=minimal")
-        client.realtime.notifyLocalChange("reports")
+        db.collection("reports").add(data).await()
+        Unit
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.CREATE, "reports")
     }
 
     suspend fun resolveReportAdmin(
@@ -80,17 +135,37 @@ class ModerationRepository(private val client: SupabaseClient) {
         newStatus: String,
         decisionNote: String
     ): Result<Unit> = runCatching {
-        val uid = currentUid() ?: error("Not authenticated")
+        val uid = requireUserId()
         val safeStatus = newStatus.takeIf { it in listOf("reviewing", "resolved", "dismissed") } ?: "resolved"
-        val patch = JSONObject().apply {
-            put("review_status", safeStatus)
-            put("decision_note", decisionNote.trim().take(400))
-            put("reviewer_uid", uid)
-            put("updated_at", nowIso())
-        }
-        client.patch("reports?id=eq.${urlEncode(reportId)}", patch)
-        writeAuditLog(uid, "report_$safeStatus", "report", reportId, decisionNote)
-        client.realtime.notifyLocalChange("reports")
+        val reportRef = db.collection("reports").document(reportId)
+        val logRef = db.collection("adminLogs").document()
+        db.runBatch { batch ->
+            batch.update(
+                reportRef,
+                mapOf(
+                    "reviewStatus" to safeStatus,
+                    "decisionNote" to decisionNote.trim().take(400),
+                    "reviewerUid" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                logRef,
+                mapOf(
+                    "actorUid" to uid,
+                    "actorEmail" to (auth.currentUser?.email ?: ""),
+                    "action" to "report_$safeStatus",
+                    "targetType" to "report",
+                    "targetId" to reportId,
+                    "note" to decisionNote.trim().take(400),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }.await()
+        Unit
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.WRITE, "reports/$reportId")
     }
 
     suspend fun updateUserAccountStatusAdmin(
@@ -98,51 +173,66 @@ class ModerationRepository(private val client: SupabaseClient) {
         newStatus: String,
         reasonNote: String
     ): Result<Unit> = runCatching {
-        val uid = currentUid() ?: error("Not authenticated")
+        val uid = requireUserId()
         val safeStatus = newStatus.takeIf { it in listOf("active", "suspended", "banned") } ?: "active"
-        val patch = JSONObject().apply {
-            put("account_status", safeStatus)
-            put("updated_at", nowIso())
-        }
-        client.patch("profiles?id=eq.${urlEncode(targetUid)}", patch)
-        writeAuditLog(uid, "user_status_$safeStatus", "user", targetUid, reasonNote)
-        client.realtime.notifyLocalChange("profiles")
+        val userRef = db.collection("users").document(targetUid)
+        val logRef = db.collection("adminLogs").document()
+        db.runBatch { batch ->
+            batch.update(
+                userRef,
+                mapOf(
+                    "accountStatus" to safeStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                logRef,
+                mapOf(
+                    "actorUid" to uid,
+                    "actorEmail" to (auth.currentUser?.email ?: ""),
+                    "action" to "user_status_$safeStatus",
+                    "targetType" to "user",
+                    "targetId" to targetUid,
+                    "note" to reasonNote.trim().take(400),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }.await()
+        Unit
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.WRITE, "users/$targetUid")
     }
 
     suspend fun toggleChannelVerifiedAdmin(channelId: String, verified: Boolean): Result<Unit> =
         runCatching {
-            val uid = currentUid() ?: error("Not authenticated")
-            val patch = JSONObject().apply {
-                put("verified_flag", verified)
-                put("updated_at", nowIso())
-            }
-            client.patch("channels?id=eq.${urlEncode(channelId)}", patch)
-            writeAuditLog(
-                uid,
-                if (verified) "channel_verified" else "channel_unverified",
-                "channel",
-                channelId,
-                ""
-            )
-            client.realtime.notifyLocalChange("channels")
+            val uid = requireUserId()
+            val chRef = db.collection("channels").document(channelId)
+            val logRef = db.collection("adminLogs").document()
+            db.runBatch { batch ->
+                batch.update(
+                    chRef,
+                    mapOf(
+                        "verifiedFlag" to verified,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    logRef,
+                    mapOf(
+                        "actorUid" to uid,
+                        "actorEmail" to (auth.currentUser?.email ?: ""),
+                        "action" to (if (verified) "channel_verified" else "channel_unverified"),
+                        "targetType" to "channel",
+                        "targetId" to channelId,
+                        "note" to "",
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Unit
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.WRITE, "channels/$channelId")
         }
-
-    private suspend fun writeAuditLog(
-        actorUid: String,
-        action: String,
-        targetType: String,
-        targetId: String,
-        note: String
-    ) {
-        val logBody = JSONObject().apply {
-            put("actor_uid", actorUid)
-            put("actor_email", client.currentEmail.orEmpty())
-            put("action", action)
-            put("target_type", targetType)
-            put("target_id", targetId)
-            put("note", note.trim().take(400))
-        }
-        client.postReturnArray("admin_logs", logBody, prefer = "return=minimal")
-        client.realtime.notifyLocalChange("admin_logs")
-    }
 }

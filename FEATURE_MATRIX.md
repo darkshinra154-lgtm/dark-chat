@@ -1,15 +1,15 @@
-# مصفوفة الميزات — Dark Chat (Supabase Edition)
+# مصفوفة الميزات — Dark Chat (Firebase Edition)
 
-| الميزة | الحالة في `:app` | البنية في Supabase |
+| الميزة | الحالة في `:app` | البنية في Firebase |
 | --- | --- | --- |
-| المصادقة (بريد + كلمة مرور + JWT Refresh) | مفعّلة بالكامل | GoTrue REST (`/auth/v1/*`) + DataStore |
-| الملف الشخصي ودليل المستخدمين | مفعّلة بالكامل | `profiles` + `public_profiles` + RLS |
-| المحادثات الفردية والمجموعات والرسائل | مفعّلة بالكامل | `conversations` + `messages` + Realtime |
-| الرد، التعديل، الحذف للجميع، التثبيت، التفاعلات، الاستطلاعات | مفعّلة بالكامل | `messages` (`reactions jsonb`, `poll_options text[]`) |
-| الحالات (24 ساعة) والقنوات العامة | مفعّلة بالكامل | `statuses` + `channels` + `channel_posts` + RPC |
-| المجتمعات | مفعّلة بالكامل | `communities` + RLS |
+| المصادقة (Google Sign-In / Credential Manager) | مفعّلة بالكامل | Firebase Auth + `default_web_client_id` |
+| الملف الشخصي ودليل المستخدمين | مفعّلة بالكامل | `users` + `publicProfiles` |
+| المحادثات الفردية والمجموعات والرسائل | مفعّلة بالكامل | `conversations` + `messages` (مع `memberUids`) |
+| الرد، التعديل، الحذف للجميع، التثبيت، التفاعلات، الاستطلاعات | مفعّلة بالكامل | `conversations/{id}/messages` |
+| الحالات (24 ساعة) والقنوات العامة | مفعّلة بالكامل | `statuses` + `channels` + `posts` |
+| المجتمعات | مفعّلة بالكامل | `communities` |
 | سجل المكالمات | مفعّل (بدون مكالمات وهمية) | `calls` — البث الحي يحتاج WebRTC TURN/SFU |
-| الخصوصية، الحظر، الأجهزة المرتبطة | مفعّلة بالكامل | `profiles` + `blocked_users` + `linked_devices` |
-| البلاغات ومركز الإدارة وسجل التدقيق | مفعّلة بالكامل | `reports` + `admin_logs` + `public.is_admin()` |
+| الخصوصية، الحظر، الأجهزة المرتبطة | مفعّلة بالكامل | `users/{uid}/blocked` + `devices` |
+| البلاغات ومركز الإدارة وسجل التدقيق | مفعّلة بالكامل | `reports` + `adminLogs` + `isAdmin()` |
 | العربية RTL + الإنجليزية LTR + داكن/فاتح | مفعّلة بالكامل | DataStore + Compose `LayoutDirection` |
-| رفع الوسائط / Push Notifications / Phone OTP | موثّقة للإنتاج | Supabase Storage + Edge Functions + FCM |
+| رفع الوسائط / FCM / Phone OTP | موثّقة للإنتاج | Firebase Storage + Cloud Functions + Console |

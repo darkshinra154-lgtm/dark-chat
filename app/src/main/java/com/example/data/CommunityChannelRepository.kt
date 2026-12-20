@@ -1,66 +1,124 @@
 package com.example.data
 
-import com.example.core.SupabaseClient
-import com.example.core.currentIsoTimestamp
-import com.example.core.urlEncode
+import com.example.core.OperationType
+import com.example.core.extractFirestoreRootError
+import com.example.core.handleFirestoreError
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import org.json.JSONObject
+import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
-class CommunityChannelRepository(private val client: SupabaseClient) {
+class CommunityChannelRepository(private val db: FirebaseFirestore) {
 
-    private fun currentUid(): String? = client.currentUserId
-    private fun nowIso(): String = currentIsoTimestamp()
+    private val auth = Firebase.auth
 
-    fun observeCommunities(): Flow<List<Community>> =
-        client.realtime.observeTable("communities", fallbackPollMs = 20_000L).map {
-            val uid = currentUid() ?: return@map emptyList()
-            val filter = urlEncode("{$uid}")
-            val arr = client.getArray("communities?member_uids=cs.$filter&order=updated_at.desc&limit=50")
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) add(Community.fromJson(arr.getJSONObject(i)))
-            }
-        }
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
 
-    fun observeChannels(): Flow<List<Channel>> =
-        client.realtime.observeTable("channels", fallbackPollMs = 15_000L).map {
-            val arr = client.getArray("channels?public_flag=eq.true&order=follower_count.desc,updated_at.desc&limit=50")
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) add(Channel.fromJson(arr.getJSONObject(i)))
-            }
-        }
-
-    fun observeChannelPosts(channelId: String): Flow<List<ChannelPost>> =
-        client.realtime.observeTable("channel_posts", fallbackPollMs = 12_000L).map {
-            val arr = client.getArray(
-                "channel_posts?channel_id=eq.${urlEncode(channelId)}&order=created_at.desc&limit=100"
-            )
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) add(ChannelPost.fromJson(arr.getJSONObject(i)))
-            }
-        }
-
-    fun observeStatuses(): Flow<List<StatusUpdate>> =
-        client.realtime.observeTable("statuses", fallbackPollMs = 15_000L).map {
-            val now = System.currentTimeMillis()
-            val arr = client.getArray("statuses?active_flag=eq.true&order=created_at.desc&limit=60")
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) {
-                    val s = StatusUpdate.fromJson(arr.getJSONObject(i))
-                    if (s.expiresAtMillis == 0L || s.expiresAtMillis > now) add(s)
+    fun observeCommunities(): Flow<List<Community>> = flow {
+        val uid = requireUserId()
+        val path = "communities"
+        emitAll(
+            db.collection(path)
+                .whereArrayContains("memberUids", uid)
+                .limit(50)
+                .snapshots()
+                .map { it.toObjects(Community::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
+                    throw error
                 }
-            }
-        }
+        )
+    }
 
-    fun observeCallLogs(): Flow<List<CallLog>> =
-        client.realtime.observeTable("calls", fallbackPollMs = 25_000L).map {
-            val uid = currentUid() ?: return@map emptyList()
-            val arr = client.getArray("calls?user_id=eq.${urlEncode(uid)}&order=created_at.desc&limit=50")
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) add(CallLog.fromJson(arr.getJSONObject(i)))
-            }
-        }
+    fun observeChannels(): Flow<List<Channel>> = flow {
+        val uid = requireUserId()
+        val path = "channels"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("publicFlag", true)
+                .orderBy("followerCount", Query.Direction.DESCENDING)
+                .limit(50)
+                .snapshots()
+                .map { it.toObjects(Channel::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeChannelPosts(channelId: String): Flow<List<ChannelPost>> = flow {
+        val uid = requireUserId()
+        val path = "channels/$channelId/posts"
+        emitAll(
+            db.collection("channels").document(channelId).collection("posts")
+                .whereEqualTo("publicFlag", true)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(100)
+                .snapshots()
+                .map { it.toObjects(ChannelPost::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeStatuses(): Flow<List<StatusUpdate>> = flow {
+        val uid = requireUserId()
+        val path = "statuses"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("activeFlag", true)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(60)
+                .snapshots()
+                .map { snap ->
+                    val now = System.currentTimeMillis()
+                    snap.toObjects(StatusUpdate::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .filter { it.expiresAtMillis == 0L || it.expiresAtMillis > now }
+                }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeCallLogs(): Flow<List<CallLog>> = flow {
+        val uid = requireUserId()
+        val path = "calls"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("userId", uid)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(50)
+                .snapshots()
+                .map { it.toObjects(CallLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(root, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
 
     suspend fun createCommunity(
         name: String,
@@ -68,21 +126,24 @@ class CommunityChannelRepository(private val client: SupabaseClient) {
         announcement: String,
         colorHex: String
     ): Result<String> = runCatching {
-        val uid = currentUid() ?: error("Not authenticated")
-        val body = JSONObject().apply {
-            put("name", name.trim().take(80))
-            put("description", description.trim().take(400))
-            put("creator_uid", uid)
-            put("admin_uids", listOf(uid).toJsonArray())
-            put("member_uids", listOf(uid).toJsonArray())
-            put("sub_group_ids", emptyList<String>().toJsonArray())
-            put("invite_code", "CM-${UUID.randomUUID().toString().take(6).uppercase()}")
-            put("avatar_color_hex", colorHex.ifBlank { "#2B7DE9" })
-            put("announcement_text", announcement.trim().take(400))
-        }
-        val created = client.postReturnArray("communities", body)
-        client.realtime.notifyLocalChange("communities")
-        created.getJSONObject(0).getString("id")
+        val uid = requireUserId()
+        val data = mapOf(
+            "name" to name.trim().take(80),
+            "description" to description.trim().take(400),
+            "creatorUid" to uid,
+            "adminUids" to listOf(uid),
+            "memberUids" to listOf(uid),
+            "subGroupIds" to emptyList<String>(),
+            "inviteCode" to "CM-${UUID.randomUUID().toString().take(6).uppercase()}",
+            "avatarColorHex" to colorHex.ifBlank { "#2B7DE9" },
+            "announcementText" to announcement.trim().take(400),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("communities").add(data).await().id
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.CREATE, "communities")
     }
 
     suspend fun createChannel(
@@ -91,63 +152,85 @@ class CommunityChannelRepository(private val client: SupabaseClient) {
         category: String,
         colorHex: String
     ): Result<String> = runCatching {
-        val uid = currentUid() ?: error("Not authenticated")
-        val body = JSONObject().apply {
-            put("name", name.trim().take(80))
-            put("description", description.trim().take(400))
-            put("creator_uid", uid)
-            put("admin_uids", listOf(uid).toJsonArray())
-            put("follower_uids", listOf(uid).toJsonArray())
-            put("follower_count", 1)
-            put("public_flag", true)
-            put("verified_flag", false)
-            put("category", category.trim().ifBlank { "General" })
-            put("avatar_color_hex", colorHex.ifBlank { "#8B5CF6" })
-        }
-        val created = client.postReturnArray("channels", body)
-        client.realtime.notifyLocalChange("channels")
-        created.getJSONObject(0).getString("id")
+        val uid = requireUserId()
+        val data = mapOf(
+            "name" to name.trim().take(80),
+            "description" to description.trim().take(400),
+            "creatorUid" to uid,
+            "adminUids" to listOf(uid),
+            "followerUids" to listOf(uid),
+            "followerCount" to 1L,
+            "publicFlag" to true,
+            "verifiedFlag" to false,
+            "category" to category.trim().ifBlank { "General" },
+            "avatarColorHex" to colorHex.ifBlank { "#8B5CF6" },
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("channels").add(data).await().id
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.CREATE, "channels")
     }
 
     suspend fun toggleFollowChannel(channel: Channel): Result<Unit> = runCatching {
-        val uid = currentUid() ?: error("Not authenticated")
-        val currentFollowers = channel.followerUids.toMutableList()
-        val nowFollowing = !currentFollowers.contains(uid)
-        if (nowFollowing) currentFollowers.add(uid) else currentFollowers.remove(uid)
-        val distinctFollowers = currentFollowers.distinct()
-        val patch = JSONObject().apply {
-            put("follower_uids", distinctFollowers.toJsonArray())
-            put("follower_count", distinctFollowers.size)
-            put("updated_at", nowIso())
-        }
-        client.patch("channels?id=eq.${urlEncode(channel.id)}", patch)
-        client.realtime.notifyLocalChange("channels")
+        val uid = requireUserId()
+        val followers = channel.followerUids.toMutableList()
+        val nowFollowing = !followers.contains(uid)
+        if (nowFollowing) followers.add(uid) else followers.remove(uid)
+        val distinct = followers.distinct()
+        db.collection("channels").document(channel.id)
+            .update(
+                mapOf(
+                    "followerUids" to distinct,
+                    "followerCount" to distinct.size.toLong(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        Unit
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.UPDATE, "channels/${channel.id}")
     }
 
     suspend fun publishChannelPost(channelId: String, authorName: String, body: String): Result<Unit> =
         runCatching {
-            val uid = currentUid() ?: error("Not authenticated")
+            val uid = requireUserId()
             val clean = body.trim().take(2000)
             require(clean.isNotEmpty()) { "Post body required" }
-            val payload = JSONObject().apply {
-                put("channel_id", channelId)
-                put("author_uid", uid)
-                put("author_name", authorName.ifBlank { "Admin" })
-                put("body", clean)
-                put("kind", "text")
-                put("media_uri", "")
-                put("pinned_flag", false)
-                put("reaction_count", 0)
-                put("public_flag", true)
-            }
-            client.postReturnArray("channel_posts", payload, prefer = "return=minimal")
-            client.realtime.notifyLocalChange("channel_posts")
+            val data = mapOf(
+                "channelId" to channelId,
+                "authorUid" to uid,
+                "authorName" to authorName.ifBlank { "Admin" },
+                "body" to clean,
+                "kind" to "text",
+                "mediaUri" to "",
+                "pinnedFlag" to false,
+                "reactionCount" to 0L,
+                "publicFlag" to true,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("channels").document(channelId).collection("posts").add(data).await()
+            Unit
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.CREATE, "channels/$channelId/posts")
         }
 
     suspend fun reactToChannelPost(channelId: String, postId: String): Result<Unit> = runCatching {
-        val params = JSONObject().apply { put("p_post_id", postId) }
-        client.rpc("increment_channel_post_reaction", params)
-        client.realtime.notifyLocalChange("channel_posts")
+        requireUserId()
+        db.collection("channels").document(channelId).collection("posts").document(postId)
+            .update(
+                mapOf(
+                    "reactionCount" to FieldValue.increment(1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        Unit
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.UPDATE, "channels/$channelId/posts/$postId")
     }
 
     suspend fun postStatus(
@@ -156,55 +239,72 @@ class CommunityChannelRepository(private val client: SupabaseClient) {
         bgColorHex: String,
         privacy: String
     ): Result<Unit> = runCatching {
-        val uid = currentUid() ?: error("Not authenticated")
+        val uid = requireUserId()
         val clean = caption.trim().take(400)
         require(clean.isNotEmpty()) { "Status text required" }
         val safePrivacy = privacy.takeIf { it in listOf("everyone", "contacts", "selected") } ?: "everyone"
-        val body = JSONObject().apply {
-            put("author_uid", uid)
-            put("author_name", authorName.ifBlank { "Dark Chat User" })
-            put("caption", clean)
-            put("bg_color_hex", bgColorHex.ifBlank { "#0B3F36" })
-            put("privacy", safePrivacy)
-            put("viewer_uids", emptyList<String>().toJsonArray())
-            put("reaction_count", 0)
-            put("active_flag", true)
-            put("expires_at_millis", System.currentTimeMillis() + 86_400_000L)
-        }
-        client.postReturnArray("statuses", body, prefer = "return=minimal")
-        client.realtime.notifyLocalChange("statuses")
+        val data = mapOf(
+            "authorUid" to uid,
+            "authorName" to authorName.ifBlank { "Dark Chat User" },
+            "caption" to clean,
+            "bgColorHex" to bgColorHex.ifBlank { "#0B3F36" },
+            "privacy" to safePrivacy,
+            "viewerUids" to emptyList<String>(),
+            "reactionCount" to 0L,
+            "activeFlag" to true,
+            "expiresAtMillis" to (System.currentTimeMillis() + 86_400_000L),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("statuses").add(data).await()
+        Unit
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.CREATE, "statuses")
     }
 
     suspend fun markStatusViewedAndReact(status: StatusUpdate, addReaction: Boolean): Result<Unit> =
         runCatching {
-            val uid = currentUid() ?: error("Not authenticated")
-            val viewers = (status.viewerUids + uid).distinct()
-            val patch = JSONObject().apply {
-                put("viewer_uids", viewers.toJsonArray())
-                if (addReaction) put("reaction_count", status.reactionCount + 1)
-                put("updated_at", nowIso())
+            val uid = requireUserId()
+            val updates = mutableMapOf<String, Any>(
+                "viewerUids" to FieldValue.arrayUnion(uid),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (addReaction) {
+                updates["reactionCount"] = FieldValue.increment(1L)
             }
-            client.patch("statuses?id=eq.${urlEncode(status.id)}", patch)
-            client.realtime.notifyLocalChange("statuses")
+            db.collection("statuses").document(status.id).update(updates).await()
+            Unit
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.UPDATE, "statuses/${status.id}")
         }
 
     suspend fun deleteStatus(statusId: String): Result<Unit> = runCatching {
-        client.delete("statuses?id=eq.${urlEncode(statusId)}")
-        client.realtime.notifyLocalChange("statuses")
+        requireUserId()
+        db.collection("statuses").document(statusId).delete().await()
+        Unit
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.DELETE, "statuses/$statusId")
     }
 
     suspend fun logCallAttempt(peerName: String, callType: String): Result<Unit> = runCatching {
-        val uid = currentUid() ?: error("Not authenticated")
+        val uid = requireUserId()
         val safeType = if (callType == "video") "video" else "voice"
-        val body = JSONObject().apply {
-            put("user_id", uid)
-            put("peer_name", peerName.trim().ifBlank { "Contact" }.take(60))
-            put("call_type", safeType)
-            put("direction", "outgoing")
-            put("duration_seconds", 0)
-            put("status_label", "WebRTC TURN Required")
-        }
-        client.postReturnArray("calls", body, prefer = "return=minimal")
-        client.realtime.notifyLocalChange("calls")
+        val data = mapOf(
+            "userId" to uid,
+            "peerName" to peerName.trim().ifBlank { "Contact" }.take(60),
+            "callType" to safeType,
+            "direction" to "outgoing",
+            "durationSeconds" to 0L,
+            "statusLabel" to "WebRTC TURN Required",
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("calls").add(data).await()
+        Unit
+    }.onFailure { e ->
+        if (e is CancellationException) throw e
+        handleFirestoreError(e, OperationType.CREATE, "calls")
     }
 }

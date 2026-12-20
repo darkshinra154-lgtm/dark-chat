@@ -1,0 +1,46 @@
+rules_version = '2';
+// Blueprint for manual Firebase Storage activation (Console -> Storage).
+// Not auto-provisioned by AI Studio; review and deploy manually when enabling Storage.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAllowedImage() {
+      return request.resource.size < 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp|gif)');
+    }
+
+    function isAllowedMedia() {
+      return request.resource.size < 50 * 1024 * 1024 &&
+        request.resource.contentType.matches('(image|video|audio)/.*|application/pdf');
+    }
+
+    match /avatars/{uid}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == uid && isAllowedImage();
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /conversations/{conversationId}/media/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && isAllowedMedia();
+    }
+
+    match /statuses/{uid}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == uid && isAllowedMedia();
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /channels/{channelId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && isAllowedMedia();
+    }
+  }
+}

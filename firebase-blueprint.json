@@ -1,0 +1,20 @@
+{
+  "projectId": "project-8f566857-33aa-420e-8e7",
+  "databaseId": "ai-studio-android-darkchat-34bc5513-499d-4259-b76c-cb5fb7a43dfd",
+  "collections": [
+    "admins",
+    "users",
+    "users/{userId}/blocked",
+    "users/{userId}/devices",
+    "publicProfiles",
+    "conversations",
+    "conversations/{convId}/messages",
+    "communities",
+    "channels",
+    "channels/{channelId}/posts",
+    "statuses",
+    "calls",
+    "reports",
+    "adminLogs"
+  ]
+}
