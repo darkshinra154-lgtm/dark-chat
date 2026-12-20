@@ -83,12 +83,18 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Star
@@ -119,6 +125,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -157,6 +165,7 @@ import com.example.data.JoinRequest
 import com.example.data.PublicProfile
 import com.example.data.TypingEntry
 import com.example.data.UiState
+import com.example.data.VoiceChatState
 import com.example.ui.PendingOutboxItem
 import com.example.ui.components.ErrorRetryPanel
 import com.example.ui.components.InitialsAvatar
@@ -226,7 +235,10 @@ fun ChatDetailScreen(
     onLoadEvents: suspend () -> Result<List<ChatEvent>> = { Result.failure(Exception("Unavailable")) },
     onCreateEvent: suspend (String, String, String, Long, Boolean) -> Result<ChatEvent> = { _, _, _, _, _ -> Result.failure(Exception("Unavailable")) },
     onRsvpEvent: suspend (String, String) -> Result<Unit> = { _, _ -> Result.failure(Exception("Unavailable")) },
-    onDeleteEvent: suspend (String) -> Result<Unit> = { Result.failure(Exception("Unavailable")) }
+    onDeleteEvent: suspend (String) -> Result<Unit> = { Result.failure(Exception("Unavailable")) },
+    onFetchVoiceChat: suspend () -> VoiceChatState? = { null },
+    onVoiceChatAction: suspend (String) -> Result<VoiceChatState?> = { Result.failure(Exception("Unavailable")) },
+    onJoinVoiceChatRoom: (String) -> Unit = { onStartVoiceCall() }
 ) {
     BackHandler { onBack() }
 
@@ -245,16 +257,31 @@ fun ChatDetailScreen(
     var forwardingMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var showPollDialog by remember { mutableStateOf(false) }
     var showAttachSheet by remember { mutableStateOf(false) }
+    var showContactPickerDialog by remember { mutableStateOf(false) }
+    var showLocationDialog by remember { mutableStateOf(false) }
     var showGroupInfoScreen by remember { mutableStateOf(false) }
     var showEventsSheet by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var searchMatchPos by remember(searchQuery, showSearchBar) { mutableIntStateOf(0) }
     var showEmojiBar by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showStarredOnly by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
     var pendingViewOncePhoto by remember { mutableStateOf(false) }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+    var pinnedIndex by remember(conversation.id) { mutableIntStateOf(0) }
+    var activeVoiceChat by remember(conversation.id) { mutableStateOf<VoiceChatState?>(null) }
+    var voiceChatBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(conversation.id, conversation.conversationType) {
+        if (conversation.conversationType != "direct") {
+            while (true) {
+                activeVoiceChat = onFetchVoiceChat()
+                delay(12_000L)
+            }
+        }
+    }
 
     LaunchedEffect(highlightedMessageId) {
         if (highlightedMessageId != null) {
@@ -374,7 +401,17 @@ fun ChatDetailScreen(
             }
         }
     }
-    val pinnedMessage = allMessages.lastOrNull { it.pinnedFlag && !it.deletedForAll }
+    val pinnedMessages = remember(allMessages) {
+        allMessages.filter { it.pinnedFlag && !it.deletedForAll }.reversed()
+    }
+    val pinnedMessage = pinnedMessages.getOrNull(if (pinnedMessages.isEmpty()) 0 else pinnedIndex % pinnedMessages.size)
+    val directPeer = remember(conversation, currentUserId, directory) {
+        if (conversation.conversationType == "direct") {
+            val peerUid = conversation.memberUids.firstOrNull { it != currentUserId }
+            directory.firstOrNull { it.userId == peerUid || it.id == peerUid }
+        } else null
+    }
+    val isPeerOnline = directPeer?.onlineState == "online"
     val showScrollDown by remember {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -416,7 +453,7 @@ fun ChatDetailScreen(
                                 name = conversation.title,
                                 colorHex = conversation.avatarColorHex,
                                 size = 38.dp,
-                                onlineDot = false
+                                onlineDot = isPeerOnline
                             )
                             Spacer(Modifier.width(10.dp))
                             Column {
@@ -435,14 +472,15 @@ fun ChatDetailScreen(
                                             if (isAr) "${entry.name} يكتب..." else "${entry.name} typing..."
                                         }
                                     }
+                                    val subtitleText = typingLabel ?: when {
+                                        conversation.conversationType == "direct" && isPeerOnline -> if (isAr) "متصل الآن" else "Online"
+                                        conversation.conversationType == "direct" -> if (isAr) "اضغط للمعلومات والوسائط" else "Tap for info & media"
+                                        else -> "${conversation.memberUids.size} ${strings.membersLabel}"
+                                    }
                                     Text(
-                                        text = typingLabel ?: if (conversation.conversationType == "direct") {
-                                            if (isAr) "اضغط للمعلومات والوسائط" else "Tap for info & media"
-                                        } else {
-                                            "${conversation.memberUids.size} ${strings.membersLabel}"
-                                        },
+                                        text = subtitleText,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (typingLabel != null) MaterialTheme.colorScheme.primary
+                                        color = if (typingLabel != null || isPeerOnline) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -501,6 +539,38 @@ fun ChatDetailScreen(
                                         showOverflowMenu = false
                                     }
                                 )
+                                if (conversation.conversationType != "direct") {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (activeVoiceChat?.active == true) {
+                                                    if (isAr) "انضمام للمحادثة الصوتية" else "Join Voice Chat"
+                                                } else {
+                                                    if (isAr) "بدء محادثة صوتية جماعية" else "Start Voice Chat"
+                                                }
+                                            )
+                                        },
+                                        leadingIcon = { Icon(Icons.Rounded.GraphicEq, null, tint = MaterialTheme.colorScheme.primary) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            if (!voiceChatBusy) {
+                                                voiceChatBusy = true
+                                                scope.launch {
+                                                    val act = if (activeVoiceChat?.active == true) "join" else "start"
+                                                    onVoiceChatAction(act)
+                                                        .onSuccess { vc ->
+                                                            activeVoiceChat = vc
+                                                            vc?.roomName?.takeIf { it.isNotBlank() }?.let(onJoinVoiceChatRoom)
+                                                        }
+                                                        .onFailure { err ->
+                                                            Toast.makeText(context, err.localizedMessage ?: "Failed", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    voiceChatBusy = false
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text(strings.pollTitle) },
                                     leadingIcon = { Icon(Icons.Outlined.Poll, null) },
@@ -536,25 +606,91 @@ fun ChatDetailScreen(
                 WhatsAppHairlineDivider()
                 AnimatedVisibility(visible = showSearchBar) {
                     Surface(color = MaterialTheme.colorScheme.surface) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text(strings.searchMessagesHint, style = MaterialTheme.typography.bodySmall) },
-                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = strings.close)
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(999.dp),
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                .testTag("chat_in_search_input")
-                        )
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f).height(42.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Search,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                        if (searchQuery.isEmpty()) {
+                                            Text(
+                                                strings.searchMessagesHint,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = searchQuery,
+                                            onValueChange = { searchQuery = it },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                            modifier = Modifier.fillMaxWidth().testTag("chat_in_search_input")
+                                        )
+                                    }
+                                    if (searchQuery.isNotBlank()) {
+                                        val count = displayedMessages.size
+                                        val curLabel = if (count > 0) "${(searchMatchPos % count) + 1}/$count" else "0/0"
+                                        Text(
+                                            curLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (searchQuery.isNotBlank() && displayedMessages.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        val count = displayedMessages.size
+                                        searchMatchPos = (searchMatchPos - 1 + count) % count
+                                        val target = displayedMessages[searchMatchPos]
+                                        highlightedMessageId = target.id
+                                        scope.launch { listState.animateScrollToItem(searchMatchPos) }
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Previous")
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val count = displayedMessages.size
+                                        searchMatchPos = (searchMatchPos + 1) % count
+                                        val target = displayedMessages[searchMatchPos]
+                                        highlightedMessageId = target.id
+                                        scope.launch { listState.animateScrollToItem(searchMatchPos) }
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Next")
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    searchQuery = ""
+                                    showSearchBar = false
+                                }
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = strings.close)
+                            }
+                        }
                     }
                 }
             }
@@ -575,6 +711,108 @@ fun ChatDetailScreen(
                     .navigationBarsPadding()
                     .imePadding()
             ) {
+                if (conversation.conversationType != "direct" && activeVoiceChat?.active == true) {
+                    val vc = activeVoiceChat!!
+                    val joined = currentUserId in vc.participantUids
+                    val isHost = vc.hostUid == currentUserId || isConvAdmin
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth().testTag("voice_chat_live_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.GraphicEq,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isAr) "محادثة صوتية نشطة (${vc.participantUids.size})" else "Live Voice Chat (${vc.participantUids.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val names = vc.participantUids.take(3).map { pid ->
+                                    if (pid == currentUserId) {
+                                        if (isAr) "أنت" else "You"
+                                    } else {
+                                        directory.firstOrNull { it.userId == pid || it.id == pid }?.displayName?.ifBlank { pid.take(6) } ?: pid.take(6)
+                                    }
+                                }.joinToString(", ")
+                                Text(
+                                    text = names,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (joined) {
+                                TextButton(
+                                    onClick = { onJoinVoiceChatRoom(vc.roomName) }
+                                ) {
+                                    Text(if (isAr) "فتح" else "Open", fontWeight = FontWeight.Bold)
+                                }
+                                IconButton(
+                                    enabled = !voiceChatBusy,
+                                    onClick = {
+                                        voiceChatBusy = true
+                                        scope.launch {
+                                            val act = if (isHost && vc.participantUids.size <= 1) "end" else "leave"
+                                            onVoiceChatAction(act).onSuccess { updated -> activeVoiceChat = updated }
+                                            voiceChatBusy = false
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CallEnd,
+                                        contentDescription = if (isAr) "مغادرة" else "Leave",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    enabled = !voiceChatBusy,
+                                    shape = RoundedCornerShape(999.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                    onClick = {
+                                        voiceChatBusy = true
+                                        scope.launch {
+                                            onVoiceChatAction("join")
+                                                .onSuccess { updated ->
+                                                    activeVoiceChat = updated
+                                                    onJoinVoiceChatRoom(vc.roomName)
+                                                }
+                                                .onFailure { err ->
+                                                    Toast.makeText(context, err.localizedMessage ?: "Failed", Toast.LENGTH_SHORT).show()
+                                                }
+                                            voiceChatBusy = false
+                                        }
+                                    }
+                                ) {
+                                    Text(if (isAr) "انضمام" else "Join", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (pinnedMessage != null && !showStarredOnly) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
@@ -583,22 +821,48 @@ fun ChatDetailScreen(
                             .fillMaxWidth()
                             .clickable {
                                 val idx = displayedMessages.indexOfFirst { it.id == pinnedMessage.id }
-                                if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
+                                if (idx >= 0) {
+                                    highlightedMessageId = pinnedMessage.id
+                                    scope.launch { listState.animateScrollToItem(idx) }
+                                }
+                                if (pinnedMessages.size > 1) {
+                                    pinnedIndex = (pinnedIndex + 1) % pinnedMessages.size
+                                }
                             }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Rounded.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = pinnedMessage.body.ifBlank { pinnedMessage.pollQuestion },
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                if (pinnedMessages.size > 1) {
+                                    Text(
+                                        text = if (isAr) "رسالة مثبّتة ${(pinnedIndex % pinnedMessages.size) + 1}/${pinnedMessages.size}"
+                                        else "Pinned ${(pinnedIndex % pinnedMessages.size) + 1}/${pinnedMessages.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Text(
+                                    text = pinnedMessage.body.ifBlank { pinnedMessage.pollQuestion },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { onTogglePinMessage(pinnedMessage.id, false) }
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = strings.unpin,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -727,6 +991,12 @@ fun ChatDetailScreen(
                                             onDoubleTapReact = {
                                                 if (!msg.deletedForAll) onReact(msg, "❤️")
                                             },
+                                            onTapReactionPill = {
+                                                if (!msg.deletedForAll) {
+                                                    val myEmoji = msg.reactions[currentUserId]
+                                                    if (myEmoji != null) onReact(msg, myEmoji) else selectedMessage = msg
+                                                }
+                                            },
                                             onTapReplyQuote = {
                                                 val targetId = msg.replyToMessageId
                                                 if (targetId.isNotBlank()) {
@@ -836,9 +1106,10 @@ fun ChatDetailScreen(
                             if (conversation.conversationType != "direct") {
                                 FilterChip(selected = false, onClick = { composerText += "@all " }, label = { Text("@all", fontWeight = FontWeight.Bold) })
                             }
-                            FilterChip(selected = false, onClick = { composerText += "*bold*" }, label = { Text("B", fontWeight = FontWeight.Bold) })
-                            FilterChip(selected = false, onClick = { composerText += "_italic_" }, label = { Text("I", fontStyle = FontStyle.Italic) })
-                            FilterChip(selected = false, onClick = { composerText += "`code`" }, label = { Text("<>", fontFamily = JetBrainsMonoFamily) })
+                            FilterChip(shape = RoundedCornerShape(999.dp), selected = false, onClick = { composerText += "*bold*" }, label = { Text("B", fontWeight = FontWeight.Bold) })
+                            FilterChip(shape = RoundedCornerShape(999.dp), selected = false, onClick = { composerText += "_italic_" }, label = { Text("I", fontStyle = FontStyle.Italic) })
+                            FilterChip(shape = RoundedCornerShape(999.dp), selected = false, onClick = { composerText += "~strike~" }, label = { Text("S") })
+                            FilterChip(shape = RoundedCornerShape(999.dp), selected = false, onClick = { composerText += "`code`" }, label = { Text("<>", fontFamily = JetBrainsMonoFamily) })
                         }
                     }
                 }
@@ -1087,13 +1358,13 @@ fun ChatDetailScreen(
                         showAttachSheet = false
                         showEventsSheet = true
                     }
-                    AttachTile(Icons.Outlined.LocationOn, if (isAr) "موقع نصي" else "Location", Color(0xFF25D366)) {
-                        onSendMessage(if (isAr) "📍 موقع مشارك (نص)" else "📍 Location note", "location", null, null)
+                    AttachTile(Icons.Outlined.LocationOn, if (isAr) "موقع" else "Location", Color(0xFF25D366)) {
                         showAttachSheet = false
+                        showLocationDialog = true
                     }
                     AttachTile(Icons.Outlined.Person, if (isAr) "جهة اتصال" else "Contact", Color(0xFF53BDEB)) {
-                        onSendMessage(if (isAr) "👤 جهة اتصال: ${conversation.title}" else "👤 Contact: ${conversation.title}", "contact", null, null)
                         showAttachSheet = false
+                        showContactPickerDialog = true
                     }
                 }
             }
@@ -1137,14 +1408,16 @@ fun ChatDetailScreen(
                     }
                 )
                 if (!msg.deletedForAll) {
-                    ListItem(
-                        headlineContent = { Text(if (isAr) "إعادة توجيه" else "Forward") },
-                        leadingContent = { Icon(Icons.AutoMirrored.Outlined.Forward, contentDescription = null) },
-                        modifier = Modifier.clickable {
-                            forwardingMessage = msg
-                            selectedMessage = null
-                        }
-                    )
+                    if (!msg.viewOnce) {
+                        ListItem(
+                            headlineContent = { Text(if (isAr) "إعادة توجيه" else "Forward") },
+                            leadingContent = { Icon(Icons.AutoMirrored.Outlined.Forward, contentDescription = null) },
+                            modifier = Modifier.clickable {
+                                forwardingMessage = msg
+                                selectedMessage = null
+                            }
+                        )
+                    }
                     val isStarred = currentUserId in msg.starredBy
                     val isKept = currentUserId in msg.keptBy
                     ListItem(
@@ -1264,33 +1537,56 @@ fun ChatDetailScreen(
         }
     }
 
-    // Forward Message Sheet
+    // Forward Message Dialog (searchable, viewOnce blocked)
     forwardingMessage?.let { msg ->
-        val targets = allConversations.filter { it.id != conversation.id }
+        var fwdQuery by remember { mutableStateOf("") }
+        val targets = remember(allConversations, conversation.id, fwdQuery) {
+            val q = fwdQuery.trim().lowercase()
+            allConversations.filter { it.id != conversation.id && (q.isEmpty() || it.title.lowercase().contains(q)) }
+        }
         AlertDialog(
             onDismissRequest = { forwardingMessage = null },
-            title = { Text(if (isAr) "إعادة توجيه إلى..." else "Forward to...") },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (isAr) "إعادة توجيه إلى..." else "Forward to...", fontWeight = FontWeight.Bold) },
             text = {
-                if (targets.isEmpty()) {
-                    Text(if (isAr) "لا توجد محادثات أخرى بعد." else "No other conversations yet.")
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        targets.take(10).forEach { target ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        onForwardMessage(target, msg.body.ifBlank { msg.pollQuestion })
-                                        Toast.makeText(context, if (isAr) "تمت إعادة التوجيه" else "Forwarded", Toast.LENGTH_SHORT).show()
-                                        forwardingMessage = null
-                                    }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                InitialsAvatar(name = target.title, colorHex = target.avatarColorHex, size = 36.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Text(target.title, style = MaterialTheme.typography.titleSmall)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = fwdQuery,
+                        onValueChange = { fwdQuery = it },
+                        placeholder = { Text(if (isAr) "ابحث عن محادثة..." else "Search chat...") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (targets.isEmpty()) {
+                        Text(if (isAr) "لا توجد محادثات مطابقة." else "No matching conversations.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 400.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            targets.forEach { target ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            if (!msg.viewOnce) {
+                                                onForwardMessage(target, msg.body.ifBlank { msg.pollQuestion })
+                                                Toast.makeText(context, if (isAr) "تمت إعادة التوجيه" else "Forwarded", Toast.LENGTH_SHORT).show()
+                                            }
+                                            forwardingMessage = null
+                                        }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    InitialsAvatar(name = target.title, colorHex = target.avatarColorHex, size = 36.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(target.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
@@ -1298,6 +1594,157 @@ fun ChatDetailScreen(
             },
             confirmButton = {
                 TextButton(onClick = { forwardingMessage = null }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    // Real Contact Picker Dialog (from server directory)
+    if (showContactPickerDialog) {
+        var contactQuery by remember { mutableStateOf("") }
+        var manualName by remember { mutableStateOf("") }
+        val filteredContacts = remember(directory, currentUserId, contactQuery) {
+            val q = contactQuery.trim().lowercase()
+            directory.filter { p ->
+                p.userId != currentUserId && p.id != currentUserId &&
+                    (q.isEmpty() || p.displayName.lowercase().contains(q) || p.username.lowercase().contains(q))
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showContactPickerDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (isAr) "مشاركة جهة اتصال" else "Share Contact", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = contactQuery,
+                        onValueChange = { contactQuery = it },
+                        placeholder = { Text(if (isAr) "ابحث بالاسم أو @المستخدم..." else "Search name or @username...") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("contact_picker_search")
+                    )
+                    if (filteredContacts.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .height(200.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            filteredContacts.forEach { profile ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            val handle = if (profile.username.isNotBlank()) " (@${profile.username})" else ""
+                                            onSendMessage("${profile.displayName}$handle", "contact", null, null)
+                                            showContactPickerDialog = false
+                                        }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    InitialsAvatar(
+                                        name = profile.displayName,
+                                        colorHex = profile.avatarColorHex,
+                                        size = 38.dp,
+                                        onlineDot = profile.onlineState == "online"
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text(profile.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (profile.username.isNotBlank()) {
+                                            Text("@${profile.username}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = if (isAr) "أدخل اسم جهة اتصال أو رقم لإرساله:" else "Enter a contact name or phone to share:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = manualName,
+                            onValueChange = { manualName = it },
+                            label = { Text(if (isAr) "الاسم / الرقم" else "Name / Phone") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (filteredContacts.isEmpty()) {
+                    Button(
+                        shape = RoundedCornerShape(999.dp),
+                        enabled = manualName.isNotBlank(),
+                        onClick = {
+                            onSendMessage(manualName.trim(), "contact", null, null)
+                            showContactPickerDialog = false
+                        }
+                    ) { Text(strings.send) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showContactPickerDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    // Real Location / Map Place Link Dialog (opens in Google Maps)
+    if (showLocationDialog) {
+        var placeTitle by remember { mutableStateOf("") }
+        var placeQuery by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showLocationDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (isAr) "مشاركة موقع جغرافي" else "Share Location", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = placeTitle,
+                        onValueChange = { placeTitle = it },
+                        label = { Text(if (isAr) "اسم المكان (اختياري)" else "Place name (optional)") },
+                        leadingIcon = { Icon(Icons.Outlined.LocationOn, null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = placeQuery,
+                        onValueChange = { placeQuery = it },
+                        label = { Text(if (isAr) "العنوان أو الإحداثيات" else "Address or lat,lng") },
+                        placeholder = { Text("30.0444,31.2357") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("location_query_input")
+                    )
+                    Text(
+                        text = if (isAr) "سيتم إرسال رابط خريطة مباشر قابل للفتح في Google Maps." else "Sends a clickable map link that opens in Google Maps.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    shape = RoundedCornerShape(999.dp),
+                    enabled = placeQuery.isNotBlank(),
+                    onClick = {
+                        val cleanQuery = placeQuery.trim()
+                        val mapsUrl = "https://maps.google.com/?q=${Uri.encode(cleanQuery)}"
+                        val label = placeTitle.trim().ifBlank { cleanQuery }
+                        onSendMessage("$label\n$mapsUrl", "location", null, null)
+                        showLocationDialog = false
+                    }
+                ) { Text(strings.send) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLocationDialog = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -1327,13 +1774,14 @@ fun ChatDetailScreen(
         )
     }
 
-    // Message Info Dialog (showing readBy respecting privacy settings)
+    // Message Info Dialog (showing readBy resolved to real display names from directory)
     messageInfoTarget?.let { infoMsg ->
         AlertDialog(
             onDismissRequest = { messageInfoTarget = null },
-            title = { Text(if (isAr) "معلومات الرسالة" else "Message Info") },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (isAr) "معلومات الرسالة" else "Message Info", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${if (isAr) "المرسل:" else "Sender:"} ${infoMsg.senderName}", style = MaterialTheme.typography.bodyMedium)
                     Text("${if (isAr) "الحالة:" else "State:"} ${infoMsg.deliveryState}", style = MaterialTheme.typography.bodyMedium)
                     Text("${if (isAr) "الوقت:" else "Sent:"} ${formatTimestamp(infoMsg.createdAt)}", style = MaterialTheme.typography.bodySmall)
@@ -1351,7 +1799,28 @@ fun ChatDetailScreen(
                         Text(if (isAr) "لم تُقرأ بعد أو إيصالات القراءة مخفية." else "Not read yet or read receipts disabled.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         infoMsg.readBy.keys.forEach { uid ->
-                            Text("• $uid", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
+                            val reader = directory.firstOrNull { it.userId == uid || it.id == uid }
+                            val rName = if (uid == currentUserId) {
+                                if (isAr) "أنت" else "You"
+                            } else {
+                                reader?.displayName?.ifBlank { uid } ?: uid
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                InitialsAvatar(
+                                    name = rName,
+                                    colorHex = reader?.avatarColorHex ?: "#00A884",
+                                    size = 28.dp
+                                )
+                                Column {
+                                    Text(rName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    reader?.username?.takeIf { it.isNotBlank() }?.let { uname ->
+                                        Text("@$uname", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1365,18 +1834,21 @@ fun ChatDetailScreen(
         var qDraft by remember(pollMsg.id) { mutableStateOf(pollMsg.pollQuestion) }
         AlertDialog(
             onDismissRequest = { editingPollMessage = null },
-            title = { Text(if (isAr) "تعديل سؤال الاستطلاع" else "Edit Poll Question") },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (isAr) "تعديل سؤال الاستطلاع" else "Edit Poll Question", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = qDraft,
                     onValueChange = { qDraft = it },
                     label = { Text(strings.pollQuestionLabel) },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
                 Button(
+                    shape = RoundedCornerShape(999.dp),
                     enabled = qDraft.isNotBlank(),
                     onClick = {
                         onEditPollQuestion(pollMsg.id, qDraft.trim())
@@ -1388,24 +1860,61 @@ fun ChatDetailScreen(
         )
     }
 
-    // Enhanced Poll Creation Dialog (multi-choice, anonymous, expiry)
+    // Enhanced Dynamic Poll Creation Dialog (2-6 options, multi-choice, anonymous, expiry)
     if (showPollDialog) {
         var question by remember { mutableStateOf("") }
-        var opt1 by remember { mutableStateOf("") }
-        var opt2 by remember { mutableStateOf("") }
-        var opt3 by remember { mutableStateOf("") }
+        var pollOptions by remember { mutableStateOf(listOf("", "", "")) }
         var allowMultiple by remember { mutableStateOf(false) }
         var anonymous by remember { mutableStateOf(false) }
         var expiryHours by remember { mutableLongStateOf(0L) }
         AlertDialog(
             onDismissRequest = { showPollDialog = false },
-            title = { Text(strings.pollTitle) },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(strings.pollTitle, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = question, onValueChange = { question = it }, label = { Text(strings.pollQuestionLabel) }, singleLine = true)
-                    OutlinedTextField(value = opt1, onValueChange = { opt1 = it }, label = { Text("${strings.pollOptionHint} 1") }, singleLine = true)
-                    OutlinedTextField(value = opt2, onValueChange = { opt2 = it }, label = { Text("${strings.pollOptionHint} 2") }, singleLine = true)
-                    OutlinedTextField(value = opt3, onValueChange = { opt3 = it }, label = { Text("${strings.pollOptionHint} 3") }, singleLine = true)
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = question,
+                        onValueChange = { question = it },
+                        label = { Text(strings.pollQuestionLabel) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    pollOptions.forEachIndexed { idx, optVal ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = optVal,
+                                onValueChange = { updated ->
+                                    pollOptions = pollOptions.toMutableList().also { it[idx] = updated }
+                                },
+                                label = { Text("${strings.pollOptionHint} ${idx + 1}") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (pollOptions.size > 2) {
+                                IconButton(onClick = {
+                                    pollOptions = pollOptions.toMutableList().also { it.removeAt(idx) }
+                                }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = strings.delete)
+                                }
+                            }
+                        }
+                    }
+                    if (pollOptions.size < 6) {
+                        TextButton(onClick = { pollOptions = pollOptions + "" }) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isAr) "إضافة خيار" else "Add option")
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = allowMultiple, onCheckedChange = { allowMultiple = it })
                         Text(if (isAr) "السماح باختيار متعدد" else "Allow multiple answers", style = MaterialTheme.typography.bodySmall)
@@ -1417,20 +1926,27 @@ fun ChatDetailScreen(
                     Text(if (isAr) "مدة الانتهاء:" else "Expiry:", style = MaterialTheme.typography.labelSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0L to if (isAr) "دائم" else "None", 24L to "24h", 168L to "7d").forEach { (h, lbl) ->
-                            FilterChip(selected = expiryHours == h, onClick = { expiryHours = h }, label = { Text(lbl) })
+                            FilterChip(
+                                shape = RoundedCornerShape(999.dp),
+                                selected = expiryHours == h,
+                                onClick = { expiryHours = h },
+                                label = { Text(lbl) }
+                            )
                         }
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val opts = listOf(opt1, opt2, opt3).map { it.trim() }.filter { it.isNotEmpty() }
-                    if (question.isNotBlank() && opts.size >= 2) {
+                val validOpts = pollOptions.map { it.trim() }.filter { it.isNotEmpty() }
+                Button(
+                    shape = RoundedCornerShape(999.dp),
+                    enabled = question.isNotBlank() && validOpts.size >= 2,
+                    onClick = {
                         val expAt = if (expiryHours > 0L) System.currentTimeMillis() + expiryHours * 3_600_000L else 0L
-                        onSendPollEnhanced(question.trim(), opts, allowMultiple, anonymous, expAt)
+                        onSendPollEnhanced(question.trim(), validOpts, allowMultiple, anonymous, expAt)
                         showPollDialog = false
                     }
-                }) { Text(strings.create) }
+                ) { Text(strings.create) }
             },
             dismissButton = {
                 TextButton(onClick = { showPollDialog = false }) { Text(strings.cancel) }
@@ -1453,13 +1969,13 @@ private fun AttachTile(
             .clickable(onClick = onClick)
             .padding(8.dp)
     ) {
-        Surface(shape = CircleShape, color = tint, modifier = Modifier.size(52.dp)) {
+        Surface(shape = RoundedCornerShape(20.dp), color = tint, modifier = Modifier.size(54.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(24.dp))
+                Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(25.dp))
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -1552,6 +2068,7 @@ private fun MessageBubbleItem(
     onDownloadMedia: suspend (String) -> Result<Pair<ByteArray, String>>,
     onSwipeReply: () -> Unit = {},
     onDoubleTapReact: () -> Unit = {},
+    onTapReactionPill: () -> Unit = {},
     onTapReplyQuote: () -> Unit = {},
     onLongClick: () -> Unit
 ) {
@@ -1850,12 +2367,111 @@ private fun MessageBubbleItem(
                             }
                         }
                     }
+                } else if (message.kind == "location") {
+                    val lines = message.body.lines()
+                    val title = lines.firstOrNull().orEmpty().ifBlank { if (isAr) "موقع جغرافي" else "Shared Location" }
+                    val url = lines.firstOrNull { it.startsWith("http://") || it.startsWith("https://") }
+                        ?: "https://maps.google.com/?q=${Uri.encode(title)}"
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Black.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }.onFailure {
+                                    Toast.makeText(context, if (isAr) "تعذر فتح الخرائط" else "Could not open maps", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF25D366).copy(alpha = 0.22f),
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = Color(0xFF25D366), modifier = Modifier.size(22.dp))
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = textColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(if (isAr) "اضغط للفتح في الخرائط" else "Tap to open in Maps", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = textColor.copy(alpha = 0.65f), modifier = Modifier.size(16.dp))
+                        }
+                    }
+                } else if (message.kind == "contact") {
+                    val contactLabel = message.body.removePrefix("👤 جهة اتصال:").removePrefix("👤 Contact:").trim()
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Black.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cb.setPrimaryClip(ClipData.newPlainText("Contact", contactLabel))
+                                Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            InitialsAvatar(name = contactLabel, colorHex = "#53BDEB", size = 36.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(contactLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (isAr) "بطاقة جهة اتصال — اضغط للنسخ" else "Contact card — tap to copy", style = MaterialTheme.typography.labelSmall, color = textColor.copy(alpha = 0.7f))
+                            }
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = strings.copy, tint = textColor.copy(alpha = 0.65f), modifier = Modifier.size(16.dp))
+                        }
+                    }
                 } else {
+                    val extractedUrl = remember(message.body) {
+                        Regex("https?://\\S+").find(message.body)?.value
+                    }
                     Text(
                         text = formatMessageText(message.body, Color.Black.copy(alpha = 0.18f)),
                         style = MaterialTheme.typography.bodyLarge,
                         color = textColor
                     )
+                    if (extractedUrl != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.Black.copy(alpha = 0.12f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(extractedUrl)))
+                                    }
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                                Text(
+                                    text = extractedUrl.removePrefix("https://").removePrefix("http://").take(36),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(2.dp))
@@ -1894,13 +2510,16 @@ private fun MessageBubbleItem(
                 shape = RoundedCornerShape(999.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp)
+                modifier = Modifier
+                    .padding(top = 2.dp, start = 8.dp, end = 8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onTapReactionPill)
             ) {
                 Text(
                     text = message.reactions.values.groupingBy { it }.eachCount()
                         .entries.joinToString(" ") { "${it.key}${if (it.value > 1) it.value else ""}" },
                     style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                 )
             }
         }

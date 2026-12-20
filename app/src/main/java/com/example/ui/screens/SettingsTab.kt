@@ -46,6 +46,8 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -77,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.core.ServerApiClient
 import com.example.core.ServerHealth
@@ -558,10 +561,13 @@ fun SettingsTab(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onUpdatePrivacy(lastSeen, photo, about, readReceipts, groups, silenceCalls, discoverable)
-                    showPrivacyDialog = false
-                }) { Text(strings.save) }
+                Button(
+                    shape = RoundedCornerShape(999.dp),
+                    onClick = {
+                        onUpdatePrivacy(lastSeen, photo, about, readReceipts, groups, silenceCalls, discoverable)
+                        showPrivacyDialog = false
+                    }
+                ) { Text(strings.save) }
             },
             dismissButton = { TextButton(onClick = { showPrivacyDialog = false }) { Text(strings.cancel) } }
         )
@@ -570,6 +576,8 @@ fun SettingsTab(
     if (showPasswordDialog) {
         var currentPass by remember { mutableStateOf("") }
         var newPass by remember { mutableStateOf("") }
+        var showCurrentPass by remember { mutableStateOf(false) }
+        var showNewPass by remember { mutableStateOf(false) }
         var saving by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showPasswordDialog = false },
@@ -581,7 +589,15 @@ fun SettingsTab(
                         value = currentPass,
                         onValueChange = { currentPass = it },
                         label = { Text(if (isAr) "كلمة المرور الحالية" else "Current Password") },
-                        visualTransformation = PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showCurrentPass = !showCurrentPass }) {
+                                Icon(
+                                    if (showCurrentPass) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = if (isAr) "إظهار/إخفاء كلمة المرور" else "Toggle password visibility"
+                                )
+                            }
+                        },
+                        visualTransformation = if (showCurrentPass) VisualTransformation.None else PasswordVisualTransformation(),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -590,7 +606,15 @@ fun SettingsTab(
                         value = newPass,
                         onValueChange = { newPass = it },
                         label = { Text(if (isAr) "كلمة المرور الجديدة (6+)" else "New Password (6+)") },
-                        visualTransformation = PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showNewPass = !showNewPass }) {
+                                Icon(
+                                    if (showNewPass) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = if (isAr) "إظهار/إخفاء كلمة المرور" else "Toggle password visibility"
+                                )
+                            }
+                        },
+                        visualTransformation = if (showNewPass) VisualTransformation.None else PasswordVisualTransformation(),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()

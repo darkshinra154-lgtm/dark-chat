@@ -36,6 +36,8 @@ import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Pin
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
@@ -78,6 +80,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -406,11 +409,13 @@ fun AuthScreen(
                                 AuthTab.PASSWORD -> {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         FilterChip(
+                                            shape = RoundedCornerShape(999.dp),
                                             selected = !isRegisterMode,
                                             onClick = { isRegisterMode = false; errorMsg = null },
                                             label = { Text(if (isAr) "تسجيل الدخول" else "Sign In") }
                                         )
                                         FilterChip(
+                                            shape = RoundedCornerShape(999.dp),
                                             selected = isRegisterMode,
                                             onClick = { isRegisterMode = true; errorMsg = null },
                                             label = { Text(if (isAr) "إنشاء حساب" else "Create Account") }
@@ -440,12 +445,21 @@ fun AuthScreen(
                                         modifier = Modifier.fillMaxWidth().testTag("auth_email_input")
                                     )
 
+                                    var showPassword by remember { mutableStateOf(false) }
                                     OutlinedTextField(
                                         value = password,
                                         onValueChange = { password = it },
                                         label = { Text(if (isAr) "كلمة المرور" else "Password") },
                                         leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
-                                        visualTransformation = PasswordVisualTransformation(),
+                                        trailingIcon = {
+                                            IconButton(onClick = { showPassword = !showPassword }) {
+                                                Icon(
+                                                    if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                                    contentDescription = if (isAr) "إظهار/إخفاء كلمة المرور" else "Toggle password visibility"
+                                                )
+                                            }
+                                        },
+                                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                         singleLine = true,
                                         shape = RoundedCornerShape(14.dp),
@@ -511,11 +525,13 @@ fun AuthScreen(
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         FilterChip(
+                                            shape = RoundedCornerShape(999.dp),
                                             selected = !isResetMode,
                                             onClick = { isResetMode = false; otpSent = false; errorMsg = null },
                                             label = { Text(if (isAr) "دخول بالرمز" else "OTP Login") }
                                         )
                                         FilterChip(
+                                            shape = RoundedCornerShape(999.dp),
                                             selected = isResetMode,
                                             onClick = { isResetMode = true; otpSent = false; errorMsg = null },
                                             label = { Text(if (isAr) "نسيت كلمة المرور" else "Reset Password") }
@@ -554,12 +570,21 @@ fun AuthScreen(
 
                                     if (otpSent) {
                                         if (isResetMode) {
+                                            var showResetPass by remember { mutableStateOf(false) }
                                             OutlinedTextField(
                                                 value = newPassReset,
                                                 onValueChange = { newPassReset = it },
                                                 label = { Text(if (isAr) "كلمة المرور الجديدة" else "New Password") },
                                                 leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
-                                                visualTransformation = PasswordVisualTransformation(),
+                                                trailingIcon = {
+                                                    IconButton(onClick = { showResetPass = !showResetPass }) {
+                                                        Icon(
+                                                            if (showResetPass) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                                            contentDescription = if (isAr) "إظهار/إخفاء كلمة المرور" else "Toggle password visibility"
+                                                        )
+                                                    }
+                                                },
+                                                visualTransformation = if (showResetPass) VisualTransformation.None else PasswordVisualTransformation(),
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier.fillMaxWidth()
@@ -618,8 +643,8 @@ fun AuthScreen(
                                                 }
                                             },
                                             enabled = !isLoading && otpCode.length == 6 && (!isResetMode || newPassReset.length >= 6),
-                                            shape = RoundedCornerShape(16.dp),
-                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("otp_verify_button")
+                                            shape = RoundedCornerShape(999.dp),
+                                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("otp_verify_button")
                                         ) {
                                             Text(if (isResetMode) (if (isAr) "تحديث كلمة المرور" else "Update Password") else strings.verifyOtpBtn)
                                         }
@@ -649,8 +674,8 @@ fun AuthScreen(
                                                 }
                                             },
                                             enabled = !isLoading && email.isNotBlank(),
-                                            shape = RoundedCornerShape(16.dp),
-                                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("otp_send_button")
+                                            shape = RoundedCornerShape(999.dp),
+                                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("otp_send_button")
                                         ) {
                                             if (isLoading) {
                                                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
@@ -703,7 +728,7 @@ fun AuthScreen(
 
                 OutlinedButton(
                     onClick = { showServerDialog = true },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Icon(Icons.Outlined.Dns, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -752,7 +777,8 @@ fun AuthScreen(
 
         AlertDialog(
             onDismissRequest = { showServerDialog = false },
-            title = { Text(if (isAr) "رابط خادم Dark Chat" else "Dark Chat Server URL") },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (isAr) "رابط خادم Dark Chat" else "Dark Chat Server URL", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -761,6 +787,7 @@ fun AuthScreen(
                         label = { Text("Server URL") },
                         placeholder = { Text("http://127.0.0.1:3000") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().testTag("server_url_input")
                     )
                     Text(
@@ -770,17 +797,20 @@ fun AuthScreen(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
+                            shape = RoundedCornerShape(999.dp),
                             selected = urlDraft.trimEnd('/') == ServerApiClient.DEFAULT_SERVER_URL,
                             onClick = { urlDraft = ServerApiClient.DEFAULT_SERVER_URL },
                             label = { Text("Termux", style = MaterialTheme.typography.labelSmall) }
                         )
                         FilterChip(
+                            shape = RoundedCornerShape(999.dp),
                             selected = urlDraft.trimEnd('/') == ServerApiClient.EMULATOR_SERVER_URL,
                             onClick = { urlDraft = ServerApiClient.EMULATOR_SERVER_URL },
                             label = { Text("Emulator", style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                     OutlinedButton(
+                        shape = RoundedCornerShape(999.dp),
                         onClick = {
                             testing = true
                             scope.launch {
@@ -817,12 +847,15 @@ fun AuthScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val normalized = ServerApiClient.normalizeServerUrl(urlDraft)
-                    onChangeServerUrl(normalized)
-                    refreshHealth(normalized)
-                    showServerDialog = false
-                }) { Text(strings.save) }
+                Button(
+                    shape = RoundedCornerShape(999.dp),
+                    onClick = {
+                        val normalized = ServerApiClient.normalizeServerUrl(urlDraft)
+                        onChangeServerUrl(normalized)
+                        refreshHealth(normalized)
+                        showServerDialog = false
+                    }
+                ) { Text(strings.save) }
             },
             dismissButton = {
                 TextButton(onClick = { showServerDialog = false }) { Text(strings.close) }
@@ -833,13 +866,15 @@ fun AuthScreen(
     if (showAdminClaimDialog) {
         var adminEmail by remember { mutableStateOf("") }
         var adminPass by remember { mutableStateOf("") }
+        var showAdminPass by remember { mutableStateOf(false) }
         var adminName by remember { mutableStateOf("Admin") }
         var claimErr by remember { mutableStateOf<String?>(null) }
         var claiming by remember { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = { showAdminClaimDialog = false },
-            title = { Text(if (isAr) "إعداد حساب المشرف لأول مرة" else "Claim First-Run Admin Account") },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (isAr) "إعداد حساب المشرف لأول مرة" else "Claim First-Run Admin Account", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -848,14 +883,31 @@ fun AuthScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(value = adminName, onValueChange = { adminName = it }, label = { Text(strings.displayNameLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = adminEmail, onValueChange = { adminEmail = it }, label = { Text(strings.emailLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = adminPass, onValueChange = { adminPass = it }, label = { Text(if (isAr) "كلمة المرور (8 أحرف+)" else "Password (8+ chars)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = adminName, onValueChange = { adminName = it }, label = { Text(strings.displayNameLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = adminEmail, onValueChange = { adminEmail = it }, label = { Text(strings.emailLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = adminPass,
+                        onValueChange = { adminPass = it },
+                        label = { Text(if (isAr) "كلمة المرور (8 أحرف+)" else "Password (8+ chars)") },
+                        trailingIcon = {
+                            IconButton(onClick = { showAdminPass = !showAdminPass }) {
+                                Icon(
+                                    if (showAdminPass) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = if (isAr) "إظهار/إخفاء كلمة المرور" else "Toggle password visibility"
+                                )
+                            }
+                        },
+                        visualTransformation = if (showAdminPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     claimErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
                 }
             },
             confirmButton = {
                 Button(
+                    shape = RoundedCornerShape(999.dp),
                     enabled = !claiming && adminEmail.isNotBlank() && adminPass.length >= 8,
                     onClick = {
                         claiming = true

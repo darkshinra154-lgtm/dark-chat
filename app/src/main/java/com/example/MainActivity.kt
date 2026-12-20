@@ -767,7 +767,12 @@ private fun AuthenticatedAppShell(
                     vm.createEvent(activeConversation.id, title, desc, loc, startsAt, allowGuests)
                 },
                 onRsvpEvent = { evId, status -> vm.rsvpEvent(activeConversation.id, evId, status) },
-                onDeleteEvent = { evId -> vm.deleteEvent(activeConversation.id, evId) }
+                onDeleteEvent = { evId -> vm.deleteEvent(activeConversation.id, evId) },
+                onFetchVoiceChat = { vm.fetchVoiceChat(activeConversation.id) },
+                onVoiceChatAction = { action -> vm.voiceChatAction(activeConversation.id, action) },
+                onJoinVoiceChatRoom = { roomName ->
+                    vm.startLiveKitCall(activeConversation.title, "voice", roomName, "")
+                }
             )
         }
         pendingReport?.let { rep ->
