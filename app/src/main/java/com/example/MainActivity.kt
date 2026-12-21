@@ -1473,11 +1473,18 @@ private fun AuthenticatedAppShell(
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     when (currentTab) {
-                        HomeTab.CHATS -> ChatsTab(
+                        HomeTab.CHATS -> {
+                            val activeStatusAuthors = (statusesState as? UiState.Success)?.data
+                                ?.filter { it.authorUid != currentUserId && currentUserId !in it.viewerUids }
+                                ?.map { it.authorUid }
+                                ?.toSet()
+                                .orEmpty()
+                            ChatsTab(
                             conversationsState = conversationsState,
                             currentUserId = currentUserId,
                             directory = publicDirectory,
                             lockedChatIds = lockedChatIds,
+                            activeStatusAuthorUids = activeStatusAuthors,
                             onOpenConversation = { vm.openConversation(it.id) },
                             onStartVoiceCall = { conv ->
                                 val peer = conv.memberUids.firstOrNull { it != currentUserId }.orEmpty()
@@ -1512,16 +1519,46 @@ private fun AuthenticatedAppShell(
                             onOpenJoinInvite = { activeDialogType = QuickCreateType.JOIN_INVITE },
                             onRetry = { vm.retryAll() }
                         )
+                        }
                         HomeTab.UPDATES -> UpdatesTab(
                             statusesState = statusesState,
                             channelsState = channelsState,
                             selectedChannelId = activeChannelId,
                             channelPostsState = activeChannelPostsState,
                             currentUserId = currentUserId,
+                            directory = publicDirectory,
                             onAddStatus = { activeDialogType = QuickCreateType.STATUS },
                             onCreateChannel = { activeDialogType = QuickCreateType.CHANNEL },
                             onViewStatus = { status, react -> vm.markStatusViewed(status, react) },
                             onDeleteStatus = { vm.deleteStatus(it) },
+                            onReplyToStatus = { status, replyBody ->
+                                val existingDm = allConversations.firstOrNull {
+                                    it.conversationType == "direct" && status.authorUid in it.memberUids
+                                }
+                                val preview = "📌 ${status.caption.take(50)}"
+                                if (existingDm != null) {
+                                    vm.sendMessage(existingDm, replyBody, "text", replyToPreview = preview)
+                                } else {
+                                    vm.createConversation(
+                                        title = status.authorName,
+                                        type = "direct",
+                                        peerUid = status.authorUid,
+                                        description = "",
+                                        colorHex = status.bgColorHex
+                                    ) { newId ->
+                                        val created = allConversations.firstOrNull { it.id == newId }
+                                            ?: com.example.data.Conversation(
+                                                id = newId,
+                                                title = status.authorName,
+                                                conversationType = "direct",
+                                                memberUids = listOf(currentUserId, status.authorUid),
+                                                avatarColorHex = status.bgColorHex
+                                            )
+                                        vm.sendMessage(created, replyBody, "text", replyToPreview = preview)
+                                        vm.openConversation(newId)
+                                    }
+                                }
+                            },
                             onOpenChannel = { vm.openChannel(it) },
                             onToggleFollow = { vm.toggleFollowChannel(it) },
                             onPublishPost = { chId, body -> vm.publishChannelPost(chId, body) },
@@ -1601,6 +1638,9 @@ private fun AuthenticatedAppShell(
         )
         QuickCreateType.STATUS -> CreateStatusDialog(
             onDismiss = { activeDialogType = null },
+            onGenerateAiCaption = { mood ->
+                geminiRepo.generateStatusCaption(mood, isAr).map { it.text to it.colorHex }
+            },
             onCreate = { caption, bgHex, privacy ->
                 vm.postStatus(caption, bgHex, privacy)
                 currentTab = HomeTab.UPDATES

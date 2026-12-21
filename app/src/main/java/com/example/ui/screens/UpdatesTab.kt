@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,33 +13,30 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
-import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PushPin
@@ -69,45 +68,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.data.Channel
 import com.example.data.ChannelPost
 import com.example.data.ChannelStats
+import com.example.data.PublicProfile
 import com.example.data.StatusUpdate
 import com.example.data.UiState
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.LoadingStatePanel
+import com.example.ui.components.WhatsAppBubbleShape
 import com.example.ui.components.WhatsAppHairlineDivider
 import com.example.ui.components.WhatsAppSectionGap
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.parseHexColor
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.DarkChatThemeDefaults
-import android.content.Intent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.border
-import com.example.ui.components.WhatsAppBubbleShape
 import kotlinx.coroutines.launch
-import kotlin.math.max
 
 @Composable
 fun UpdatesTab(
@@ -116,10 +99,12 @@ fun UpdatesTab(
     selectedChannelId: String?,
     channelPostsState: UiState<List<ChannelPost>>,
     currentUserId: String,
+    directory: List<PublicProfile> = emptyList(),
     onAddStatus: () -> Unit,
     onCreateChannel: () -> Unit = {},
     onViewStatus: (StatusUpdate, Boolean) -> Unit,
     onDeleteStatus: (String) -> Unit,
+    onReplyToStatus: ((StatusUpdate, String) -> Unit)? = null,
     onOpenChannel: (String?) -> Unit,
     onToggleFollow: (Channel) -> Unit,
     onPublishPost: (String, String) -> Unit,
@@ -131,7 +116,22 @@ fun UpdatesTab(
 ) {
     val strings = LocalStrings.current
     val extras = DarkChatThemeDefaults.colors
-    val statuses = (statusesState as? UiState.Success)?.data ?: emptyList()
+    val isAr = strings.filterAll == "الكل"
+    val rawStatuses = (statusesState as? UiState.Success)?.data ?: emptyList()
+
+    // Order unviewed statuses first, then viewed, keeping user's own status accessible
+    val statuses by remember(rawStatuses, currentUserId) {
+        derivedStateOf {
+            rawStatuses.sortedWith(
+                compareByDescending<StatusUpdate> { it.authorUid != currentUserId && currentUserId !in it.viewerUids }
+                    .thenByDescending { it.authorUid == currentUserId }
+            )
+        }
+    }
+    val myLatestStatus = remember(rawStatuses, currentUserId) {
+        rawStatuses.firstOrNull { it.authorUid == currentUserId }
+    }
+
     var viewingStatusIndex by remember { mutableIntStateOf(-1) }
     var channelSearch by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("ALL") }
@@ -174,102 +174,186 @@ fun UpdatesTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 104.dp)
+        contentPadding = PaddingValues(bottom = 112.dp)
     ) {
-        // Official WhatsApp 2025 vertical Status preview cards
         item(key = "status_section") {
-            Text(
-                text = strings.statusesTitle,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = strings.statusesTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                if (rawStatuses.isNotEmpty()) {
+                    val unviewed = rawStatuses.count { it.authorUid != currentUserId && currentUserId !in it.viewerUids }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (unviewed > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Text(
+                            text = if (unviewed > 0) {
+                                if (isAr) "$unviewed جديدة" else "$unviewed new"
+                            } else {
+                                "${rawStatuses.size}"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (unviewed > 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // My Status / Add Status Tile
                 item(key = "my_status_tile") {
+                    val myBg = myLatestStatus?.let { parseHexColor(it.bgColorHex, Color(0xFF0B3F36)) }
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(18.dp),
+                        color = myBg ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            1.5.dp,
+                            if (myLatestStatus != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        ),
                         modifier = Modifier
-                            .width(92.dp)
-                            .height(136.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onAddStatus() }
+                            .width(102.dp)
+                            .height(152.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable {
+                                if (myLatestStatus != null) {
+                                    val idx = statuses.indexOfFirst { it.id == myLatestStatus.id }
+                                    if (idx >= 0) viewingStatusIndex = idx else onAddStatus()
+                                } else {
+                                    onAddStatus()
+                                }
+                            }
                             .testTag("add_status_tile")
                     ) {
-                        Box(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    if (myBg != null) {
+                                        Brush.verticalGradient(listOf(myBg.copy(alpha = 0.88f), Color(0xCC070B0E)))
+                                    } else {
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                MaterialTheme.colorScheme.surfaceContainer
+                                            )
+                                        )
+                                    }
+                                )
+                                .padding(10.dp)
+                        ) {
                             Box(modifier = Modifier.align(Alignment.TopStart)) {
                                 InitialsAvatar(
-                                    name = strings.addStatus,
-                                    colorHex = "#1F2C33",
-                                    size = 42.dp,
-                                    showAddBadge = true
+                                    name = if (isAr) "أنا" else "Me",
+                                    colorHex = myLatestStatus?.bgColorHex ?: "#1F2C33",
+                                    size = 44.dp,
+                                    showAddBadge = myLatestStatus == null
                                 )
                             }
-                            Text(
-                                text = if (strings.filterAll == "الكل") "إضافة حالة" else "Add status",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.align(Alignment.BottomStart)
-                            )
+                            if (myLatestStatus != null) {
+                                Text(
+                                    text = myLatestStatus.caption,
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.align(Alignment.Center)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (myLatestStatus != null) {
+                                        if (isAr) "حالتي" else "My status"
+                                    } else {
+                                        if (isAr) "إضافة حالة" else "Add status"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (myLatestStatus != null) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
+
+                // Other Status Cards
                 items(statuses.indices.toList(), key = { statuses[it].id }) { idx ->
                     val status = statuses[idx]
+                    if (status.authorUid == currentUserId && status.id == myLatestStatus?.id) return@items
                     val isViewed = status.authorUid == currentUserId || currentUserId in status.viewerUids
                     val bgBase = parseHexColor(status.bgColorHex, Color(0xFF134D37))
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         color = bgBase,
-                        border = BorderStroke(
-                            width = if (isViewed) 1.dp else 2.dp,
-                            color = if (isViewed) extras.viewedRing.copy(alpha = 0.6f) else MaterialTheme.colorScheme.primary
-                        ),
                         modifier = Modifier
-                            .width(92.dp)
-                            .height(136.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .width(102.dp)
+                            .height(152.dp)
+                            .border(
+                                width = if (isViewed) 1.dp else 2.2.dp,
+                                brush = if (isViewed) {
+                                    Brush.linearGradient(listOf(extras.viewedRing.copy(alpha = 0.55f), extras.viewedRing.copy(alpha = 0.55f)))
+                                } else {
+                                    Brush.linearGradient(listOf(Color(0xFF00D4AA), Color(0xFF25D366), Color(0xFF4F8CFF)))
+                                },
+                                shape = RoundedCornerShape(18.dp)
+                            )
+                            .clip(RoundedCornerShape(18.dp))
                             .clickable {
                                 viewingStatusIndex = idx
                                 onViewStatus(status, false)
                             }
+                            .testTag("status_card_${status.id}")
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(bgBase.copy(alpha = 0.9f), Color(0xAA0B1014))
+                                        listOf(bgBase.copy(alpha = 0.88f), Color(0xC0060A0D))
                                     )
                                 )
-                                .padding(8.dp)
+                                .padding(10.dp)
                         ) {
                             InitialsAvatar(
                                 name = status.authorName,
                                 colorHex = status.bgColorHex,
-                                size = 34.dp,
-                                ringColor = if (isViewed) extras.viewedRing else MaterialTheme.colorScheme.primary,
+                                size = 38.dp,
+                                ringColor = if (isViewed) extras.viewedRing else Color(0xFF25D366),
                                 modifier = Modifier.align(Alignment.TopStart)
                             )
                             Text(
                                 text = status.caption,
-                                color = Color.White.copy(alpha = 0.9f),
+                                color = Color.White.copy(alpha = 0.94f),
                                 style = MaterialTheme.typography.labelSmall,
-                                maxLines = 2,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.align(Alignment.Center)
                             )
                             Text(
-                                text = status.authorName,
+                                text = if (status.authorUid == currentUserId) (if (isAr) "حالتي" else "Me") else status.authorName,
                                 color = Color.White,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.align(Alignment.BottomStart)
@@ -278,6 +362,7 @@ fun UpdatesTab(
                     }
                 }
             }
+
             if ((statusesState as? UiState.Success)?.data?.isEmpty() == true) {
                 Text(
                     text = strings.noStatuses,
@@ -291,7 +376,7 @@ fun UpdatesTab(
             WhatsAppSectionGap()
         }
 
-        // Official WhatsApp Channels section header + Create button + sleek search pill
+        // Channels Header
         item(key = "channels_header") {
             Row(
                 modifier = Modifier
@@ -321,7 +406,7 @@ fun UpdatesTab(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(if (strings.filterAll == "الكل") "إنشاء" else "Create", fontWeight = FontWeight.SemiBold)
+                    Text(if (isAr) "إنشاء" else "Create", fontWeight = FontWeight.SemiBold)
                 }
             }
             if (allChannels.isNotEmpty()) {
@@ -331,7 +416,7 @@ fun UpdatesTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .height(42.dp)
+                        .height(44.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 4.dp),
@@ -477,218 +562,18 @@ fun UpdatesTab(
         }
     }
 
-    // Full-screen immersive official WhatsApp-style Status Viewer Dialog with auto-advance & emoji reactions
     if (viewingStatusIndex in statuses.indices) {
-        val status = statuses[viewingStatusIndex]
-        val hoursLeft = if (status.expiresAtMillis > 0L) {
-            max(1L, ((status.expiresAtMillis - System.currentTimeMillis()) / 3_600_000L))
-        } else 24L
-        val bgBase = parseHexColor(status.bgColorHex, Color(0xFF134D37))
-        var isPaused by remember(viewingStatusIndex) { mutableStateOf(false) }
-        val progress = remember(viewingStatusIndex) { Animatable(0f) }
-
-        LaunchedEffect(viewingStatusIndex, isPaused) {
-            if (!isPaused) {
-                val remaining = ((1f - progress.value) * 5500f).toInt().coerceAtLeast(100)
-                progress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = remaining, easing = LinearEasing)
-                )
-                if (viewingStatusIndex < statuses.lastIndex) {
-                    viewingStatusIndex += 1
-                    onViewStatus(statuses[viewingStatusIndex], false)
-                } else {
-                    viewingStatusIndex = -1
-                }
-            }
-        }
-
-        Dialog(
-            onDismissRequest = { viewingStatusIndex = -1 },
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                bgBase.copy(alpha = 0.96f),
-                                bgBase,
-                                Color(0xFF0B1014)
-                            )
-                        )
-                    )
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                // Top animated segmented progress bar strip + author header
-                Column(
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        statuses.indices.forEach { i ->
-                            val fillFraction = when {
-                                i < viewingStatusIndex -> 1f
-                                i == viewingStatusIndex -> progress.value
-                                else -> 0f
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color.White.copy(alpha = 0.3f))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(fillFraction)
-                                        .height(3.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Color.White)
-                                )
-                            }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { viewingStatusIndex = -1 }) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close, tint = Color.White)
-                        }
-                        InitialsAvatar(name = status.authorName, colorHex = status.bgColorHex, size = 40.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(status.authorName, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                text = "${formatTimestamp(status.createdAt)} • ${hoursLeft}h ${strings.statusExpiresIn}",
-                                color = Color.White.copy(alpha = 0.78f),
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                        IconButton(onClick = { isPaused = !isPaused }) {
-                            Icon(
-                                imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                contentDescription = if (isPaused) "Resume" else "Pause",
-                                tint = Color.White
-                            )
-                        }
-                        if (status.authorUid == currentUserId) {
-                            IconButton(onClick = {
-                                onDeleteStatus(status.id)
-                                viewingStatusIndex = -1
-                            }) {
-                                Icon(Icons.Outlined.Delete, contentDescription = strings.delete, tint = Color.White)
-                            }
-                        }
-                    }
-                }
-
-                // Centered Status Caption
-                Text(
-                    text = status.caption,
-                    color = Color.White,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 24.dp)
-                )
-
-                // Navigation arrows for multi-status browsing
-                if (statuses.size > 1) {
-                    IconButton(
-                        onClick = {
-                            if (viewingStatusIndex > 0) {
-                                viewingStatusIndex -= 1
-                                onViewStatus(statuses[viewingStatusIndex], false)
-                            }
-                        },
-                        enabled = viewingStatusIndex > 0,
-                        modifier = Modifier.align(Alignment.CenterStart)
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.NavigateBefore,
-                            contentDescription = "Previous",
-                            tint = Color.White.copy(alpha = if (viewingStatusIndex > 0) 0.9f else 0.25f),
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            if (viewingStatusIndex < statuses.lastIndex) {
-                                viewingStatusIndex += 1
-                                onViewStatus(statuses[viewingStatusIndex], false)
-                            }
-                        },
-                        enabled = viewingStatusIndex < statuses.lastIndex,
-                        modifier = Modifier.align(Alignment.CenterEnd)
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.NavigateNext,
-                            contentDescription = "Next",
-                            tint = Color.White.copy(alpha = if (viewingStatusIndex < statuses.lastIndex) 0.9f else 0.25f),
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
-                }
-
-                // Bottom quick emoji reactions + views dock
-                Column(
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        listOf("😂", "😮", "😍", "👏", "🔥", "❤️").forEach { emoji ->
-                            Surface(
-                                shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.42f),
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onViewStatus(status, true) }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(emoji, style = MaterialTheme.typography.titleMedium)
-                                }
-                            }
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color.Black.copy(alpha = 0.48f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(18.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Icon(Icons.Outlined.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                Text(status.viewerUids.size.toString(), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color(0xFFFF6B81), modifier = Modifier.size(18.dp))
-                                Text(status.reactionCount.toString(), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                            }
-                            IconButton(onClick = { onViewStatus(status, true) }) {
-                                Icon(Icons.Outlined.FavoriteBorder, contentDescription = "React", tint = Color.White)
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        StatusViewerDialog(
+            statuses = statuses,
+            currentIndex = viewingStatusIndex,
+            currentUserId = currentUserId,
+            directory = directory,
+            onIndexChange = { viewingStatusIndex = it },
+            onDismiss = { viewingStatusIndex = -1 },
+            onViewStatus = onViewStatus,
+            onDeleteStatus = onDeleteStatus,
+            onReplyToStatus = onReplyToStatus
+        )
     }
 }
 
@@ -841,12 +726,12 @@ private fun ChannelDetailView(
                                                     .clickable { onReactPost(post.id) }
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
-                                                    Icon(Icons.Rounded.Favorite, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                                                    Text(post.reactionCount.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                                    Icon(Icons.Rounded.Favorite, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                                                    Text(post.reactionCount.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                                 }
                                             }
                                         }
@@ -902,13 +787,13 @@ private fun ChannelDetailView(
     if (showStatsDialog) {
         AlertDialog(
             onDismissRequest = { showStatsDialog = false },
-            title = { Text(if (isAr) "إحصاءات القناة (بدون بيانات المتابعين)" else "Channel Stats (Aggregate Only)") },
+            title = { Text(if (isAr) "إحصاءات القناة" else "Channel Stats", fontWeight = FontWeight.Bold) },
             text = {
                 val st = stats
                 when {
                     statsError != null -> Text(statsError.orEmpty(), color = MaterialTheme.colorScheme.error)
                     st == null -> Text(if (isAr) "جاري التحميل..." else "Loading...")
-                    else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${if (isAr) "المتابعون" else "Followers"}: ${st.followerCount}", style = MaterialTheme.typography.bodyLarge)
                         Text("${if (isAr) "المنشورات" else "Posts"}: ${st.postCount}", style = MaterialTheme.typography.bodyLarge)
                         Text("${if (isAr) "المثبتة" else "Pinned"}: ${st.pinnedPostCount}", style = MaterialTheme.typography.bodyLarge)

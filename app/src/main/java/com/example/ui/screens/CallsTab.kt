@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,11 +116,15 @@ fun CallsTab(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 104.dp)
     ) {
-        // Authentic WhatsApp "Create call link" row
+        // Modern elevated "Create call link" hero card
         item(key = "create_call_link") {
-            Row(
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
                     .clickable {
                         if (serverApi != null) {
                             showCallLinksDialog = true
@@ -126,52 +133,69 @@ fun CallsTab(
                             onStartLiveCall(if (isAr) "رابط مكالمة جماعية" else "Group Call Link", "video", room, "")
                         }
                     }
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .testTag("create_call_link_row"),
-                verticalAlignment = Alignment.CenterVertically
+                    .testTag("create_call_link_row")
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.Link,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(24.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
+                                    Color.Transparent
+                                )
+                            )
                         )
-                    }
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isAr) "إنشاء رابط مكالمة LiveKit" else "Create LiveKit call link",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (isAr) "شارك غرفة صوتية أو مرئية موقّعة عبر الخادم" else "Share a server-signed audio or video room",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        val room = "darkchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
-                        val share = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(
-                                Intent.EXTRA_TEXT,
-                                if (isAr) "انضم لمكالمتي على Dark Chat — غرفة: $room" else "Join my Dark Chat call — room: $room"
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Link,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(24.dp)
                             )
                         }
-                        runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة رابط المكالمة" else "Share call link")) }
-                    },
-                    modifier = Modifier.testTag("share_call_link_button")
-                ) {
-                    Icon(Icons.Outlined.Share, contentDescription = if (isAr) "مشاركة الرابط" else "Share link", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isAr) "روابط مكالمات LiveKit" else "LiveKit Call Links",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isAr) "أنشئ وشارك غرفة صوتية أو مرئية موقّعة" else "Create & share a signed audio/video room",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (serverApi != null) {
+                                showCallLinksDialog = true
+                            } else {
+                                val room = "darkchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        if (isAr) "انضم لمكالمتي على Dark Chat — غرفة: $room" else "Join my Dark Chat call — room: $room"
+                                    )
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة رابط المكالمة" else "Share call link")) }
+                            }
+                        },
+                        modifier = Modifier.testTag("share_call_link_button")
+                    ) {
+                        Icon(Icons.Outlined.Share, contentDescription = if (isAr) "مشاركة الرابط" else "Share link", tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }

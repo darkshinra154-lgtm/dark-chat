@@ -22,15 +22,29 @@ data class AiChatMessage(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+data class AiChatResult(
+    val text: String,
+    val interactionId: String = "",
+    val model: String = "gemini-3.5-flash-lite",
+    val apiMode: String = "interactions-v1beta"
+)
+
 data class AiServerStatus(
     val configured: Boolean = false,
-    val textModel: String = "gemini-2.5-flash",
-    val imageModel: String = "gemini-2.0-flash-exp-image-generation"
+    val textModel: String = "gemini-3.5-flash-lite",
+    val imageModel: String = "gemini-nano-banana-2.1",
+    val apiMode: String = "interactions-v1beta"
+)
+
+data class AiStatusCaption(
+    val text: String,
+    val colorHex: String
 )
 
 /**
  * Firebase-free Gemini AI repository.
- * All requests are proxied securely through the user's Node.js server (/api/ai/ routes),
+ * All requests are proxied securely through the user's Node.js server (/api/ai/ routes)
+ * using the Gemini v1beta Interactions API and gemini-3.5-flash-lite by default,
  * keeping GEMINI_API_KEY strictly inside server/.env (never inside the Android APK).
  */
 class GeminiAiRepository(
@@ -42,8 +56,9 @@ class GeminiAiRepository(
             Result.success(
                 AiServerStatus(
                     configured = res.optBoolean("configured", false),
-                    textModel = res.optString("textModel", "gemini-2.5-flash"),
-                    imageModel = res.optString("imageModel", "gemini-2.0-flash-exp-image-generation")
+                    textModel = res.optString("textModel", "gemini-3.5-flash-lite"),
+                    imageModel = res.optString("imageModel", "gemini-nano-banana-2.1"),
+                    apiMode = res.optString("apiMode", "interactions-v1beta")
                 )
             )
         } catch (e: CancellationException) {
@@ -53,15 +68,19 @@ class GeminiAiRepository(
         }
     }
 
-    suspend fun generateText(
+    suspend fun generateChat(
         prompt: String,
         image: Bitmap? = null,
-        contextSnippet: String = ""
-    ): Result<String> = withContext(Dispatchers.IO) {
+        contextSnippet: String = "",
+        previousInteractionId: String = "",
+        thinkingLevel: String = "minimal"
+    ): Result<AiChatResult> = withContext(Dispatchers.IO) {
         try {
             val payload = JSONObject().apply {
                 put("prompt", prompt)
+                put("thinkingLevel", thinkingLevel)
                 if (contextSnippet.isNotBlank()) put("contextSnippet", contextSnippet)
+                if (previousInteractionId.isNotBlank()) put("previousInteractionId", previousInteractionId)
                 if (image != null) {
                     put("imageBase64", bitmapToBase64(image))
                     put("imageMime", "image/jpeg")
@@ -72,7 +91,14 @@ class GeminiAiRepository(
             if (text.isBlank()) {
                 Result.failure(IllegalStateException("لم يرجع Gemini أي نص لهذه الرسالة."))
             } else {
-                Result.success(text)
+                Result.success(
+                    AiChatResult(
+                        text = text,
+                        interactionId = res.optString("interactionId", ""),
+                        model = res.optString("model", "gemini-3.5-flash-lite"),
+                        apiMode = res.optString("apiMode", "interactions-v1beta")
+                    )
+                )
             }
         } catch (e: CancellationException) {
             throw e
@@ -83,26 +109,110 @@ class GeminiAiRepository(
         }
     }
 
+    suspend fun generateText(
+        prompt: String,
+        image: Bitmap? = null,
+        contextSnippet: String = "",
+        thinkingLevel: String = "minimal"
+    ): Result<String> = generateChat(
+        prompt = prompt,
+        image = image,
+        contextSnippet = contextSnippet,
+        thinkingLevel = thinkingLevel
+    ).map { it.text }
+
     fun streamText(
         prompt: String,
-        image: Bitmap? = null
+        image: Bitmap? = null,
+        previousInteractionId: String = "",
+        thinkingLevel: String = "minimal"
     ): Flow<String> = flow {
-        val result = generateText(prompt = prompt, image = image)
+        val result = generateChat(
+            prompt = prompt,
+            image = image,
+            previousInteractionId = previousInteractionId,
+            thinkingLevel = thinkingLevel
+        )
         result.fold(
-            onSuccess = { text -> emit(text) },
+            onSuccess = { emit(it.text) },
             onFailure = { err -> throw err }
         )
     }
 
-    suspend fun generateVoiceReply(spokenText: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun generateVoiceReply(
+        spokenText: String,
+        previousInteractionId: String = ""
+    ): Result<AiChatResult> = withContext(Dispatchers.IO) {
         try {
-            val payload = JSONObject().put("spokenText", spokenText)
+            val payload = JSONObject().apply {
+                put("spokenText", spokenText)
+                if (previousInteractionId.isNotBlank()) put("previousInteractionId", previousInteractionId)
+            }
             val res = api.postJson("/api/ai/voice-reply", payload, requireAuth = true)
             val text = res.optString("text").replace("*", "").replace("#", "").trim()
             if (text.isBlank()) {
                 Result.failure(IllegalStateException("لم يتوفر رد صوتي."))
             } else {
-                Result.success(text)
+                Result.success(
+                    AiChatResult(
+                        text = text,
+                        interactionId = res.optString("interactionId", ""),
+                        model = res.optString("model", "gemini-3.5-flash-lite")
+                    )
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rewriteText(
+        text: String,
+        tone: String,
+        isArabic: Boolean
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val payload = JSONObject().apply {
+                put("text", text)
+                put("tone", tone)
+                put("language", if (isArabic) "ar" else "en")
+            }
+            val res = api.postJson("/api/ai/rewrite", payload, requireAuth = true)
+            val out = res.optString("text").trim()
+            if (out.isBlank()) {
+                Result.failure(IllegalStateException("لم يتم إرجاع نص معدل."))
+            } else {
+                Result.success(out)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun generateStatusCaption(
+        mood: String,
+        isArabic: Boolean
+    ): Result<AiStatusCaption> = withContext(Dispatchers.IO) {
+        try {
+            val payload = JSONObject().apply {
+                put("mood", mood)
+                put("language", if (isArabic) "ar" else "en")
+            }
+            val res = api.postJson("/api/ai/status-caption", payload, requireAuth = true)
+            val out = res.optString("text").trim()
+            if (out.isBlank()) {
+                Result.failure(IllegalStateException("تعذر اقتراح نص للحالة."))
+            } else {
+                Result.success(
+                    AiStatusCaption(
+                        text = out,
+                        colorHex = res.optString("colorHex", "#0B3F36")
+                    )
+                )
             }
         } catch (e: CancellationException) {
             throw e

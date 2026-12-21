@@ -58,7 +58,10 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MovieCreation
 import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CallEnd
@@ -149,14 +152,17 @@ fun GeminiAiScreen(
     ) {
         if (aiStatusChecked) {
             val configured = aiStatus?.configured == true
+            val modelLabel = aiStatus?.textModel ?: "gemini-3.5-flash-lite"
+            val apiTag = if (aiStatus?.apiMode?.contains("interactions") == true) "Interactions" else "Generate"
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (configured) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(16.dp),
+                color = if (configured) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable {
                         statusScope.launch {
                             aiStatusChecked = false
@@ -164,28 +170,42 @@ fun GeminiAiScreen(
                             aiStatusChecked = true
                         }
                     }
+                    .testTag("ai_status_banner")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (configured) Color(0xFF00D4AA) else MaterialTheme.colorScheme.error)
+                    )
                     Text(
                         text = if (configured) {
-                            if (isAr) "متصل بوكيل Gemini • ${aiStatus?.textModel ?: ""}" else "Connected • ${aiStatus?.textModel ?: ""}"
+                            if (isAr) "$apiTag • $modelLabel" else "$apiTag API • $modelLabel"
                         } else {
                             if (isAr) "أضف GEMINI_API_KEY في server/.env ثم اضغط للتحديث" else "Add GEMINI_API_KEY in server/.env • Tap to retry"
                         },
                         style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
                         color = if (configured) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = if (isAr) "تحديث الحالة" else "Refresh status",
+                        tint = if (configured) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }
-        // WhatsApp/Meta-AI style floating pill mode switcher
+        // Modern pill mode switcher (5 tools including Rewrite & Translate)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -199,6 +219,13 @@ fun GeminiAiScreen(
                 label = if (isAr) "محادثة" else "Chat",
                 tag = "ai_tab_chat",
                 onClick = { mode = 0 }
+            )
+            AiModeChip(
+                selected = mode == 4,
+                icon = Icons.Outlined.Translate,
+                label = if (isAr) "تحرير وترجمة" else "Rewrite",
+                tag = "ai_tab_rewrite",
+                onClick = { mode = 4 }
             )
             AiModeChip(
                 selected = mode == 1,
@@ -237,6 +264,11 @@ fun GeminiAiScreen(
             2 -> GeminiVoiceCallPane(
                 geminiRepo = geminiRepo,
                 isAr = isAr
+            )
+            4 -> GeminiRewritePane(
+                geminiRepo = geminiRepo,
+                isAr = isAr,
+                onSendToChat = { text -> shareTargetText = text }
             )
             else -> GeminiVideoStudioPane(
                 geminiRepo = geminiRepo,
@@ -367,6 +399,26 @@ private fun GeminiChatPane(
     var prompt by remember { mutableStateOf("") }
     var pickedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isStreaming by remember { mutableStateOf(false) }
+    var lastInteractionId by remember { mutableStateOf("") }
+    var thinkingLevel by remember { mutableStateOf("minimal") }
+
+    val tts = remember {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context) { initStatus ->
+            if (initStatus == TextToSpeech.SUCCESS) {
+                engine?.language = if (isAr) Locale("ar") else Locale.US
+            }
+        }
+        engine
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching {
+                tts?.stop()
+                tts?.shutdown()
+            }
+        }
+    }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -398,46 +450,41 @@ private fun GeminiChatPane(
         isStreaming = true
 
         scope.launch {
-            val acc = StringBuilder()
             try {
-                geminiRepo.streamText(userMsg.text, imageToSend).collect { chunk ->
-                    acc.append(chunk)
-                    val idx = messages.indexOfFirst { it.id == aiMsgId }
-                    if (idx >= 0) {
-                        messages[idx] = messages[idx].copy(text = acc.toString())
-                    }
-                }
-                if (acc.isEmpty()) {
-                    val idx = messages.indexOfFirst { it.id == aiMsgId }
-                    if (idx >= 0) {
-                        messages[idx] = messages[idx].copy(
-                            text = if (isAr) "لم يصل رد. حاول مرة أخرى." else "No reply returned. Try again.",
-                            isError = true
-                        )
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val idx = messages.indexOfFirst { it.id == aiMsgId }
-                if (idx >= 0) {
-                    val raw = e.localizedMessage.orEmpty()
-                    val friendly = when {
-                        raw.contains("GEMINI_API_KEY", ignoreCase = true) || raw.contains("503") ->
-                            if (isAr) "مفتاح GEMINI_API_KEY غير مضاف في الخادم (server/.env). أضفه وأعد تشغيل الخادم."
-                            else "GEMINI_API_KEY is not configured in server/.env yet. Add it and restart the server."
-                        raw.contains("429") ->
-                            if (isAr) "تم تجاوز حد الطلبات المؤقت. انتظر دقيقة وحاول مجدداً."
-                            else "Rate limit reached. Please wait a minute and retry."
-                        else -> raw.ifBlank {
-                            if (isAr) "حدث خطأ أثناء الاتصال بوكيل Gemini على الخادم." else "Failed to contact Gemini server proxy."
+                geminiRepo.generateChat(
+                    prompt = userMsg.text,
+                    image = imageToSend,
+                    previousInteractionId = lastInteractionId,
+                    thinkingLevel = thinkingLevel
+                ).fold(
+                    onSuccess = { res ->
+                        if (res.interactionId.isNotBlank()) lastInteractionId = res.interactionId
+                        val idx = messages.indexOfFirst { it.id == aiMsgId }
+                        if (idx >= 0) {
+                            messages[idx] = messages[idx].copy(text = res.text)
+                        }
+                    },
+                    onFailure = { e ->
+                        val idx = messages.indexOfFirst { it.id == aiMsgId }
+                        if (idx >= 0) {
+                            val raw = e.localizedMessage.orEmpty()
+                            val friendly = when {
+                                raw.contains("GEMINI_API_KEY", ignoreCase = true) || raw.contains("503") ->
+                                    if (isAr) "مفتاح GEMINI_API_KEY غير مضاف في الخادم (server/.env). أضفه وأعد تشغيل الخادم."
+                                    else "GEMINI_API_KEY is not configured in server/.env yet. Add it and restart the server."
+                                raw.contains("429") ->
+                                    if (isAr) "تم تجاوز حد الطلبات المؤقت. انتظر دقيقة وحاول مجدداً."
+                                    else "Rate limit reached. Please wait a minute and retry."
+                                else -> raw.ifBlank {
+                                    if (isAr) "حدث خطأ أثناء الاتصال بوكيل Gemini على الخادم." else "Failed to contact Gemini server proxy."
+                                }
+                            }
+                            messages[idx] = messages[idx].copy(text = friendly, isError = true)
                         }
                     }
-                    messages[idx] = messages[idx].copy(
-                        text = friendly,
-                        isError = true
-                    )
-                }
+                )
+            } catch (e: CancellationException) {
+                throw e
             } finally {
                 isStreaming = false
                 if (messages.isNotEmpty()) {
@@ -448,6 +495,44 @@ private fun GeminiChatPane(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // Compact Thinking Level + New Chat controls
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                "minimal" to (if (isAr) "سريع" else "Fast"),
+                "low" to (if (isAr) "متوازن" else "Balanced"),
+                "medium" to (if (isAr) "تفكير عميق" else "Deep")
+            ).forEach { (lvl, label) ->
+                FilterChip(
+                    selected = thinkingLevel == lvl,
+                    onClick = { thinkingLevel = lvl },
+                    shape = RoundedCornerShape(999.dp),
+                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.testTag("ai_thinking_$lvl")
+                )
+            }
+            if (messages.size > 1) {
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        lastInteractionId = ""
+                        while (messages.size > 1) messages.removeAt(messages.lastIndex)
+                        Toast.makeText(context, if (isAr) "بدأت محادثة جديدة" else "Started new chat", Toast.LENGTH_SHORT).show()
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                    label = { Text(if (isAr) "جديد" else "New", style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.testTag("ai_new_chat_button")
+                )
+            }
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -558,6 +643,14 @@ private fun GeminiChatPane(
                                         }
                                     ) {
                                         Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            tts?.language = if (isAr) Locale("ar") else Locale.US
+                                            tts?.speak(msg.text.replace("*", ""), TextToSpeech.QUEUE_FLUSH, null, "ai_read_${msg.id}")
+                                        }
+                                    ) {
+                                        Icon(Icons.Outlined.VolumeUp, contentDescription = "Speak", modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = { onSendToChat(msg.text) }) {
                                         Icon(Icons.Outlined.Share, contentDescription = "Send to chat", modifier = Modifier.size(18.dp))
@@ -814,6 +907,7 @@ private fun GeminiVoiceCallPane(
     var statusText by remember { mutableStateOf(if (isAr) "اضغط لبدء مكالمة صوتية مباشرة مع Gemini" else "Tap to start a live voice call with Gemini") }
     var lastTranscript by remember { mutableStateOf("") }
     var lastReply by remember { mutableStateOf("") }
+    var lastInteractionId by remember { mutableStateOf("") }
     var isThinking by remember { mutableStateOf(false) }
     var isListening by remember { mutableStateOf(false) }
 
@@ -878,12 +972,13 @@ private fun GeminiVoiceCallPane(
                 isThinking = true
                 statusText = if (isAr) "Gemini يفكر..." else "Gemini is thinking..."
                 scope.launch {
-                    geminiRepo.generateVoiceReply(spoken)
-                        .onSuccess { reply ->
-                            lastReply = reply
+                    geminiRepo.generateVoiceReply(spoken, previousInteractionId = lastInteractionId)
+                        .onSuccess { res ->
+                            if (res.interactionId.isNotBlank()) lastInteractionId = res.interactionId
+                            lastReply = res.text
                             statusText = if (isAr) "Gemini يتحدث..." else "Gemini is speaking..."
                             tts?.language = if (isAr) Locale("ar") else Locale.US
-                            tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "gemini_voice_${System.currentTimeMillis()}")
+                            tts?.speak(res.text, TextToSpeech.QUEUE_FLUSH, null, "gemini_voice_${System.currentTimeMillis()}")
                         }
                         .onFailure {
                             lastReply = it.localizedMessage ?: "Voice reply failed"
@@ -1151,6 +1246,152 @@ private fun GeminiVideoStudioPane(
                         }
                         Button(
                             onClick = { onSendScriptToChat(storyboard) },
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isAr) "إرسال لمحادثة" else "Send to chat")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeminiRewritePane(
+    geminiRepo: GeminiAiRepository,
+    isAr: Boolean,
+    onSendToChat: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var sourceText by remember { mutableStateOf("") }
+    var tone by remember { mutableStateOf("friendly") }
+    var outputText by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val tones = if (isAr) {
+        listOf(
+            "friendly" to "ودّي",
+            "formal" to "رسمي",
+            "short" to "مختصر",
+            "fix_grammar" to "تصحيح إملائي",
+            "translate_en" to "ترجمة EN",
+            "translate_ar" to "ترجمة AR"
+        )
+    } else {
+        listOf(
+            "friendly" to "Friendly",
+            "formal" to "Formal",
+            "short" to "Short",
+            "fix_grammar" to "Fix Grammar",
+            "translate_en" to "To English",
+            "translate_ar" to "To Arabic"
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = if (isAr) "إعادة الصياغة والترجمة الذكية" else "Smart Rewrite & Translate",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = if (isAr) "حوّل رسالتك لنبرة احترافية أو ودّية أو ترجمها فوراً بـ Gemini 3.5 Flash-Lite." else "Polish tone, shorten, fix grammar, or translate instantly with Gemini 3.5 Flash-Lite.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = sourceText,
+            onValueChange = { sourceText = it },
+            label = { Text(if (isAr) "اكتب أو الصق النص" else "Enter or paste text") },
+            minLines = 3,
+            maxLines = 6,
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().testTag("ai_rewrite_input")
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            tones.forEach { (key, label) ->
+                FilterChip(
+                    selected = tone == key,
+                    onClick = { tone = key },
+                    shape = RoundedCornerShape(999.dp),
+                    label = { Text(label) },
+                    modifier = Modifier.testTag("ai_rewrite_tone_$key")
+                )
+            }
+        }
+        Button(
+            onClick = {
+                val clean = sourceText.trim()
+                if (clean.isEmpty()) return@Button
+                loading = true
+                errorMsg = null
+                scope.launch {
+                    geminiRepo.rewriteText(clean, tone, isAr)
+                        .onSuccess { outputText = it }
+                        .onFailure { errorMsg = it.localizedMessage ?: "Rewrite failed" }
+                    loading = false
+                }
+            },
+            enabled = !loading && sourceText.isNotBlank(),
+            shape = RoundedCornerShape(999.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("ai_rewrite_run_button")
+        ) {
+            if (loading) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(if (isAr) "جارٍ المعالجة..." else "Processing...")
+            } else {
+                Icon(Icons.Outlined.Translate, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (isAr) "تنفيذ التحسين الآن" else "Transform Text")
+            }
+        }
+        errorMsg?.let { err ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(err, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+            }
+        }
+        if (outputText.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(outputText, style = MaterialTheme.typography.bodyLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cb.setPrimaryClip(ClipData.newPlainText("Gemini Rewrite", outputText))
+                                Toast.makeText(context, if (isAr) "تم النسخ" else "Copied", Toast.LENGTH_SHORT).show()
+                            },
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isAr) "نسخ" else "Copy")
+                        }
+                        Button(
+                            onClick = { onSendToChat(outputText) },
                             shape = RoundedCornerShape(999.dp)
                         ) {
                             Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))

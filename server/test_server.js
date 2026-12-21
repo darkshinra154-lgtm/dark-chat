@@ -385,6 +385,9 @@ async function runTests() {
     const aiStatus = await req("GET", "/api/ai/status", { token: aliceToken });
     assert.strictEqual(aiStatus.status, 200);
     assert.strictEqual(aiStatus.data.provider, "nodejs-gemini-proxy");
+    assert.strictEqual(aiStatus.data.textModel, "gemini-3.5-flash-lite");
+    assert.strictEqual(aiStatus.data.apiMode, "interactions-v1beta");
+    assert.ok(Array.isArray(aiStatus.data.features) && aiStatus.data.features.includes("rewrite"));
 
     const callLinkRes = await req("POST", "/api/call-links", {
       token: aliceToken,

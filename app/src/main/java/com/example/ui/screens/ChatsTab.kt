@@ -103,6 +103,7 @@ fun ChatsTab(
     currentUserId: String,
     directory: List<PublicProfile> = emptyList(),
     lockedChatIds: Set<String> = emptySet(),
+    activeStatusAuthorUids: Set<String> = emptySet(),
     onOpenConversation: (Conversation) -> Unit,
     onStartVoiceCall: (Conversation) -> Unit = {},
     onStartVideoCall: (Conversation) -> Unit = {},
@@ -373,11 +374,13 @@ fun ChatsTab(
                         items(filtered, key = { it.id }) { conv ->
                             val peerUid = conv.memberUids.firstOrNull { it != currentUserId }
                             val isPeerOnline = conv.conversationType == "direct" && peerUid != null && peerUid in onlineUids
+                            val hasUnviewedStatus = conv.conversationType == "direct" && peerUid != null && peerUid in activeStatusAuthorUids
                             ConversationRow(
                                 conversation = conv,
                                 currentUserId = currentUserId,
                                 appName = strings.appName,
                                 isPeerOnline = isPeerOnline,
+                                hasUnviewedStatus = hasUnviewedStatus,
                                 onAvatarClick = { quickProfileConv = conv },
                                 onClick = { onOpenConversation(conv) },
                                 onLongClick = { selectedForActions = conv }
@@ -613,6 +616,7 @@ private fun ConversationRow(
     currentUserId: String,
     appName: String,
     isPeerOnline: Boolean,
+    hasUnviewedStatus: Boolean = false,
     onAvatarClick: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -637,7 +641,8 @@ private fun ConversationRow(
                 name = conversation.title,
                 colorHex = conversation.avatarColorHex,
                 size = 54.dp,
-                onlineDot = isPeerOnline
+                onlineDot = isPeerOnline,
+                ringColor = if (hasUnviewedStatus) Color(0xFF25D366) else null
             )
         }
         Spacer(Modifier.width(13.dp))

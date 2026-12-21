@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -298,29 +300,45 @@ fun CreateChannelDialog(
 @Composable
 fun CreateStatusDialog(
     onDismiss: () -> Unit,
+    onGenerateAiCaption: (suspend (mood: String) -> Result<Pair<String, String>>)? = null,
     onCreate: (caption: String, bgColorHex: String, privacy: String) -> Unit
 ) {
     val strings = LocalStrings.current
+    val isAr = strings.filterAll == "الكل"
     var caption by remember { mutableStateOf("") }
     var bgHex by remember { mutableStateOf(StatusBgPresets.first()) }
     var privacy by remember { mutableStateOf("everyone") }
+    var aiLoading by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val previewColor = parseHexColor(bgHex, Color(0xFF0B3F36))
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(26.dp),
         title = { Text(strings.quickNewStatus, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = parseHexColor(bgHex, Color(0xFF0B3F36)),
-                    modifier = Modifier.fillMaxWidth().height(92.dp)
+                    shape = RoundedCornerShape(18.dp),
+                    color = previewColor,
+                    modifier = Modifier.fillMaxWidth().height(112.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(12.dp)) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    listOf(previewColor.copy(alpha = 0.9f), Color(0xAA070B0E))
+                                )
+                            )
+                            .padding(14.dp)
+                    ) {
                         Text(
                             text = caption.ifBlank { strings.statusPreviewLabel },
                             color = Color.White,
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
                             maxLines = 3
                         )
@@ -332,12 +350,45 @@ fun CreateStatusDialog(
                     label = { Text(strings.statusCaptionLabel) },
                     maxLines = 4,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("status_caption_input")
                 )
+                if (onGenerateAiCaption != null) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            if (aiLoading) return@OutlinedButton
+                            aiLoading = true
+                            scope.launch {
+                                onGenerateAiCaption(caption.trim())
+                                    .onSuccess { (text, suggestedHex) ->
+                                        caption = text
+                                        if (suggestedHex.startsWith("#")) bgHex = suggestedHex
+                                    }
+                                aiLoading = false
+                            }
+                        },
+                        enabled = !aiLoading,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("status_ai_caption_button")
+                    ) {
+                        Text(
+                            if (aiLoading) {
+                                if (isAr) "جارٍ اقتراح حالة..." else "Generating..."
+                            } else {
+                                if (isAr) "✨ اقتراح حالة ذكية بـ Gemini" else "✨ Suggest caption with Gemini"
+                            },
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 ColorPickerRow(StatusBgPresets, bgHex) { bgHex = it }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("everyone" to strings.optEveryone, "contacts" to strings.optContacts).forEach { (k, label) ->
-                        FilterChip(selected = privacy == k, onClick = { privacy = k }, shape = RoundedCornerShape(999.dp), label = { Text(label) })
+                        FilterChip(
+                            selected = privacy == k,
+                            onClick = { privacy = k },
+                            shape = RoundedCornerShape(999.dp),
+                            label = { Text(label) }
+                        )
                     }
                 }
             }
@@ -345,12 +396,14 @@ fun CreateStatusDialog(
         confirmButton = {
             Button(
                 shape = RoundedCornerShape(999.dp),
+                enabled = caption.isNotBlank(),
                 onClick = {
                     if (caption.isNotBlank()) {
                         onCreate(caption.trim(), bgHex, privacy)
                         onDismiss()
                     }
-                }
+                },
+                modifier = Modifier.testTag("status_publish_button")
             ) { Text(strings.send) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
