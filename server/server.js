@@ -20,6 +20,8 @@ const { handleAppRoutes } = require("./lib/appRoutes");
 const { handleMediaRoutes } = require("./lib/mediaRoutes");
 const { handleGroupFeatureRoutes } = require("./lib/groupFeatureRoutes");
 const { renderDashboardHtml } = require("./lib/dashboard");
+const { startTunnel, stopTunnel } = require("./tunnel");
+const { getPublicBaseUrl, extractInviteCode, renderInviteLandingHtml } = require("./lib/inviteLinks");
 
 const HOST = process.env.HOST || "0.0.0.0";
 const PORT = Number(process.env.PORT || 3000);
@@ -38,7 +40,7 @@ function applyCors(req, res) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,ngrok-skip-browser-warning");
   }
 }
 
@@ -154,12 +156,50 @@ function createDarkChatServer(dataDir = DATA_DIR) {
         return res.end(html);
       }
 
+      // Public styled HTML invite landing page (supports WhatsApp-style full links)
+      const inviteLandingMatch = pathname.match(/^\/(?:invite\/(group|community)|join)\/([^/]+)$/);
+      if (inviteLandingMatch && req.method === "GET") {
+        const urlType = inviteLandingMatch[1] || "group";
+        const code = extractInviteCode(decodeURIComponent(inviteLandingMatch[2]));
+        const inv = store.findOne("inviteCodes", (i) => i.code === code && i.activeFlag !== false);
+        let title = "Dark Chat Invite";
+        let description = "انضم مباشرة إلى هذه المحادثة عبر تطبيق Dark Chat.";
+        let memberCount = 0;
+        let resolvedType = urlType;
+        if (inv) {
+          resolvedType = inv.targetType === "community" ? "community" : "group";
+          const target =
+            resolvedType === "community"
+              ? store.findById("communities", inv.targetId)
+              : store.findById("conversations", inv.targetId);
+          if (target) {
+            title = target.name || target.title || title;
+            description = target.description || description;
+            memberCount = Array.isArray(target.memberUids) ? target.memberUids.length : 0;
+          }
+        }
+        const html = renderInviteLandingHtml({
+          targetType: resolvedType,
+          code,
+          title,
+          description,
+          memberCount,
+        });
+        res.writeHead(inv ? 200 : 404, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        });
+        return res.end(html);
+      }
+
       if (pathname === "/api/health" && req.method === "GET") {
         return sendJson(res, 200, {
           ok: true,
           service: "dark-chat-server",
-          version: "2.0.0",
+          version: "2.1.0",
           storage: "json-files",
+          publicBaseUrl: getPublicBaseUrl(),
           brevoConfigured: isBrevoConfigured(),
           brevoSenderEmail: getBrevoSenderEmail(),
           brevoSenderName: getBrevoSenderName(),
@@ -273,21 +313,31 @@ if (require.main === module) {
   seedEnvAdminIfConfigured(store)
     .catch((err) => console.error("[admin-seed]", err.message))
     .finally(() => {
-      server.listen(PORT, HOST, () => {
+      server.listen(PORT, HOST, async () => {
         console.log("========================================");
-        console.log(" Dark Chat Server is running!");
+        console.log(" Dark Chat Server v2.1.0 is running!");
         console.log(` Data dir : ${DATA_DIR}`);
         console.log(` Local    : http://127.0.0.1:${PORT}`);
         for (const ip of getLanAddresses()) {
           console.log(` LAN      : http://${ip}:${PORT}`);
         }
+        console.log(` Domain   : ${getPublicBaseUrl()}`);
         console.log(` Brevo    : ${isBrevoConfigured() ? `Active (${getBrevoSenderName()} <${getBrevoSenderEmail()}>)` : "Not configured (add BREVO_API_KEY & BREVO_SENDER_EMAIL in server/.env)"}`);
         console.log(` LiveKit  : ${isLiveKitConfigured() ? `Active (${getLiveKitUrl()})` : "Not configured (add LIVEKIT_URL/KEY/SECRET in server/.env)"}`);
+        try {
+          const tunnelUrl = await startTunnel(PORT);
+          if (tunnelUrl) console.log(` Tunnel   : ${tunnelUrl}`);
+        } catch (err) {
+          console.warn("[tunnel]", err && err.message ? err.message : err);
+        }
         console.log("========================================");
       });
     });
 
-  const shutdown = () => {
+  const shutdown = async () => {
+    try {
+      await stopTunnel();
+    } catch {}
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 2000).unref();
   };

@@ -3,7 +3,35 @@
 const { cleanString, safeColorHex, newId, newInviteCode, toSafeUser } = require("./security");
 const { sendInviteEmail } = require("./brevo");
 const { mintLiveKitToken, sanitizeRoomName } = require("./livekit");
-const { ensurePublicProfile, isUserAdmin } = require("./authRoutes");
+const { ensurePublicProfile, isUserAdmin, isUserOwner } = require("./authRoutes");
+const { buildInviteUrl, extractInviteCode } = require("./inviteLinks");
+
+function computeUnreadForViewer(conv, viewerUid) {
+  if (!conv) return 0;
+  if (conv.unreadByUid && typeof conv.unreadByUid === "object") {
+    return Math.max(0, Number(conv.unreadByUid[viewerUid] || 0));
+  }
+  // Legacy records before per-user unreadByUid existed: never show unread for the sender's own last message
+  if (conv.lastMessageSenderUid === viewerUid || conv.lastMessageSenderUid === "system") return 0;
+  return Math.max(0, Number(conv.unreadCount || 0));
+}
+
+function serializeConvForViewer(conv, viewerUid) {
+  if (!conv) return conv;
+  return {
+    ...conv,
+    unreadCount: computeUnreadForViewer(conv, viewerUid),
+    inviteLink: conv.inviteCode ? buildInviteUrl("group", conv.inviteCode) : "",
+  };
+}
+
+function serializeCommunity(comm) {
+  if (!comm) return comm;
+  return {
+    ...comm,
+    inviteLink: comm.inviteCode ? buildInviteUrl("community", comm.inviteCode) : "",
+  };
+}
 
 async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, authCtx }) {
   if (!authCtx) {
@@ -148,7 +176,8 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
   if (pathname === "/api/conversations" && req.method === "GET") {
     const items = store
       .filter("conversations", (c) => Array.isArray(c.memberUids) && c.memberUids.includes(uid))
-      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .map((c) => serializeConvForViewer(c, uid));
     return sendJson(res, 200, { items });
   }
 
@@ -183,6 +212,7 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       archivedFlag: false,
       favoriteFlag: false,
       unreadCount: 0,
+      unreadByUid: Object.fromEntries(memberUids.map((m) => [m, 0])),
       onlyAdminsPost: false,
       disappearingHours: 0,
       avatarColorHex: safeColorHex(body.avatarColorHex, "#00A884"),
@@ -202,7 +232,7 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       });
     }
     store.notify("conversations", { targetUids: memberUids });
-    return sendJson(res, 201, { item: conv });
+    return sendJson(res, 201, { item: serializeConvForViewer(conv, uid) });
   }
 
   const convFlagsMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/flags$/);
@@ -219,7 +249,7 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       favoriteFlag: typeof body.favoriteFlag === "boolean" ? body.favoriteFlag : prev.favoriteFlag,
     }));
     store.notify("conversations", { targetUids: updated.memberUids });
-    return sendJson(res, 200, { item: updated });
+    return sendJson(res, 200, { item: serializeConvForViewer(updated, uid) });
   }
 
   const convSettingsMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/settings$/);
@@ -252,7 +282,7 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       updatedAt: Date.now(),
     }));
     store.notify("conversations", { targetUids: updated.memberUids });
-    return sendJson(res, 200, { item: updated });
+    return sendJson(res, 200, { item: serializeConvForViewer(updated, uid) });
   }
 
   const convReadMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/read$/);
@@ -261,7 +291,11 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
     const conv = store.findById("conversations", convId);
     if (!conv || !conv.memberUids.includes(uid)) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
     const now = Date.now();
-    await store.replace("conversations", convId, (prev) => ({ ...prev, unreadCount: 0 }));
+    await store.replace("conversations", convId, (prev) => ({
+      ...prev,
+      unreadCount: 0,
+      unreadByUid: { ...(prev.unreadByUid || {}), [uid]: 0 },
+    }));
     // Only record readBy timestamp if user has privacyReadReceipts enabled
     if (authCtx.user.privacyReadReceipts !== false) {
       let touched = false;
@@ -438,14 +472,22 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
     };
     await store.insert("messages", msg);
     const preview = (msg.viewOnce ? "① " : "") + (msg.body || kind).slice(0, 120);
-    await store.replace("conversations", convId, (prev) => ({
-      ...prev,
-      lastMessageText: preview,
-      lastMessageSenderUid: uid,
-      lastMessageKind: kind,
-      unreadCount: (prev.unreadCount || 0) + 1,
-      updatedAt: now,
-    }));
+    await store.replace("conversations", convId, (prev) => {
+      const nextUnread = { ...(prev.unreadByUid || {}) };
+      for (const mUid of prev.memberUids || []) {
+        if (mUid === uid) nextUnread[mUid] = 0;
+        else nextUnread[mUid] = (Number(nextUnread[mUid] || 0)) + 1;
+      }
+      return {
+        ...prev,
+        lastMessageText: preview,
+        lastMessageSenderUid: uid,
+        lastMessageKind: kind,
+        unreadCount: 0,
+        unreadByUid: nextUnread,
+        updatedAt: now,
+      };
+    });
     store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
     store.notify("conversations", { targetUids: conv.memberUids });
     return sendJson(res, 201, { item: sanitizeMessageForViewer(msg, uid) });
@@ -591,9 +633,9 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
   // ---- Invites ----
   if (pathname === "/api/invites/join" && req.method === "POST") {
     const body = await readJson(req);
-    const code = cleanString(body.code, 32, "").toUpperCase();
+    const code = extractInviteCode(cleanString(body.code, 260, ""));
     const inv = store.findOne("inviteCodes", (i) => i.code === code && i.activeFlag !== false);
-    if (!inv) return sendJson(res, 404, { error: "رمز الدعوة غير صحيح أو منتهي الصلاحية." });
+    if (!inv) return sendJson(res, 404, { error: "رابط أو رمز الدعوة غير صحيح أو منتهي الصلاحية." });
 
     if (inv.targetType === "community") {
       const comm = await store.replace("communities", inv.targetId, (prev) => ({
@@ -688,7 +730,8 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
   if (pathname === "/api/communities" && req.method === "GET") {
     const items = store
       .filter("communities", (c) => Array.isArray(c.memberUids) && c.memberUids.includes(uid))
-      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .map((c) => serializeCommunity(c));
     return sendJson(res, 200, { items });
   }
 
@@ -723,7 +766,7 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       createdAt: now,
     });
     store.notify("communities", { targetUids: [uid] });
-    return sendJson(res, 201, { item: comm });
+    return sendJson(res, 201, { item: serializeCommunity(comm) });
   }
 
   const commAnnMatch = pathname.match(/^\/api\/communities\/([^/]+)\/announcement$/);
@@ -1107,6 +1150,58 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       store.notify("channels");
       store.notify("admin", { adminOnly: true });
       return sendJson(res, 200, { item: updated });
+    }
+
+    const chDelete = pathname.match(/^\/api\/admin\/channels\/([^/]+)$/);
+    if (chDelete && req.method === "DELETE") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const chId = decodeURIComponent(chDelete[1]);
+      const ch = store.findById("channels", chId);
+      if (!ch) return sendJson(res, 404, { error: "القناة غير موجودة." });
+      await store.removeWhere("channels", (c) => c.id === chId);
+      await store.removeWhere("channelPosts", (p) => p.channelId === chId);
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: "channel:deleted",
+        targetType: "channel",
+        targetId: chId,
+        note: ch.name || "",
+        createdAt: Date.now(),
+      });
+      store.notify("channels");
+      store.notify("channelPosts", { channelId: chId });
+      store.notify("admin", { adminOnly: true });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    const usrDelete = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (usrDelete && req.method === "DELETE") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const targetUid = decodeURIComponent(usrDelete[1]);
+      const targetUser = store.findById("users", targetUid);
+      if (!targetUser) return sendJson(res, 404, { error: "المستخدم غير موجود." });
+      if (isUserOwner(targetUser)) {
+        return sendJson(res, 403, { error: "لا يمكن حذف حساب مالك التطبيق." });
+      }
+      await store.removeWhere("sessions", (s) => s.userId === targetUid);
+      await store.removeWhere("devices", (d) => d.ownerUid === targetUid);
+      await store.removeWhere("publicProfiles", (p) => p.userId === targetUid);
+      await store.removeWhere("users", (u) => u.id === targetUid);
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: "user:deleted",
+        targetType: "user",
+        targetId: targetUid,
+        note: targetUser.email || targetUser.displayName || "",
+        createdAt: Date.now(),
+      });
+      store.notify("directory");
+      store.notify("admin", { adminOnly: true });
+      return sendJson(res, 200, { ok: true });
     }
   }
 

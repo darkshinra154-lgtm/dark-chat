@@ -112,4 +112,12 @@ class ModerationRepository(private val api: ServerApiClient) {
             JSONObject().put("verifiedFlag", verified)
         )
     }.map { }
+
+    suspend fun deleteChannelAdmin(channelId: String): Result<Unit> = runCatching {
+        api.deleteJson("/api/admin/channels/${ServerApiClient.encodeSegment(channelId)}")
+    }.map { }
+
+    suspend fun deleteUserAdmin(targetUid: String): Result<Unit> = runCatching {
+        api.deleteJson("/api/admin/users/${ServerApiClient.encodeSegment(targetUid)}")
+    }.map { }
 }

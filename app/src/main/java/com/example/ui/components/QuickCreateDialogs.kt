@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
@@ -363,6 +364,7 @@ fun JoinByInviteCodeDialog(
 ) {
     val strings = LocalStrings.current
     var code by remember { mutableStateOf("") }
+    val isAr = strings.filterAll == "الكل"
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -372,13 +374,13 @@ fun JoinByInviteCodeDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = code,
-                    onValueChange = { code = it.uppercase().take(16) },
-                    label = { Text(strings.inviteCodeLabel) },
-                    placeholder = { Text(strings.joinByCodeHint) },
+                    onValueChange = { code = it.take(260) },
+                    label = { Text(if (isAr) "رابط الدعوة أو الرمز" else "Invite link or code") },
+                    placeholder = { Text("https://.../invite/group/DC-XXXX") },
                     leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("join_invite_input")
                 )
             }
         },
@@ -386,7 +388,7 @@ fun JoinByInviteCodeDialog(
             Button(
                 shape = RoundedCornerShape(999.dp),
                 onClick = {
-                    val clean = code.trim().uppercase()
+                    val clean = code.trim()
                     if (clean.length >= 4) {
                         onJoin(clean)
                         onDismiss()

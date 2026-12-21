@@ -814,11 +814,19 @@ fun SettingsTab(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
+                            shape = RoundedCornerShape(999.dp),
                             selected = urlDraft.trimEnd('/') == ServerApiClient.DEFAULT_SERVER_URL,
                             onClick = { urlDraft = ServerApiClient.DEFAULT_SERVER_URL },
+                            label = { Text("Domain", style = MaterialTheme.typography.labelSmall) }
+                        )
+                        FilterChip(
+                            shape = RoundedCornerShape(999.dp),
+                            selected = urlDraft.trimEnd('/') == ServerApiClient.LOCAL_TERMUX_URL,
+                            onClick = { urlDraft = ServerApiClient.LOCAL_TERMUX_URL },
                             label = { Text("Termux", style = MaterialTheme.typography.labelSmall) }
                         )
                         FilterChip(
+                            shape = RoundedCornerShape(999.dp),
                             selected = urlDraft.trimEnd('/') == ServerApiClient.EMULATOR_SERVER_URL,
                             onClick = { urlDraft = ServerApiClient.EMULATOR_SERVER_URL },
                             label = { Text("Emulator", style = MaterialTheme.typography.labelSmall) }

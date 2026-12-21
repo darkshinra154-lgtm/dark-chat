@@ -55,6 +55,7 @@ import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CameraAlt
@@ -238,7 +239,8 @@ fun ChatDetailScreen(
     onDeleteEvent: suspend (String) -> Result<Unit> = { Result.failure(Exception("Unavailable")) },
     onFetchVoiceChat: suspend () -> VoiceChatState? = { null },
     onVoiceChatAction: suspend (String) -> Result<VoiceChatState?> = { Result.failure(Exception("Unavailable")) },
-    onJoinVoiceChatRoom: (String) -> Unit = { onStartVoiceCall() }
+    onJoinVoiceChatRoom: (String) -> Unit = { onStartVoiceCall() },
+    onSummarizeChat: suspend () -> Result<String> = { Result.failure(Exception("Unavailable")) }
 ) {
     BackHandler { onBack() }
 
@@ -273,6 +275,10 @@ fun ChatDetailScreen(
     var pinnedIndex by remember(conversation.id) { mutableIntStateOf(0) }
     var activeVoiceChat by remember(conversation.id) { mutableStateOf<VoiceChatState?>(null) }
     var voiceChatBusy by remember { mutableStateOf(false) }
+    var showSummaryDialog by remember { mutableStateOf(false) }
+    var summaryText by remember { mutableStateOf("") }
+    var summaryError by remember { mutableStateOf<String?>(null) }
+    var summaryLoading by remember { mutableStateOf(false) }
 
     LaunchedEffect(conversation.id, conversation.conversationType) {
         if (conversation.conversationType != "direct") {
@@ -521,6 +527,27 @@ fun ChatDetailScreen(
                                     onClick = {
                                         showSearchBar = !showSearchBar
                                         showOverflowMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "تلخيص المحادثة (Gemini AI)" else "Summarize chat (Gemini AI)") },
+                                    leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary) },
+                                    modifier = Modifier.testTag("chat_summarize_ai_menu_item"),
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showSummaryDialog = true
+                                        summaryText = ""
+                                        summaryError = null
+                                        summaryLoading = true
+                                        scope.launch {
+                                            onSummarizeChat()
+                                                .onSuccess { summaryText = it }
+                                                .onFailure { err ->
+                                                    summaryError = err.localizedMessage
+                                                        ?: if (isAr) "تعذر تلخيص المحادثة." else "Could not summarize chat."
+                                                }
+                                            summaryLoading = false
+                                        }
                                     }
                                 )
                                 DropdownMenuItem(
@@ -1950,6 +1977,67 @@ fun ChatDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showPollDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    if (showSummaryDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!summaryLoading) showSummaryDialog = false },
+            icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text(if (isAr) "ملخص المحادثة" else "Chat Summary") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (summaryLoading) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = if (isAr) "جاري تحليل الرسائل باستخدام Gemini AI..." else "Analyzing messages with Gemini AI...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (!summaryError.isNullOrBlank()) {
+                        Text(
+                            text = summaryError.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        Text(
+                            text = summaryText.ifBlank {
+                                if (isAr) "لا توجد رسائل كافية للتلخيص." else "Not enough messages to summarize."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!summaryLoading && summaryText.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cb.setPrimaryClip(ClipData.newPlainText(conversation.title, summaryText))
+                                Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
+                            }
+                        ) {
+                            Text(if (isAr) "نسخ" else "Copy")
+                        }
+                    }
+                    Button(
+                        shape = RoundedCornerShape(999.dp),
+                        onClick = { showSummaryDialog = false },
+                        modifier = Modifier.testTag("chat_summary_close_button")
+                    ) {
+                        Text(strings.close)
+                    }
+                }
             }
         )
     }

@@ -45,6 +45,7 @@ data class ServerHealth(
     val e2eeImplemented: Boolean = false,
     val fcmPushEnabled: Boolean = false,
     val hasAdmin: Boolean = false,
+    val publicBaseUrl: String = "",
     val latencyMs: Long = 0L,
     val errorMessage: String = ""
 )
@@ -72,18 +73,20 @@ data class AuthSession(
  * HTTP + Server-Sent Events (SSE) client for the self-hosted Dark Chat Node.js server.
  *
  * Works seamlessly against:
+ * - Reserved ngrok HTTPS domain: https://composure-hatchet-parasail.ngrok-free.dev
  * - Termux on the same phone: http://127.0.0.1:3000
  * - Android Emulator hitting host PC: http://10.0.2.2:3000
- * - LAN / Wi-Fi dev server: http://192.168.x.x:3000
- * - Deployed HTTPS platform (Render, Railway, Cloudflare Tunnel, VPS)
+ * - Any deployed HTTPS platform (Render, Railway, Cloudflare Tunnel, VPS)
  */
 class ServerApiClient(
     initialBaseUrl: String = DEFAULT_SERVER_URL
 ) {
     companion object {
-        const val DEFAULT_SERVER_URL = "http://127.0.0.1:3000"
+        const val DEFAULT_SERVER_URL = "https://composure-hatchet-parasail.ngrok-free.dev"
+        const val LOCAL_TERMUX_URL = "http://127.0.0.1:3000"
         const val EMULATOR_SERVER_URL = "http://10.0.2.2:3000"
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+        private val INVITE_URL_REGEX = Regex("/(?:invite/(?:group|community|channel)|join)/([A-Za-z0-9_-]{4,40})", RegexOption.IGNORE_CASE)
 
         fun normalizeServerUrl(raw: String): String {
             val trimmed = raw.trim().trimEnd('/')
@@ -92,10 +95,33 @@ class ServerApiClient(
                 trimmed.startsWith("https://", ignoreCase = true)
             ) {
                 trimmed
+            } else if (trimmed.contains("ngrok", ignoreCase = true) || !trimmed.contains(":")) {
+                "https://$trimmed"
             } else {
                 "http://$trimmed"
             }
             return withScheme.trimEnd('/')
+        }
+
+        fun buildInviteUrl(baseUrl: String, targetType: String, rawCode: String): String {
+            val code = extractInviteCode(rawCode)
+            if (code.isBlank()) return ""
+            val cleanBase = normalizeServerUrl(baseUrl)
+            val safeType = when (targetType.lowercase()) {
+                "community" -> "community"
+                "channel" -> "channel"
+                else -> "group"
+            }
+            return "$cleanBase/invite/$safeType/${encodeSegment(code)}?s=cl&p=a&iam=2"
+        }
+
+        fun extractInviteCode(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return ""
+            val match = INVITE_URL_REGEX.find(trimmed)
+            if (match != null) return match.groupValues[1].uppercase()
+            val cleaned = trimmed.substringBefore("?").substringAfterLast("/").trim()
+            return cleaned.uppercase()
         }
 
         fun encodeSegment(value: String): String =
@@ -169,6 +195,7 @@ class ServerApiClient(
                         .url(url)
                         .header("Authorization", "Bearer $token")
                         .header("Accept", "text/event-stream")
+                        .header("ngrok-skip-browser-warning", "true")
                         .get()
                         .build()
                     sseClient.newCall(req).execute().use { resp ->
@@ -235,6 +262,7 @@ class ServerApiClient(
         try {
             val req = Request.Builder()
                 .url("$target/api/health")
+                .header("ngrok-skip-browser-warning", "true")
                 .get()
                 .build()
             httpClient.newCall(req).execute().use { resp ->
@@ -250,7 +278,7 @@ class ServerApiClient(
                 val json = JSONObject(raw)
                 ServerHealth(
                     ok = json.optBoolean("ok", false),
-                    version = json.optString("version", "2.0.0"),
+                    version = json.optString("version", "2.1.0"),
                     storage = json.optString("storage", "json-files"),
                     brevoConfigured = json.optBoolean("brevoConfigured", false),
                     brevoSenderEmail = json.optString("brevoSenderEmail", ""),
@@ -261,6 +289,7 @@ class ServerApiClient(
                     e2eeImplemented = json.optBoolean("e2eeImplemented", false),
                     fcmPushEnabled = json.optBoolean("fcmPushEnabled", false),
                     hasAdmin = json.optBoolean("hasAdmin", false),
+                    publicBaseUrl = json.optString("publicBaseUrl", ""),
                     latencyMs = latency
                 )
             }
@@ -316,6 +345,7 @@ class ServerApiClient(
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $token")
+            .header("ngrok-skip-browser-warning", "true")
             .post(bytes.toRequestBody(safeMime.toMediaType()))
             .build()
         try {
@@ -342,6 +372,7 @@ class ServerApiClient(
         val req = Request.Builder()
             .url("${_baseUrl.value}/api/media/${encodeSegment(mediaId)}")
             .header("Authorization", "Bearer $token")
+            .header("ngrok-skip-browser-warning", "true")
             .get()
             .build()
         try {
@@ -372,7 +403,9 @@ class ServerApiClient(
         requireAuth: Boolean
     ): JSONObject = withContext(Dispatchers.IO) {
         val url = "${_baseUrl.value}$path"
-        val builder = Request.Builder().url(url)
+        val builder = Request.Builder()
+            .url(url)
+            .header("ngrok-skip-browser-warning", "true")
         val token = _session.value.token
         if (requireAuth) {
             if (token.isBlank()) throw ServerApiException(401, "يجب تسجيل الدخول أولاً.")

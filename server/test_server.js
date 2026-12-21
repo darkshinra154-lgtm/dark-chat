@@ -336,6 +336,49 @@ async function runTests() {
     assert.strictEqual(exportRes.status, 200);
     assert.ok(exportRes.data.profile && Array.isArray(exportRes.data.conversations));
 
+    // 7o. Per-user unread count: sender sees 0, receiver sees >= 1, receiver read clears only theirs
+    const aliceConvsAfter = await req("GET", "/api/conversations", { token: aliceToken });
+    const bobConvsAfter = await req("GET", "/api/conversations", { token: bobToken });
+    const aliceConvView = aliceConvsAfter.data.items.find((c) => c.id === convId);
+    const bobConvView = bobConvsAfter.data.items.find((c) => c.id === convId);
+    assert.strictEqual(aliceConvView.unreadCount, 0, "Sender must NEVER see unread count for own message");
+    assert.ok(bobConvView.unreadCount >= 1, "Receiver should see unread messages");
+    assert.ok(aliceConvView.inviteLink && aliceConvView.inviteLink.includes("/invite/group/"));
+
+    await req("POST", `/api/conversations/${convId}/read`, { token: bobToken });
+    const bobAfterRead = await req("GET", "/api/conversations", { token: bobToken });
+    assert.strictEqual(bobAfterRead.data.items.find((c) => c.id === convId).unreadCount, 0);
+
+    // 7p. Styled HTML invite landing page + full URL invite join
+    const landingRes = await fetch(`${base}/invite/group/${convRes.data.item.inviteCode}`);
+    assert.strictEqual(landingRes.status, 200);
+    const landingHtml = await landingRes.text();
+    assert.ok(landingHtml.includes("darkchat://invite/group/"));
+    const joinFullUrl = await req("POST", "/api/invites/join", {
+      token: aliceToken,
+      body: { code: aliceConvView.inviteLink },
+    });
+    assert.strictEqual(joinFullUrl.status, 200);
+    assert.strictEqual(joinFullUrl.data.targetId, convId);
+
+    // 7q. Owner-only admin detection & delete channel/user
+    const ownerReg = await req("POST", "/api/auth/register", {
+      body: { email: "darkshinra154@gmail.com", password: "OwnerPassword123!", displayName: "Owner" },
+    });
+    assert.strictEqual(ownerReg.status, 201);
+    assert.strictEqual(ownerReg.data.user.isOwner, true);
+    assert.strictEqual(ownerReg.data.user.isAdmin, true);
+    const ownerToken = ownerReg.data.token;
+
+    const bobDeleteChDenied = await req("DELETE", `/api/admin/channels/${chRes.data.item.id}`, { token: bobToken });
+    assert.strictEqual(bobDeleteChDenied.status, 403);
+    const ownerDeleteCh = await req("DELETE", `/api/admin/channels/${chRes.data.item.id}`, { token: ownerToken });
+    assert.strictEqual(ownerDeleteCh.status, 200);
+    const ownerSelfDeleteDenied = await req("DELETE", `/api/admin/users/${ownerReg.data.user.userId}`, { token: ownerToken });
+    assert.strictEqual(ownerSelfDeleteDenied.status, 403);
+    const ownerDeleteBob = await req("DELETE", `/api/admin/users/${bobUid}`, { token: ownerToken });
+    assert.strictEqual(ownerDeleteBob.status, 200);
+
     // 8. Logout revokes session token
     const logoutRes = await req("POST", "/api/auth/logout", { token: aliceToken });
     assert.strictEqual(logoutRes.status, 200);
@@ -346,7 +389,7 @@ async function runTests() {
     assert.ok(fs.existsSync(path.join(tmpDir, "users.json")));
     assert.ok(fs.existsSync(path.join(tmpDir, "messages.json")));
     const persistedUsers = JSON.parse(fs.readFileSync(path.join(tmpDir, "users.json"), "utf8"));
-    assert.strictEqual(persistedUsers.length, 2);
+    assert.strictEqual(persistedUsers.length, 2); // Alice + Owner (Bob deleted by Owner)
     assert.ok(!("passwordHash" in (reg.data.user || {})));
 
     console.log("ALL DARK CHAT SERVER TESTS PASSED ✅");

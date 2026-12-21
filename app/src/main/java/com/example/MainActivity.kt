@@ -1,10 +1,18 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -20,6 +28,7 @@ import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Diversity3
@@ -31,10 +40,10 @@ import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.Diversity3
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AddIcCall
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Diversity3
@@ -111,17 +120,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.AppNotificationHelper
 import com.example.core.AuthSession
 import com.example.core.CrashGuard
 import com.example.core.ServerApiClient
+import com.example.core.configureAppCheck
 import com.example.data.AuthProfileRepository
 import com.example.data.CommunityChannelRepository
+import com.example.data.GeminiAiRepository
 import com.example.data.GroupAndMediaRepository
 import com.example.data.MessagingRepository
 import com.example.data.ModerationRepository
 import com.example.data.PreferencesRepository
 import com.example.data.UiState
 import com.example.ui.DarkChatViewModel
+import com.example.ui.IncomingNotif
 import com.example.ui.components.CreateChannelDialog
 import com.example.ui.components.CreateCommunityDialog
 import com.example.ui.components.CreateConversationDialog
@@ -139,6 +152,7 @@ import com.example.ui.screens.CallsTab
 import com.example.ui.screens.ChatDetailScreen
 import com.example.ui.screens.ChatsTab
 import com.example.ui.screens.CommunitiesTab
+import com.example.ui.screens.GeminiAiScreen
 import com.example.ui.screens.GlobalSearchDialog
 import com.example.ui.screens.GuestWorkspaceScreen
 import com.example.ui.screens.LockGateScreen
@@ -162,9 +176,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val pendingConversationId = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val pendingInviteInput = androidx.compose.runtime.mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashGuard.install(this)
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
+        AppNotificationHelper.ensureChannels(this)
+        consumeIntent(intent)
         runCatching {
             WindowCompat.setDecorFitsSystemWindows(window, false)
             enableEdgeToEdge()
@@ -179,9 +199,32 @@ class MainActivity : ComponentActivity() {
         startDarkChatUi()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeIntent(intent)
+    }
+
+    private fun consumeIntent(intent: Intent?) {
+        if (intent == null) return
+        val convId = intent.getStringExtra(AppNotificationHelper.EXTRA_OPEN_CONVERSATION_ID)
+        if (!convId.isNullOrBlank()) {
+            pendingConversationId.value = convId
+        }
+        val dataStr = intent.dataString
+        if (!dataStr.isNullOrBlank() && (dataStr.contains("/invite/") || dataStr.contains("/join/") || dataStr.startsWith("darkchat://invite"))) {
+            pendingInviteInput.value = dataStr
+        }
+    }
+
     private fun startDarkChatUi() {
         setContent {
-            DarkChatAppRoot()
+            DarkChatAppRoot(
+                pendingConversationId = pendingConversationId.value,
+                onConsumedConversationId = { pendingConversationId.value = null },
+                pendingInviteInput = pendingInviteInput.value,
+                onConsumedInviteInput = { pendingInviteInput.value = null }
+            )
         }
         findViewById<android.view.View>(android.R.id.content)?.let { root ->
             ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets -> insets }
@@ -195,6 +238,7 @@ private enum class HomeTab(
 ) {
     CHATS(Icons.AutoMirrored.Rounded.Chat, Icons.AutoMirrored.Outlined.Chat),
     UPDATES(Icons.Rounded.DonutLarge, Icons.Outlined.DonutLarge),
+    AI(Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
     COMMUNITIES(Icons.Rounded.Diversity3, Icons.Outlined.Diversity3),
     CALLS(Icons.Rounded.Call, Icons.Outlined.Call)
 }
@@ -207,7 +251,12 @@ private data class PendingReport(
 )
 
 @Composable
-private fun DarkChatAppRoot() {
+private fun DarkChatAppRoot(
+    pendingConversationId: String? = null,
+    onConsumedConversationId: () -> Unit = {},
+    pendingInviteInput: String? = null,
+    onConsumedInviteInput: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { PreferencesRepository(context.applicationContext) }
@@ -271,6 +320,10 @@ private fun DarkChatAppRoot() {
                             streamConnected = streamConnected,
                             themeMode = themeMode,
                             language = language,
+                            pendingConversationId = pendingConversationId,
+                            onConsumedConversationId = onConsumedConversationId,
+                            pendingInviteInput = pendingInviteInput,
+                            onConsumedInviteInput = onConsumedInviteInput,
                             onChangeServerUrl = { newUrl ->
                                 val clean = api.updateBaseUrl(newUrl)
                                 scope.launch { prefs.setServerUrl(clean) }
@@ -355,15 +408,35 @@ private fun AuthenticatedAppShell(
     streamConnected: Boolean,
     themeMode: ThemeMode,
     language: AppLanguage,
+    pendingConversationId: String? = null,
+    onConsumedConversationId: () -> Unit = {},
+    pendingInviteInput: String? = null,
+    onConsumedInviteInput: () -> Unit = {},
     onChangeServerUrl: (String) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onSignedOut: () -> Unit
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val isAr = language == AppLanguage.AR
     val extras = DarkChatThemeDefaults.colors
     val shellScope = rememberCoroutineScope()
+    val geminiRepo = remember { GeminiAiRepository() }
+
+    // Request POST_NOTIFICATIONS gracefully on Android 13+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     val vm: DarkChatViewModel = viewModel(
         key = "${currentUserId}_$serverUrl",
@@ -385,6 +458,28 @@ private fun AuthenticatedAppShell(
     LaunchedEffect(vm) {
         vm.toastMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+    LaunchedEffect(vm) {
+        vm.incomingNotifications.collect { notif ->
+            when (notif) {
+                is IncomingNotif.NewMessage -> {
+                    AppNotificationHelper.showMessageNotification(
+                        context = context,
+                        conversationId = notif.conversationId,
+                        title = notif.title,
+                        body = notif.preview
+                    )
+                }
+                is IncomingNotif.IncomingCall -> {
+                    AppNotificationHelper.showIncomingCallNotification(
+                        context = context,
+                        callId = notif.signalId,
+                        peerName = notif.callerName,
+                        callType = notif.callType
+                    )
+                }
+            }
         }
     }
 
@@ -429,6 +524,26 @@ private fun AuthenticatedAppShell(
     val totalUnreadChats = allConversations.count { it.unreadCount > 0 && !it.archivedFlag && it.id !in lockedChatIds }
     val hasUnseenUpdates = (statusesState as? UiState.Success)?.data
         ?.any { it.authorUid != currentUserId && currentUserId !in it.viewerUids } == true
+
+    LaunchedEffect(pendingConversationId) {
+        if (!pendingConversationId.isNullOrBlank()) {
+            currentTab = HomeTab.CHATS
+            vm.openConversation(pendingConversationId)
+            onConsumedConversationId()
+        }
+    }
+    LaunchedEffect(pendingInviteInput) {
+        if (!pendingInviteInput.isNullOrBlank()) {
+            vm.joinByInviteCode(pendingInviteInput, strings.joinedSuccess) { targetType, targetId ->
+                if (targetType == "community") currentTab = HomeTab.COMMUNITIES
+                else {
+                    currentTab = HomeTab.CHATS
+                    vm.openConversation(targetId)
+                }
+            }
+            onConsumedInviteInput()
+        }
+    }
 
     // Full-screen immersive WhatsApp-style Incoming Call Screen
     activeIncomingCall?.let { incoming ->
@@ -585,7 +700,9 @@ private fun AuthenticatedAppShell(
                 onRetry = { vm.retryAll() },
                 onUpdateUserStatus = { uid, status, note -> vm.updateUserStatusAdmin(uid, status, note) },
                 onResolveReport = { id, status, note -> vm.resolveReportAdmin(id, status, note) },
-                onToggleChannelVerified = { id, verified -> vm.toggleChannelVerifiedAdmin(id, verified) }
+                onToggleChannelVerified = { id, verified -> vm.toggleChannelVerifiedAdmin(id, verified) },
+                onDeleteChannel = { id -> vm.deleteChannelAdmin(id, if (isAr) "تم حذف القناة" else "Channel deleted") },
+                onDeleteUser = { uid -> vm.deleteUserAdmin(uid, if (isAr) "تم حذف الحساب" else "Account deleted") }
             )
         }
         return
@@ -692,6 +809,26 @@ private fun AuthenticatedAppShell(
                 },
                 onSendMessage = { body, kind, replyId, replyPreview ->
                     vm.sendMessage(activeConversation, body, kind, replyId, replyPreview)
+                    val trimmed = body.trim()
+                    val aiQuery = when {
+                        trimmed.startsWith("@ai ", ignoreCase = true) -> trimmed.substring(4).trim()
+                        trimmed.startsWith("@gemini ", ignoreCase = true) -> trimmed.substring(8).trim()
+                        else -> ""
+                    }
+                    if (kind == "text" && aiQuery.isNotBlank()) {
+                        shellScope.launch {
+                            val recent = (activeMessagesState as? UiState.Success)?.data.orEmpty()
+                                .takeLast(6)
+                                .joinToString("\n") { "${it.senderName}: ${it.body.take(120)}" }
+                            geminiRepo.generateText(aiQuery, contextSnippet = recent)
+                                .onSuccess { reply ->
+                                    vm.sendMessage(activeConversation, "✨ Gemini AI:\n$reply", "text")
+                                }
+                                .onFailure { err ->
+                                    snackbarHostState.showSnackbar(err.localizedMessage ?: "Gemini AI failed")
+                                }
+                        }
+                    }
                 },
                 onForwardMessage = { targetConv, body ->
                     vm.sendMessage(targetConv, body, "text", forwarded = true)
@@ -772,6 +909,10 @@ private fun AuthenticatedAppShell(
                 onVoiceChatAction = { action -> vm.voiceChatAction(activeConversation.id, action) },
                 onJoinVoiceChatRoom = { roomName ->
                     vm.startLiveKitCall(activeConversation.title, "voice", roomName, "")
+                },
+                onSummarizeChat = {
+                    val msgs = (activeMessagesState as? UiState.Success)?.data.orEmpty()
+                    geminiRepo.summarizeConversation(msgs, isAr)
                 }
             )
         }
@@ -793,6 +934,7 @@ private fun AuthenticatedAppShell(
     val tabTitle = when (currentTab) {
         HomeTab.CHATS -> strings.appName
         HomeTab.UPDATES -> strings.tabUpdates
+        HomeTab.AI -> "Gemini AI"
         HomeTab.COMMUNITIES -> strings.tabCommunities
         HomeTab.CALLS -> strings.tabCalls
     }
@@ -858,6 +1000,7 @@ private fun AuthenticatedAppShell(
                                     Icon(Icons.Outlined.Search, contentDescription = if (isAr) "بحث" else "Search")
                                 }
                             }
+                            HomeTab.AI -> Unit
                         }
                         Box {
                             IconButton(
@@ -959,6 +1102,13 @@ private fun AuthenticatedAppShell(
                                             }
                                         )
                                     }
+                                    HomeTab.AI -> {
+                                        DropdownMenuItem(
+                                            text = { Text(if (isAr) "مساعدة: اكتب @ai داخل أي محادثة" else "Tip: type @ai in any chat") },
+                                            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
+                                            onClick = { showTopMenu = false }
+                                        )
+                                    }
                                 }
                                 if (isAdmin) {
                                     DropdownMenuItem(
@@ -997,125 +1147,201 @@ private fun AuthenticatedAppShell(
                 }
             },
             floatingActionButton = {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (currentTab == HomeTab.CHATS) {
-                        SmallFloatingActionButton(
-                            onClick = { showGlobalSearch = true },
-                            shape = RoundedCornerShape(14.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
-                            modifier = Modifier.testTag("global_search_fab")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = if (isAr) "بحث شامل" else "Global Search"
-                            )
-                        }
-                    } else if (currentTab == HomeTab.UPDATES) {
-                        SmallFloatingActionButton(
-                            onClick = { activeDialogType = QuickCreateType.STATUS },
-                            shape = RoundedCornerShape(14.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
-                            modifier = Modifier.testTag("updates_text_status_fab")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = if (isAr) "حالة نصية" else "Text Status"
-                            )
-                        }
-                    }
-                    FloatingActionButton(
-                        onClick = {
-                            when (currentTab) {
-                                HomeTab.CHATS -> showQuickCreateSheet = true
-                                HomeTab.UPDATES -> activeDialogType = QuickCreateType.STATUS
-                                HomeTab.COMMUNITIES -> activeDialogType = QuickCreateType.COMMUNITY
-                                HomeTab.CALLS -> showNewCallDialog = true
-                            }
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.testTag("quick_create_fab")
+                if (currentTab != HomeTab.AI) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(bottom = 8.dp)
                     ) {
-                        Icon(
-                            imageVector = when (currentTab) {
-                                HomeTab.CHATS -> Icons.Rounded.AddComment
-                                HomeTab.UPDATES -> Icons.Rounded.PhotoCamera
-                                HomeTab.COMMUNITIES -> Icons.Rounded.GroupAdd
-                                HomeTab.CALLS -> Icons.Rounded.AddIcCall
+                        if (currentTab == HomeTab.CHATS) {
+                            SmallFloatingActionButton(
+                                onClick = { showGlobalSearch = true },
+                                shape = CircleShape,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.primary,
+                                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+                                modifier = Modifier.testTag("global_search_fab")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = if (isAr) "بحث شامل" else "Global Search"
+                                )
+                            }
+                        } else if (currentTab == HomeTab.UPDATES) {
+                            SmallFloatingActionButton(
+                                onClick = { activeDialogType = QuickCreateType.STATUS },
+                                shape = CircleShape,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+                                modifier = Modifier.testTag("updates_text_status_fab")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = if (isAr) "حالة نصية" else "Text Status"
+                                )
+                            }
+                        }
+                        FloatingActionButton(
+                            onClick = {
+                                when (currentTab) {
+                                    HomeTab.CHATS -> showQuickCreateSheet = true
+                                    HomeTab.UPDATES -> activeDialogType = QuickCreateType.STATUS
+                                    HomeTab.COMMUNITIES -> activeDialogType = QuickCreateType.COMMUNITY
+                                    HomeTab.CALLS -> showNewCallDialog = true
+                                    HomeTab.AI -> Unit
+                                }
                             },
-                            contentDescription = strings.quickCreateTitle
-                        )
+                            shape = RoundedCornerShape(18.dp),
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.testTag("quick_create_fab")
+                        ) {
+                            Icon(
+                                imageVector = when (currentTab) {
+                                    HomeTab.CHATS -> Icons.Rounded.AddComment
+                                    HomeTab.UPDATES -> Icons.Rounded.PhotoCamera
+                                    HomeTab.COMMUNITIES -> Icons.Rounded.GroupAdd
+                                    HomeTab.CALLS -> Icons.Rounded.AddIcCall
+                                    HomeTab.AI -> Icons.Rounded.AutoAwesome
+                                },
+                                contentDescription = strings.quickCreateTitle
+                            )
+                        }
                     }
                 }
             },
             bottomBar = {
                 if (!useRail) {
-                    Column(modifier = Modifier.navigationBarsPadding()) {
-                        WhatsAppHairlineDivider()
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp
+                    // WhatsApp 2025/2026 Floating Oval/Pill Bottom Navigation Bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+                            shadowElevation = 10.dp,
+                            tonalElevation = 4.dp,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            HomeTab.entries.forEach { tab ->
-                                val label = tabLabel(tab)
-                                val selected = currentTab == tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { currentTab = tab },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    icon = {
-                                        when {
-                                            tab == HomeTab.CHATS && totalUnreadChats > 0 -> {
-                                                BadgedBox(
-                                                    badge = {
-                                                        Badge(
-                                                            containerColor = extras.unreadBadge,
-                                                            contentColor = extras.onUnreadBadge
-                                                        ) {
-                                                            Text(if (totalUnreadChats > 99) "99+" else totalUnreadChats.toString())
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                HomeTab.entries.forEach { tab ->
+                                    val label = tabLabel(tab)
+                                    val selected = currentTab == tab
+                                    val isAi = tab == HomeTab.AI
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable { currentTab = tab }
+                                            .padding(vertical = 4.dp)
+                                            .testTag("nav_${tab.name.lowercase()}")
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .height(34.dp)
+                                                .width(if (isAi) 44.dp else 52.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    when {
+                                                        isAi && selected -> Brush.linearGradient(
+                                                            listOf(Color(0xFF00D4AA), Color(0xFF4F8CFF), Color(0xFF9B5CFF))
+                                                        )
+                                                        isAi -> Brush.linearGradient(
+                                                            listOf(
+                                                                Color(0xFF00D4AA).copy(alpha = 0.16f),
+                                                                Color(0xFF4F8CFF).copy(alpha = 0.16f),
+                                                                Color(0xFF9B5CFF).copy(alpha = 0.16f)
+                                                            )
+                                                        )
+                                                        selected -> Brush.linearGradient(
+                                                            listOf(
+                                                                MaterialTheme.colorScheme.primaryContainer,
+                                                                MaterialTheme.colorScheme.primaryContainer
+                                                            )
+                                                        )
+                                                        else -> Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+                                                    }
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            when {
+                                                tab == HomeTab.CHATS && totalUnreadChats > 0 -> {
+                                                    BadgedBox(
+                                                        badge = {
+                                                            Badge(
+                                                                containerColor = extras.unreadBadge,
+                                                                contentColor = extras.onUnreadBadge
+                                                            ) {
+                                                                Text(if (totalUnreadChats > 99) "99+" else totalUnreadChats.toString())
+                                                            }
                                                         }
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
+                                                            contentDescription = label,
+                                                            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(21.dp)
+                                                        )
                                                     }
-                                                ) {
-                                                    Icon(if (selected) tab.activeIcon else tab.inactiveIcon, contentDescription = label)
                                                 }
-                                            }
-                                            tab == HomeTab.UPDATES && hasUnseenUpdates -> {
-                                                BadgedBox(
-                                                    badge = {
-                                                        Badge(containerColor = extras.unreadBadge)
+                                                tab == HomeTab.UPDATES && hasUnseenUpdates -> {
+                                                    BadgedBox(badge = { Badge(containerColor = extras.unreadBadge) }) {
+                                                        Icon(
+                                                            imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
+                                                            contentDescription = label,
+                                                            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(21.dp)
+                                                        )
                                                     }
-                                                ) {
-                                                    Icon(if (selected) tab.activeIcon else tab.inactiveIcon, contentDescription = label)
                                                 }
-                                            }
-                                            else -> {
-                                                Icon(if (selected) tab.activeIcon else tab.inactiveIcon, contentDescription = label)
+                                                isAi -> {
+                                                    Icon(
+                                                        imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
+                                                        contentDescription = label,
+                                                        tint = if (selected) Color.White else Color(0xFF4F8CFF),
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                }
+                                                else -> {
+                                                    Icon(
+                                                        imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
+                                                        contentDescription = label,
+                                                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(21.dp)
+                                                    )
+                                                }
                                             }
                                         }
-                                    },
-                                    label = {
                                         Text(
-                                            label,
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
                                             maxLines = 1,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = when {
+                                                isAi && selected -> Color(0xFF4F8CFF)
+                                                selected -> MaterialTheme.colorScheme.onSurface
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
                                         )
-                                    },
-                                    modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
-                                )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1203,6 +1429,28 @@ private fun AuthenticatedAppShell(
                             },
                             onLoadChannelStats = { chId -> vm.fetchChannelStats(chId) },
                             onTogglePinPost = { chId, postId, pinned -> vm.togglePinChannelPost(chId, postId, pinned) }
+                        )
+                        HomeTab.AI -> GeminiAiScreen(
+                            geminiRepo = geminiRepo,
+                            conversations = allConversations,
+                            onSendTextToChat = { conv, text ->
+                                vm.sendMessage(conv, "✨ Gemini AI:\n$text", "text")
+                                currentTab = HomeTab.CHATS
+                                vm.openConversation(conv.id)
+                            },
+                            onSendImageToChat = { conv, bmp, caption ->
+                                val bytes = geminiRepo.bitmapToJpegBytes(bmp)
+                                vm.uploadAndSendMedia(
+                                    conversation = conv,
+                                    bytes = bytes,
+                                    fileName = "gemini_${System.currentTimeMillis()}.jpg",
+                                    mimeType = "image/jpeg",
+                                    kind = "image",
+                                    caption = caption
+                                )
+                                currentTab = HomeTab.CHATS
+                                vm.openConversation(conv.id)
+                            }
                         )
                         HomeTab.COMMUNITIES -> CommunitiesTab(
                             communitiesState = communitiesState,
@@ -1397,6 +1645,7 @@ private fun tabLabel(tab: HomeTab): String {
     return when (tab) {
         HomeTab.CHATS -> strings.tabChats
         HomeTab.UPDATES -> strings.tabUpdates
+        HomeTab.AI -> "AI"
         HomeTab.COMMUNITIES -> strings.tabCommunities
         HomeTab.CALLS -> strings.tabCalls
     }

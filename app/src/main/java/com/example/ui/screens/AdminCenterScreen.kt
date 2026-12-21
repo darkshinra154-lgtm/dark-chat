@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -87,7 +88,9 @@ fun AdminCenterScreen(
     onRetry: () -> Unit,
     onUpdateUserStatus: (uid: String, status: String, reason: String) -> Unit,
     onResolveReport: (reportId: String, status: String, note: String) -> Unit,
-    onToggleChannelVerified: (channelId: String, verified: Boolean) -> Unit
+    onToggleChannelVerified: (channelId: String, verified: Boolean) -> Unit,
+    onDeleteChannel: (channelId: String) -> Unit = {},
+    onDeleteUser: (uid: String) -> Unit = {}
 ) {
     BackHandler { onBack() }
     val strings = LocalStrings.current
@@ -121,9 +124,16 @@ fun AdminCenterScreen(
                         }
                     },
                     title = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text(strings.adminCenter, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text(strings.adminCenter, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                text = "Owner Only • darkshinra154@gmail.com",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 )
@@ -162,17 +172,22 @@ fun AdminCenterScreen(
             }
 
             when (selectedTab) {
-                0 -> AdminUsersPane(usersState, onRetry) { uid, status, defaultNote, label ->
-                    pendingAction = PendingAdminAction(label, defaultNote) { note ->
-                        onUpdateUserStatus(uid, status, note)
-                    }
-                }
+                0 -> AdminUsersPane(
+                    state = usersState,
+                    onRetry = onRetry,
+                    onRequestAction = { uid, status, defaultNote, label ->
+                        pendingAction = PendingAdminAction(label, defaultNote) { note ->
+                            onUpdateUserStatus(uid, status, note)
+                        }
+                    },
+                    onDeleteUser = onDeleteUser
+                )
                 1 -> AdminReportsPane(reportsState, onRetry) { repId, status, defaultNote, label ->
                     pendingAction = PendingAdminAction(label, defaultNote) { note ->
                         onResolveReport(repId, status, note)
                     }
                 }
-                2 -> AdminChannelsPane(channelsState, onRetry, onToggleChannelVerified)
+                2 -> AdminChannelsPane(channelsState, onRetry, onToggleChannelVerified, onDeleteChannel)
                 3 -> AdminLogsPane(logsState, onRetry)
             }
         }
@@ -284,10 +299,12 @@ private fun AdminSearchPill(
 private fun AdminUsersPane(
     state: UiState<List<UserProfile>>,
     onRetry: () -> Unit,
-    onRequestAction: (uid: String, status: String, defaultNote: String, label: String) -> Unit
+    onRequestAction: (uid: String, status: String, defaultNote: String, label: String) -> Unit,
+    onDeleteUser: (uid: String) -> Unit
 ) {
     val strings = LocalStrings.current
     var query by remember { mutableStateOf("") }
+    var confirmDeleteUser by remember { mutableStateOf<UserProfile?>(null) }
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         AdminSearchPill(query, strings.searchPlaceholder) { query = it }
         when (state) {
@@ -352,6 +369,18 @@ private fun AdminUsersPane(
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                                     ) { Text(strings.banBtn) }
                                 }
+                                if (!u.email.equals("darkshinra154@gmail.com", ignoreCase = true)) {
+                                    IconButton(
+                                        onClick = { confirmDeleteUser = u },
+                                        modifier = Modifier.testTag("admin_delete_user_${u.userId}")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Delete account",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
                             }
                         }
                         WhatsAppHairlineDivider(startIndent = 72.dp)
@@ -359,6 +388,27 @@ private fun AdminUsersPane(
                 }
             }
         }
+    }
+    confirmDeleteUser?.let { target ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteUser = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(if (strings.filterAll == "الكل") "حذف الحساب نهائياً؟" else "Delete account permanently?", fontWeight = FontWeight.Bold) },
+            text = { Text("${target.displayName} (${target.email})") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteUser(target.userId)
+                        confirmDeleteUser = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    shape = RoundedCornerShape(999.dp)
+                ) { Text(if (strings.filterAll == "الكل") "حذف" else "Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteUser = null }) { Text(strings.cancel) }
+            }
+        )
     }
 }
 
@@ -439,9 +489,11 @@ private fun AdminReportsPane(
 private fun AdminChannelsPane(
     state: UiState<List<Channel>>,
     onRetry: () -> Unit,
-    onToggleVerified: (String, Boolean) -> Unit
+    onToggleVerified: (String, Boolean) -> Unit,
+    onDeleteChannel: (String) -> Unit
 ) {
     val strings = LocalStrings.current
+    var confirmDeleteChannel by remember { mutableStateOf<Channel?>(null) }
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         when (state) {
             is UiState.Loading -> LoadingStatePanel()
@@ -453,7 +505,7 @@ private fun AdminChannelsPane(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             InitialsAvatar(name = ch.name, colorHex = "#00A884", size = 44.dp)
@@ -475,12 +527,43 @@ private fun AdminChannelsPane(
                                     onClick = { onToggleVerified(ch.id, true) }
                                 ) { Text(strings.verifiedChannel) }
                             }
+                            IconButton(
+                                onClick = { confirmDeleteChannel = ch },
+                                modifier = Modifier.testTag("admin_delete_channel_${ch.id}")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete channel",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                         WhatsAppHairlineDivider(startIndent = 72.dp)
                     }
                 }
             }
         }
+    }
+    confirmDeleteChannel?.let { ch ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteChannel = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(if (strings.filterAll == "الكل") "حذف القناة نهائياً؟" else "Delete channel permanently?", fontWeight = FontWeight.Bold) },
+            text = { Text(ch.name) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteChannel(ch.id)
+                        confirmDeleteChannel = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    shape = RoundedCornerShape(999.dp)
+                ) { Text(if (strings.filterAll == "الكل") "حذف" else "Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteChannel = null }) { Text(strings.cancel) }
+            }
+        )
     }
 }
 

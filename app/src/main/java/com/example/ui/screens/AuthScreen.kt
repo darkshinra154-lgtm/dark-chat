@@ -785,7 +785,7 @@ fun AuthScreen(
                         value = urlDraft,
                         onValueChange = { urlDraft = it },
                         label = { Text("Server URL") },
-                        placeholder = { Text("http://127.0.0.1:3000") },
+                        placeholder = { Text(ServerApiClient.DEFAULT_SERVER_URL) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().testTag("server_url_input")
@@ -800,6 +800,12 @@ fun AuthScreen(
                             shape = RoundedCornerShape(999.dp),
                             selected = urlDraft.trimEnd('/') == ServerApiClient.DEFAULT_SERVER_URL,
                             onClick = { urlDraft = ServerApiClient.DEFAULT_SERVER_URL },
+                            label = { Text("Domain", style = MaterialTheme.typography.labelSmall) }
+                        )
+                        FilterChip(
+                            shape = RoundedCornerShape(999.dp),
+                            selected = urlDraft.trimEnd('/') == ServerApiClient.LOCAL_TERMUX_URL,
+                            onClick = { urlDraft = ServerApiClient.LOCAL_TERMUX_URL },
                             label = { Text("Termux", style = MaterialTheme.typography.labelSmall) }
                         )
                         FilterChip(

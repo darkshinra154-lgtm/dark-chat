@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <resources>
     <string name="firestore_database_id" translatable="false">ai-studio-android-darkchat-34bc5513-499d-4259-b76c-cb5fb7a43dfd</string>
+    <string name="recaptcha_site_key" translatable="false">6LffUE0uAAAAAMy6KQGjS-qiVn09FEb6Q3YrAM1M</string>
 </resources>

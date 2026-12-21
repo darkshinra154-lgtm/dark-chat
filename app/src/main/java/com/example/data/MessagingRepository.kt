@@ -214,9 +214,10 @@ class MessagingRepository(private val api: ServerApiClient) {
     }.map { }
 
     suspend fun joinByInviteCode(code: String): Result<Pair<String, String>> = runCatching {
+        val extracted = ServerApiClient.extractInviteCode(code)
         val resp = api.postJson(
             "/api/invites/join",
-            JSONObject().put("code", code.trim().uppercase())
+            JSONObject().put("code", extracted.ifBlank { code.trim().uppercase() })
         )
         resp.optString("targetType") to resp.optString("targetId")
     }

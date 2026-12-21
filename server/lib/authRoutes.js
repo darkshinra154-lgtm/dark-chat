@@ -20,19 +20,26 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 40 });
 const otpLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 12 });
 
+function getOwnerEmail() {
+  return normalizeEmail(process.env.OWNER_EMAIL || process.env.ADMIN_EMAIL || "darkshinra154@gmail.com");
+}
+
+function isUserOwner(user) {
+  if (!user || user.accountStatus === "banned") return false;
+  const ownerEmail = getOwnerEmail();
+  if (!ownerEmail) return false;
+  return normalizeEmail(user.email) === ownerEmail;
+}
+
 function hasAnyAdmin(store) {
-  const envAdmin = normalizeEmail(process.env.ADMIN_EMAIL || "");
-  if (envAdmin && String(process.env.ADMIN_PASSWORD || "").length >= 6) return true;
+  if (getOwnerEmail()) return true;
   return Boolean(store.findOne("users", (u) => u.isAdmin === true));
 }
 
 function isUserAdmin(user) {
-  if (!user) return false;
-  const envAdmin = normalizeEmail(process.env.ADMIN_EMAIL || "");
-  if (envAdmin && user.email === envAdmin && String(process.env.ADMIN_PASSWORD || "").length >= 6) {
-    return true;
-  }
-  return user.isAdmin === true;
+  if (!user || user.accountStatus === "banned") return false;
+  if (isUserOwner(user)) return true;
+  return process.env.ALLOW_CO_ADMINS === "true" && user.isAdmin === true;
 }
 
 async function createSession(store, userId, deviceName = "Android Device") {
@@ -198,12 +205,12 @@ async function handleAuthRoutes({ store, req, res, pathname, readJson, sendJson,
       passwordHash,
       displayName: displayName || email.split("@")[0],
       emailVerified,
-      isAdmin: false,
+      isAdmin: email === getOwnerEmail(),
     });
     const token = await createSession(store, user.userId, deviceName);
     return sendJson(res, 201, {
       token,
-      user: { ...toSafeUser(user), isAdmin: isUserAdmin(user) },
+      user: { ...toSafeUser(user), isAdmin: isUserAdmin(user), isOwner: isUserOwner(user) },
     });
   }
 
@@ -231,7 +238,7 @@ async function handleAuthRoutes({ store, req, res, pathname, readJson, sendJson,
     const token = await createSession(store, user.userId, deviceName);
     return sendJson(res, 200, {
       token,
-      user: { ...toSafeUser(user), isAdmin: isUserAdmin(user) },
+      user: { ...toSafeUser(user), isAdmin: isUserAdmin(user), isOwner: isUserOwner(user) },
     });
   }
 
@@ -322,7 +329,7 @@ async function handleAuthRoutes({ store, req, res, pathname, readJson, sendJson,
     const token = await createSession(store, user.userId, deviceName);
     return sendJson(res, 200, {
       token,
-      user: { ...toSafeUser(user), isAdmin: isUserAdmin(user) },
+      user: { ...toSafeUser(user), isAdmin: isUserAdmin(user), isOwner: isUserOwner(user) },
     });
   }
 
@@ -393,7 +400,7 @@ async function handleAuthRoutes({ store, req, res, pathname, readJson, sendJson,
   if (pathname === "/api/me" && req.method === "GET") {
     if (!authCtx) return sendJson(res, 401, { error: "يجب تسجيل الدخول أولاً." });
     return sendJson(res, 200, {
-      user: { ...toSafeUser(authCtx.user), isAdmin: isUserAdmin(authCtx.user) },
+      user: { ...toSafeUser(authCtx.user), isAdmin: isUserAdmin(authCtx.user), isOwner: isUserOwner(authCtx.user) },
     });
   }
 
@@ -406,5 +413,7 @@ module.exports = {
   seedEnvAdminIfConfigured,
   hasAnyAdmin,
   isUserAdmin,
+  isUserOwner,
+  getOwnerEmail,
   ensurePublicProfile,
 };

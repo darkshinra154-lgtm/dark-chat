@@ -81,6 +81,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.SecurityUtils
+import com.example.core.ServerApiClient
 import com.example.data.ChatMessage
 import com.example.data.Conversation
 import com.example.data.GroupMemberInfo
@@ -128,18 +129,26 @@ fun GroupInfoScreen(
 
     val isAdmin = currentUserId in liveConv.adminUids || liveConv.creatorUid == currentUserId
 
-    fun shareInviteCode(code: String) {
+    val fullInviteUrl = liveConv.inviteLink.ifBlank {
+        ServerApiClient.buildInviteUrl(
+            baseUrl = ServerApiClient.DEFAULT_SERVER_URL,
+            targetType = "group",
+            rawCode = liveConv.inviteCode
+        )
+    }
+
+    fun shareInviteCode(urlOrCode: String) {
         val shareText = if (isAr) {
-            "انضم إلى مجموعة \"${liveConv.title}\" في Dark Chat عبر رمز الدعوة:\n$code"
+            "انضم إلى مجموعة \"${liveConv.title}\" في Dark Chat عبر الرابط:\n$urlOrCode"
         } else {
-            "Join \"${liveConv.title}\" on Dark Chat using invite code:\n$code"
+            "Join \"${liveConv.title}\" on Dark Chat using this link:\n$urlOrCode"
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, shareText)
         }
         runCatching {
-            context.startActivity(Intent.createChooser(intent, if (isAr) "مشاركة دعوة المجموعة" else "Share Group Invite"))
+            context.startActivity(Intent.createChooser(intent, if (isAr) "مشاركة رابط دعوة المجموعة" else "Share Group Invite Link"))
         }.onFailure {
             Toast.makeText(context, if (isAr) "المشاركة غير متاحة" else "Share unavailable", Toast.LENGTH_SHORT).show()
         }
@@ -288,17 +297,17 @@ fun GroupInfoScreen(
                                     if (liveConv.inviteCode.isNotBlank()) {
                                         GroupQuickActionTile(
                                             icon = Icons.Outlined.ContentCopy,
-                                            label = if (isAr) "نسخ" else "Copy",
+                                            label = if (isAr) "نسخ الرابط" else "Copy link",
                                             onClick = {
                                                 val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                cb.setPrimaryClip(ClipData.newPlainText("Group Invite", liveConv.inviteCode))
-                                                Toast.makeText(context, if (isAr) "تم نسخ رمز الدعوة" else "Invite code copied", Toast.LENGTH_SHORT).show()
+                                                cb.setPrimaryClip(ClipData.newPlainText("Group Invite Link", fullInviteUrl))
+                                                Toast.makeText(context, if (isAr) "تم نسخ رابط الدعوة" else "Invite link copied", Toast.LENGTH_SHORT).show()
                                             }
                                         )
                                         GroupQuickActionTile(
                                             icon = Icons.Outlined.Share,
                                             label = if (isAr) "مشاركة" else "Share",
-                                            onClick = { shareInviteCode(liveConv.inviteCode) }
+                                            onClick = { shareInviteCode(fullInviteUrl) }
                                         )
                                     }
                                 }
@@ -315,8 +324,8 @@ fun GroupInfoScreen(
                                         .background(MaterialTheme.colorScheme.surface)
                                         .clickable {
                                             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cb.setPrimaryClip(ClipData.newPlainText("Group Invite", liveConv.inviteCode))
-                                            Toast.makeText(context, if (isAr) "تم نسخ رمز الدعوة" else "Invite code copied", Toast.LENGTH_SHORT).show()
+                                            cb.setPrimaryClip(ClipData.newPlainText("Group Invite Link", fullInviteUrl))
+                                            Toast.makeText(context, if (isAr) "تم نسخ رابط الدعوة" else "Invite link copied", Toast.LENGTH_SHORT).show()
                                         }
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -329,7 +338,7 @@ fun GroupInfoScreen(
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                Icons.Outlined.Key,
+                                                Icons.Outlined.Link,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(20.dp)
@@ -338,19 +347,21 @@ fun GroupInfoScreen(
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (isAr) "رمز الدعوة للمجموعة" else "Group Invite Code",
+                                            text = if (isAr) "رابط الدعوة للمجموعة" else "Group Invite Link",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = liveConv.inviteCode,
+                                            text = fullInviteUrl,
                                             fontFamily = JetBrainsMonoFamily,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    IconButton(onClick = { shareInviteCode(liveConv.inviteCode) }) {
+                                    IconButton(onClick = { shareInviteCode(fullInviteUrl) }) {
                                         Icon(Icons.Outlined.Share, contentDescription = "Share Invite", tint = MaterialTheme.colorScheme.primary)
                                     }
                                     if (isAdmin) {

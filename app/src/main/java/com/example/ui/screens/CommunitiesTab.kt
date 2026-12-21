@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.ServerApiClient
 import com.example.data.Community
 import com.example.data.UiState
 import com.example.ui.components.EmptyStateCard
@@ -235,12 +236,15 @@ fun CommunitiesTab(
                                     )
                                 }
                                 if (community.inviteCode.isNotBlank()) {
+                                    val commUrl = community.inviteLink.ifBlank {
+                                        ServerApiClient.buildInviteUrl(ServerApiClient.DEFAULT_SERVER_URL, "community", community.inviteCode)
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                                         modifier = Modifier.clickable {
                                             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cb.setPrimaryClip(ClipData.newPlainText("Community Invite", community.inviteCode))
+                                            cb.setPrimaryClip(ClipData.newPlainText("Community Invite Link", commUrl))
                                             Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
                                         }
                                     ) {
@@ -251,8 +255,7 @@ fun CommunitiesTab(
                                         ) {
                                             Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
                                             Text(
-                                                text = community.inviteCode,
-                                                fontFamily = JetBrainsMonoFamily,
+                                                text = if (strings.filterAll == "الكل") "رابط الدعوة" else "Invite link",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.primary
                                             )
@@ -349,21 +352,30 @@ fun CommunitiesTab(
                     }
                 }
                 if (community.inviteCode.isNotBlank()) {
+                    val commUrl = community.inviteLink.ifBlank {
+                        ServerApiClient.buildInviteUrl(ServerApiClient.DEFAULT_SERVER_URL, "community", community.inviteCode)
+                    }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(community.inviteCode, fontFamily = JetBrainsMonoFamily, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = commUrl,
+                                fontFamily = JetBrainsMonoFamily,
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                                 TextButton(onClick = {
                                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cb.setPrimaryClip(ClipData.newPlainText("Community Invite", community.inviteCode))
+                                    cb.setPrimaryClip(ClipData.newPlainText("Community Invite Link", commUrl))
                                     Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
                                 }) {
                                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -376,11 +388,11 @@ fun CommunitiesTab(
                                         type = "text/plain"
                                         putExtra(
                                             Intent.EXTRA_TEXT,
-                                            if (isAr) "انضم لمجتمع \"${community.name}\" على Dark Chat\nكود الدعوة: ${community.inviteCode}"
-                                            else "Join \"${community.name}\" on Dark Chat\nInvite code: ${community.inviteCode}"
+                                            if (isAr) "انضم لمجتمع \"${community.name}\" على Dark Chat:\n$commUrl"
+                                            else "Join \"${community.name}\" on Dark Chat:\n$commUrl"
                                         )
                                     }
-                                    runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة كود المجتمع" else "Share invite")) }
+                                    runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة رابط المجتمع" else "Share invite link")) }
                                 }) {
                                     Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))

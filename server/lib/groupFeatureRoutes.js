@@ -3,6 +3,7 @@
 const crypto = require("crypto");
 const { cleanString, newId, newInviteCode, toSafeUser, verifyPassword } = require("./security");
 const { isUserAdmin } = require("./authRoutes");
+const { buildInviteUrl } = require("./inviteLinks");
 
 const TYPING_TTL_MS = 8_000;
 const LINK_CHALLENGE_TTL_MS = 2 * 60 * 1000; // 2 minutes
@@ -290,7 +291,11 @@ async function handleGroupFeatureRoutes({ store, req, res, pathname, readJson, s
       (conv.adminUids || []).includes(uid) || userIsAdmin
         ? store.filter("joinRequests", (r) => r.conversationId === convId && r.status === "pending").length
         : 0;
-    return sendJson(res, 200, { conversation: conv, members, pendingRequestsCount });
+    return sendJson(res, 200, {
+      conversation: { ...conv, inviteLink: conv.inviteCode ? buildInviteUrl("group", conv.inviteCode) : "" },
+      members,
+      pendingRequestsCount,
+    });
   }
 
   const membersMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/members$/);
@@ -419,7 +424,8 @@ async function handleGroupFeatureRoutes({ store, req, res, pathname, readJson, s
       updatedAt: now,
     }));
     await addSystemMessage(store, updated, "تم إلغاء رابط الدعوة القديم وإنشاء رابط جديد.");
-    return sendJson(res, 200, { item: updated, inviteCode: newCode });
+    const inviteLink = buildInviteUrl("group", newCode);
+    return sendJson(res, 200, { item: { ...updated, inviteLink }, inviteCode: newCode, inviteLink });
   }
 
   const joinReqsMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/join-requests$/);

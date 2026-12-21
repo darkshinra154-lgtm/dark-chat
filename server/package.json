@@ -1,12 +1,15 @@
 {
   "name": "dark-chat-server",
-  "version": "1.0.0",
-  "description": "Zero-dependency Node.js JSON-file backend for Dark Chat (Termux & cloud ready)",
+  "version": "2.1.0",
+  "description": "Node.js JSON-file backend for Dark Chat with optional ngrok custom domain tunnel, Brevo OTP, and LiveKit calls",
   "main": "server.js",
   "private": true,
   "scripts": {
     "start": "node server.js",
     "test": "node test_server.js"
+  },
+  "dependencies": {
+    "@ngrok/ngrok": "^1.8.1"
   },
   "engines": {
     "node": ">=18.0.0"

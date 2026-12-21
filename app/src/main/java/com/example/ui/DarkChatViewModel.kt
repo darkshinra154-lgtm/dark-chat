@@ -60,6 +60,20 @@ data class PendingOutboxItem(
     val error: String = ""
 )
 
+sealed class IncomingNotif {
+    data class NewMessage(
+        val conversationId: String,
+        val title: String,
+        val preview: String
+    ) : IncomingNotif()
+
+    data class IncomingCall(
+        val signalId: String,
+        val callerName: String,
+        val callType: String
+    ) : IncomingNotif()
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class DarkChatViewModel(
     val currentUserId: String,
@@ -72,6 +86,13 @@ class DarkChatViewModel(
 
     private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
+
+    private val _incomingNotifications = MutableSharedFlow<IncomingNotif>(extraBufferCapacity = 8)
+    val incomingNotifications: SharedFlow<IncomingNotif> = _incomingNotifications.asSharedFlow()
+
+    private val lastNotifiedMessageByConv = mutableMapOf<String, String>()
+    private var conversationsInitialized = false
+    private val notifiedCallSignalIds = mutableSetOf<String>()
 
     private val _isAdmin = MutableStateFlow(profileRepo.isVerifiedOwnerAdmin())
     val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
@@ -130,6 +151,15 @@ class DarkChatViewModel(
                         it.calleeUid == currentUserId && it.status == "ringing"
                     }
                     _activeIncomingCall.value = incoming
+                    if (incoming != null && notifiedCallSignalIds.add(incoming.id)) {
+                        _incomingNotifications.tryEmit(
+                            IncomingNotif.IncomingCall(
+                                signalId = incoming.id,
+                                callerName = incoming.callerName.ifBlank { incoming.peerName },
+                                callType = incoming.callType
+                            )
+                        )
+                    }
                 }
                 val convId = _activeConversationId.value
                 if (!convId.isNullOrBlank()) {
@@ -175,7 +205,32 @@ class DarkChatViewModel(
     val conversations: StateFlow<UiState<List<Conversation>>> = _retryTrigger
         .flatMapLatest {
             messagingRepo.observeConversations()
-                .map<List<Conversation>, UiState<List<Conversation>>> { UiState.Success(it) }
+                .map<List<Conversation>, UiState<List<Conversation>>> { list ->
+                    val openConvId = _activeConversationId.value
+                    if (!conversationsInitialized) {
+                        list.forEach { lastNotifiedMessageByConv[it.id] = "${it.updatedAt?.toMillis() ?: 0L}_${it.lastMessageText}" }
+                        conversationsInitialized = true
+                    } else {
+                        list.forEach { conv ->
+                            val sig = "${conv.updatedAt?.toMillis() ?: 0L}_${conv.lastMessageText}"
+                            val prev = lastNotifiedMessageByConv[conv.id]
+                            lastNotifiedMessageByConv[conv.id] = sig
+                            val isFromOther = conv.lastMessageSenderUid.isNotBlank() &&
+                                conv.lastMessageSenderUid != currentUserId &&
+                                conv.lastMessageSenderUid != "system"
+                            if (sig != prev && isFromOther && conv.id != openConvId && !conv.mutedFlag && conv.lastMessageText.isNotBlank()) {
+                                _incomingNotifications.tryEmit(
+                                    IncomingNotif.NewMessage(
+                                        conversationId = conv.id,
+                                        title = conv.title.ifBlank { "Dark Chat" },
+                                        preview = conv.lastMessageText
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    UiState.Success(list)
+                }
                 .catch { error ->
                     val root = extractApiRootError(error) ?: throw error
                     emit(UiState.Error(root.localizedMessage ?: "Failed to load chats"))
@@ -190,7 +245,12 @@ class DarkChatViewModel(
             } else {
                 _retryTrigger.flatMapLatest {
                     messagingRepo.observeMessages(convId)
-                        .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
+                        .map<List<ChatMessage>, UiState<List<ChatMessage>>> { msgs ->
+                            if (msgs.any { it.senderUid != currentUserId && it.senderUid != "system" && !it.readBy.containsKey(currentUserId) }) {
+                                viewModelScope.launch { messagingRepo.markConversationRead(convId) }
+                            }
+                            UiState.Success(msgs)
+                        }
                         .catch { error ->
                             val root = extractApiRootError(error) ?: throw error
                             emit(UiState.Error(root.localizedMessage ?: "Failed to load messages"))
@@ -319,13 +379,14 @@ class DarkChatViewModel(
     }
 
     fun openConversation(conversationId: String?) {
+        val previous = _activeConversationId.value
         _activeConversationId.value = conversationId
+        // Clear unread when leaving a chat AND when entering a chat
+        if (!previous.isNullOrBlank() && previous != conversationId) {
+            viewModelScope.launch { messagingRepo.markConversationRead(previous) }
+        }
         if (!conversationId.isNullOrBlank()) {
-            val existing = (conversations.value as? UiState.Success)?.data
-                ?.firstOrNull { it.id == conversationId }
-            if (existing != null && existing.unreadCount > 0L) {
-                viewModelScope.launch { messagingRepo.markConversationRead(conversationId) }
-            }
+            viewModelScope.launch { messagingRepo.markConversationRead(conversationId) }
         }
     }
 
@@ -828,6 +889,22 @@ class DarkChatViewModel(
         viewModelScope.launch {
             moderationRepo.toggleChannelVerifiedAdmin(channelId, verified)
                 .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Action failed") }
+        }
+    }
+
+    fun deleteChannelAdmin(channelId: String, successMsg: String) {
+        viewModelScope.launch {
+            moderationRepo.deleteChannelAdmin(channelId)
+                .onSuccess { _toastMessage.tryEmit(successMsg) }
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Delete channel failed") }
+        }
+    }
+
+    fun deleteUserAdmin(targetUid: String, successMsg: String) {
+        viewModelScope.launch {
+            moderationRepo.deleteUserAdmin(targetUid)
+                .onSuccess { _toastMessage.tryEmit(successMsg) }
+                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Delete user failed") }
         }
     }
 
