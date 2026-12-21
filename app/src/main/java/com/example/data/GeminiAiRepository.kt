@@ -1,6 +1,10 @@
 package com.example.data
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.util.Log
+import com.example.core.configureAppCheck
+import com.example.core.ensureFirebaseInitialized
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -25,9 +29,24 @@ data class AiChatMessage(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-class GeminiAiRepository {
+class GeminiAiRepository(
+    private val appContext: Context? = null
+) {
+
+    private fun ensureReady() {
+        val ctx = appContext ?: return
+        val ok = ensureFirebaseInitialized(ctx)
+        if (!ok) {
+            Log.e("GeminiAiRepo", "FirebaseApp could not be initialized before Gemini AI call.")
+            throw IllegalStateException(
+                "تعذر تهيئة Firebase AI على هذا الجهاز. تأكد من وجود google-services.json وأن التطبيق مبني بأحدث نسخة."
+            )
+        }
+        configureAppCheck(ctx, null)
+    }
 
     private val primaryModel by lazy {
+        ensureReady()
         Firebase.ai.generativeModel(
             modelName = "gemini-4-hydrogen",
             generationConfig = generationConfig {
@@ -49,6 +68,7 @@ class GeminiAiRepository {
     }
 
     private val fallbackModel by lazy {
+        ensureReady()
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
             generationConfig = generationConfig {
@@ -68,6 +88,7 @@ class GeminiAiRepository {
     }
 
     private val voiceFastModel by lazy {
+        ensureReady()
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
             generationConfig = generationConfig {
@@ -88,6 +109,7 @@ class GeminiAiRepository {
     }
 
     private val imageModel by lazy {
+        ensureReady()
         Firebase.ai.generativeModel(
             modelName = "gemini-nano-banana-2.1",
             generationConfig = generationConfig {

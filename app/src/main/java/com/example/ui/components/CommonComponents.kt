@@ -191,15 +191,15 @@ fun WhatsAppSectionGap(height: Dp = 8.dp) {
 }
 
 /**
- * Signature WhatsApp speech bubble shape with a sharp top corner tail on the first
- * message of a consecutive sender group (respecting RTL and LTR layout directions).
+ * Modern WhatsApp 2026 speech bubble shape with a smooth curved bezier tail on the
+ * first message of a consecutive sender group (respecting RTL and LTR layout directions).
  */
 class WhatsAppBubbleShape(
     private val isMine: Boolean,
     private val showTail: Boolean,
-    private val cornerRadius: Dp = 14.dp,
-    private val tailWidth: Dp = 7.dp,
-    private val tailHeight: Dp = 9.dp
+    private val cornerRadius: Dp = 16.dp,
+    private val tailWidth: Dp = 8.dp,
+    private val tailHeight: Dp = 12.dp
 ) : Shape {
     override fun createOutline(
         size: Size,
@@ -207,17 +207,23 @@ class WhatsAppBubbleShape(
         density: Density
     ): Outline {
         val r = with(density) { cornerRadius.toPx() }.coerceAtMost(minOf(size.width, size.height) / 2f)
+        val innerR = with(density) { 8.dp.toPx() }.coerceAtMost(r)
         val tw = if (showTail) with(density) { tailWidth.toPx() } else 0f
-        val th = with(density) { tailHeight.toPx() }
+        val th = with(density) { tailHeight.toPx() }.coerceAtMost(size.height * 0.45f)
         val isRtl = layoutDirection == LayoutDirection.Rtl
         val tailOnRight = if (isRtl) !isMine else isMine
 
         val path = Path()
         if (!showTail) {
+            val tl = if (tailOnRight) r else innerR
+            val tr = if (tailOnRight) innerR else r
             path.addRoundRect(
                 RoundRect(
                     rect = Rect(0f, 0f, size.width, size.height),
-                    cornerRadius = CornerRadius(r, r)
+                    topLeft = CornerRadius(tl, tl),
+                    topRight = CornerRadius(tr, tr),
+                    bottomRight = CornerRadius(r, r),
+                    bottomLeft = CornerRadius(r, r)
                 )
             )
             return Outline.Generic(path)
@@ -226,26 +232,37 @@ class WhatsAppBubbleShape(
         if (tailOnRight) {
             val bodyRight = size.width - tw
             path.moveTo(r, 0f)
-            path.lineTo(size.width, 0f)
-            path.lineTo(bodyRight, th)
+            // Top edge curving cleanly out into the tail tip
+            path.lineTo(bodyRight - r * 0.1f, 0f)
+            path.lineTo(size.width - tw * 0.18f, 0f)
+            path.quadraticTo(size.width + tw * 0.06f, 0f, size.width - tw * 0.22f, th * 0.28f)
+            path.quadraticTo(bodyRight + tw * 0.12f, th * 0.65f, bodyRight, th)
+            // Right edge
             path.lineTo(bodyRight, size.height - r)
             path.quadraticTo(bodyRight, size.height, bodyRight - r, size.height)
+            // Bottom edge
             path.lineTo(r, size.height)
             path.quadraticTo(0f, size.height, 0f, size.height - r)
+            // Left edge
             path.lineTo(0f, r)
             path.quadraticTo(0f, 0f, r, 0f)
             path.close()
         } else {
             val bodyLeft = tw
-            path.moveTo(0f, 0f)
-            path.lineTo(size.width - r, 0f)
-            path.quadraticTo(size.width, 0f, size.width, r)
-            path.lineTo(size.width, size.height - r)
-            path.quadraticTo(size.width, size.height, size.width - r, size.height)
-            path.lineTo(bodyLeft + r, size.height)
-            path.quadraticTo(bodyLeft, size.height, bodyLeft, size.height - r)
-            path.lineTo(bodyLeft, th)
-            path.lineTo(0f, 0f)
+            path.moveTo(size.width - r, 0f)
+            path.lineTo(bodyLeft + r * 0.1f, 0f)
+            path.lineTo(tw * 0.18f, 0f)
+            path.quadraticTo(-tw * 0.06f, 0f, tw * 0.22f, th * 0.28f)
+            path.quadraticTo(bodyLeft - tw * 0.12f, th * 0.65f, bodyLeft, th)
+            // Left edge
+            path.lineTo(bodyLeft, size.height - r)
+            path.quadraticTo(bodyLeft, size.height, bodyLeft + r, size.height)
+            // Bottom edge
+            path.lineTo(size.width - r, size.height)
+            path.quadraticTo(size.width, size.height, size.width, size.height - r)
+            // Right edge
+            path.lineTo(size.width, r)
+            path.quadraticTo(size.width, 0f, size.width - r, 0f)
             path.close()
         }
         return Outline.Generic(path)

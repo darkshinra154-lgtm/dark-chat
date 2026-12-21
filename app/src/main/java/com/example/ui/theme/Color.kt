@@ -23,10 +23,10 @@ val SignalAmber = Color(0xFFF5B749)
 val SignalCoralDanger = Color(0xFFEA4335)
 val SignalCoralContainer = Color(0xFF471C22)
 
-val SentBubbleDark = Color(0xFF134D37)
-val ReceivedBubbleDark = Color(0xFF1F2C33)
-val ChatWallpaperDark = Color(0xFF0B1014)
-val ChatWallpaperDoodleDark = Color(0xFF1B242B)
+val SentBubbleDark = Color(0xFF114D39)
+val ReceivedBubbleDark = Color(0xFF1C2A32)
+val ChatWallpaperDark = Color(0xFF0A0F13)
+val ChatWallpaperDoodleDark = Color(0xFF202D35)
 
 // Official WhatsApp Android (2024/2025 Material 3) Light Palette
 val AlabasterBg = Color(0xFFFFFFFF)

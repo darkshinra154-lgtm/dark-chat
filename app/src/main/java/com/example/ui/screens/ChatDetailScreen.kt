@@ -1141,6 +1141,82 @@ fun ChatDetailScreen(
                     }
                 }
 
+                // Quick 1-tap smart replies & @ai assistant chip above composer
+                AnimatedVisibility(visible = canPost && !isRecordingVoice && composerText.isBlank() && editingMessage == null && !showEmojiBar) {
+                    val lastIncoming = allMessages.lastOrNull { !it.deletedForAll && it.kind == "text" && it.senderUid != currentUserId && it.senderUid != "system" }
+                    val quickChips = if (isAr) {
+                        listOf("👍", "تمام", "حاضر، ثواني", "شكراً لك", "ممتاز 🔥")
+                    } else {
+                        listOf("👍", "Got it", "One moment", "Thanks!", "Sounds good")
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                            border = BorderStroke(
+                                1.2.dp,
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(Color(0xFF00D4AA), Color(0xFF4F8CFF), Color(0xFF9B5CFF))
+                                )
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    composerText = "@ai "
+                                }
+                                .testTag("quick_ai_mention_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = Color(0xFF4F8CFF),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (isAr) "اسأل @ai" else "Ask @ai",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        if (lastIncoming != null) {
+                            quickChips.forEach { chip ->
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            onSendMessage(chip, "text", replyingTo?.id, replyingTo?.body?.take(120))
+                                            replyingTo = null
+                                        }
+                                ) {
+                                    Text(
+                                        text = chip,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // WhatsApp-authentic floating pill composer OR live VoiceRecorderBar
                 if (!canPost) {
                     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
@@ -2073,32 +2149,59 @@ private fun AttachTile(
 @Composable
 private fun WhatsAppWallpaperPattern(color: Color) {
     Canvas(modifier = Modifier.fillMaxSize()) {
-        val stroke = color.copy(alpha = 0.28f)
-        val stepX = 86.dp.toPx()
-        val stepY = 86.dp.toPx()
-        var y = 24f
+        val stroke = color.copy(alpha = 0.34f)
+        val softFill = color.copy(alpha = 0.14f)
+        val stepX = 94.dp.toPx()
+        val stepY = 92.dp.toPx()
+        var y = 20f
         var row = 0
         while (y < size.height + stepY) {
-            var x = if (row % 2 == 0) 18f else 58f
+            var x = if (row % 2 == 0) 14f else 56f
             while (x < size.width + stepX) {
-                drawCircle(
-                    color = stroke,
-                    radius = 7.dp.toPx(),
-                    center = Offset(x, y),
-                    style = Stroke(width = 1.1.dp.toPx())
-                )
+                // Mini chat bubble motif
                 drawRoundRect(
                     color = stroke,
-                    topLeft = Offset(x + 28.dp.toPx(), y + 20.dp.toPx()),
-                    size = androidx.compose.ui.geometry.Size(18.dp.toPx(), 12.dp.toPx()),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-                    style = Stroke(width = 1.1.dp.toPx())
+                    topLeft = Offset(x, y),
+                    size = androidx.compose.ui.geometry.Size(17.dp.toPx(), 12.dp.toPx()),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx(), 5.dp.toPx()),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+                // Voice ring motif
+                drawCircle(
+                    color = stroke,
+                    radius = 6.5.dp.toPx(),
+                    center = Offset(x + 42.dp.toPx(), y + 10.dp.toPx()),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+                drawCircle(
+                    color = softFill,
+                    radius = 2.dp.toPx(),
+                    center = Offset(x + 42.dp.toPx(), y + 10.dp.toPx())
+                )
+                // 4-point sparkle star motif
+                val sx = x + 22.dp.toPx()
+                val sy = y + 40.dp.toPx()
+                val sr = 6.dp.toPx()
+                drawLine(stroke, Offset(sx - sr, sy), Offset(sx + sr, sy), strokeWidth = 1.dp.toPx())
+                drawLine(stroke, Offset(sx, sy - sr), Offset(sx, sy + sr), strokeWidth = 1.dp.toPx())
+                // Sound wave bars motif
+                val wx = x + 56.dp.toPx()
+                val wy = y + 42.dp.toPx()
+                drawLine(stroke, Offset(wx, wy - 4.dp.toPx()), Offset(wx, wy + 4.dp.toPx()), strokeWidth = 1.2.dp.toPx())
+                drawLine(stroke, Offset(wx + 5.dp.toPx(), wy - 8.dp.toPx()), Offset(wx + 5.dp.toPx(), wy + 8.dp.toPx()), strokeWidth = 1.2.dp.toPx())
+                drawLine(stroke, Offset(wx + 10.dp.toPx(), wy - 5.dp.toPx()), Offset(wx + 10.dp.toPx(), wy + 5.dp.toPx()), strokeWidth = 1.2.dp.toPx())
+                // Diagonal paper-plane / leaf line
+                drawLine(
+                    color = stroke,
+                    start = Offset(x - 12.dp.toPx(), y + 54.dp.toPx()),
+                    end = Offset(x + 2.dp.toPx(), y + 46.dp.toPx()),
+                    strokeWidth = 1.dp.toPx()
                 )
                 drawLine(
                     color = stroke,
-                    start = Offset(x - 16.dp.toPx(), y + 36.dp.toPx()),
-                    end = Offset(x - 4.dp.toPx(), y + 24.dp.toPx()),
-                    strokeWidth = 1.1.dp.toPx()
+                    start = Offset(x + 2.dp.toPx(), y + 46.dp.toPx()),
+                    end = Offset(x - 4.dp.toPx(), y + 60.dp.toPx()),
+                    strokeWidth = 1.dp.toPx()
                 )
                 x += stepX
             }
@@ -2251,12 +2354,24 @@ private fun MessageBubbleItem(
                 ),
             horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
         ) {
+            val isGeminiMessage = !message.deletedForAll && message.body.trimStart().startsWith("✨ Gemini AI:")
+            val bubbleBorder = when {
+                isGeminiMessage -> BorderStroke(
+                    1.2.dp,
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(Color(0xFF00D4AA), Color(0xFF4F8CFF), Color(0xFF9B5CFF))
+                    )
+                )
+                isMine -> BorderStroke(0.5.dp, Color.White.copy(alpha = 0.06f))
+                else -> BorderStroke(0.5.dp, Color.White.copy(alpha = 0.05f))
+            }
             Surface(
-                color = bubbleColor,
-                shadowElevation = 0.7.dp,
+                color = if (isGeminiMessage) MaterialTheme.colorScheme.surfaceContainerHigh else bubbleColor,
+                shadowElevation = if (isGeminiMessage) 2.dp else 1.dp,
+                border = bubbleBorder,
                 shape = WhatsAppBubbleShape(isMine = isMine, showTail = showTail),
                 modifier = Modifier
-                    .widthIn(max = 312.dp)
+                    .widthIn(max = 318.dp)
                     .combinedClickable(
                         onClick = {
                             if (message.mediaId.isNotBlank() && message.kind != "voice" && message.kind != "audio" && !message.deletedForAll) {
@@ -2272,8 +2387,39 @@ private fun MessageBubbleItem(
                         onLongClick = onLongClick
                     )
             ) {
-                Column(modifier = Modifier.padding(start = startPad, end = endPad, top = 6.dp, bottom = 6.dp)) {
-                    if (isGroup && !isMine && showSenderName) {
+                Column(modifier = Modifier.padding(start = startPad, end = endPad, top = 7.dp, bottom = 6.dp)) {
+                    if (isGeminiMessage) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(
+                                            Color(0xFF00D4AA).copy(alpha = 0.18f),
+                                            Color(0xFF4F8CFF).copy(alpha = 0.18f),
+                                            Color(0xFF9B5CFF).copy(alpha = 0.18f)
+                                        )
+                                    )
+                                )
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = Color(0xFF4F8CFF),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Gemini AI",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF4F8CFF)
+                            )
+                        }
+                    } else if (isGroup && !isMine && showSenderName) {
                         Text(
                             text = message.senderName,
                             style = MaterialTheme.typography.labelMedium,
@@ -2295,8 +2441,8 @@ private fun MessageBubbleItem(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 5.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black.copy(alpha = 0.14f))
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black.copy(alpha = 0.18f))
                                 .clickable(enabled = message.replyToMessageId.isNotBlank()) { onTapReplyQuote() }
                         ) {
                             Box(

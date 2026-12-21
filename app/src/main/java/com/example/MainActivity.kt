@@ -422,7 +422,7 @@ private fun AuthenticatedAppShell(
     val isAr = language == AppLanguage.AR
     val extras = DarkChatThemeDefaults.colors
     val shellScope = rememberCoroutineScope()
-    val geminiRepo = remember { GeminiAiRepository() }
+    val geminiRepo = remember(context) { GeminiAiRepository(context.applicationContext) }
 
     // Request POST_NOTIFICATIONS gracefully on Android 13+
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -1154,6 +1154,32 @@ private fun AuthenticatedAppShell(
                         modifier = Modifier.padding(bottom = 8.dp)
                     ) {
                         if (currentTab == HomeTab.CHATS) {
+                            Surface(
+                                shape = CircleShape,
+                                shadowElevation = 5.dp,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .border(
+                                        width = 2.dp,
+                                        brush = Brush.linearGradient(
+                                            listOf(Color(0xFF00D4AA), Color(0xFF4F8CFF), Color(0xFF9B5CFF))
+                                        ),
+                                        shape = CircleShape
+                                    )
+                                    .clip(CircleShape)
+                                    .clickable { currentTab = HomeTab.AI }
+                                    .testTag("gemini_ai_shortcut_fab")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = if (isAr) "Gemini AI" else "Gemini AI",
+                                        tint = Color(0xFF4F8CFF),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
                             SmallFloatingActionButton(
                                 onClick = { showGlobalSearch = true },
                                 shape = CircleShape,
