@@ -48,6 +48,14 @@
                     android:scheme="https"
                     android:host="composure-hatchet-parasail.ngrok-free.dev"
                     android:pathPrefix="/join" />
+                <data
+                    android:scheme="https"
+                    android:host="composure-hatchet-parasail.ngrok-free.dev"
+                    android:pathPrefix="/call" />
+                <data
+                    android:scheme="https"
+                    android:host="composure-hatchet-parasail.ngrok-free.dev"
+                    android:pathPrefix="/event" />
             </intent-filter>
 
             <intent-filter>
@@ -57,6 +65,9 @@
                 <data
                     android:scheme="darkchat"
                     android:host="invite" />
+                <data
+                    android:scheme="darkchat"
+                    android:host="call" />
             </intent-filter>
         </activity>
 

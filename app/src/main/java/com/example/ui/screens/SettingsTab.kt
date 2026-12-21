@@ -136,7 +136,11 @@ fun SettingsTab(
     onCreateLinkChallenge: suspend () -> Result<LinkChallenge> = { Result.failure(Exception("Unavailable")) },
     onApproveLinkCode: suspend (String) -> Result<String> = { Result.failure(Exception("Unavailable")) },
     onExportDataJson: suspend () -> Result<String> = { Result.failure(Exception("Unavailable")) },
-    onDeleteAccount: suspend (String) -> Result<String> = { Result.failure(Exception("Unavailable")) }
+    onDeleteAccount: suspend (String) -> Result<String> = { Result.failure(Exception("Unavailable")) },
+    aiEnabled: Boolean = true,
+    onToggleAiEnabled: (Boolean) -> Unit = {},
+    keepChatsArchived: Boolean = true,
+    onToggleKeepChatsArchived: (Boolean) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -329,6 +333,59 @@ fun SettingsTab(
                         )
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (isAr) "الذكاء الاصطناعي الاختياري (عبر الخادم)" else "Optional AI Assistant (Server Proxy)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            if (isAr) "إظهار زر AI العائم — لا يقرأ المحادثات تلقائياً" else "Show floating AI button • Never reads chats automatically",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = aiEnabled,
+                        onCheckedChange = onToggleAiEnabled,
+                        modifier = Modifier.testTag("settings_ai_toggle")
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (isAr) "إبقاء الدردشات المؤرشفة" else "Keep chats archived",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            if (isAr) "تظل مؤرشفة عند وصول رسائل جديدة" else "Stay archived when new messages arrive",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = keepChatsArchived,
+                        onCheckedChange = onToggleKeepChatsArchived,
+                        modifier = Modifier.testTag("settings_keep_archived_toggle")
+                    )
+                }
+                Text(
+                    if (isAr) "الإشعارات تعمل عبر SSE ومزامنة WorkManager بدون Firebase/FCM. لتحسين الوصول في الخلفية، استثنِ التطبيق من تحسين البطارية."
+                    else "Notifications use SSE + WorkManager without Firebase/FCM. Exempt Dark Chat from battery optimization for faster background alerts.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
             Spacer(Modifier.height(6.dp))
             WhatsAppSectionGap()

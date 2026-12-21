@@ -18,9 +18,19 @@ function computeUnreadForViewer(conv, viewerUid) {
 
 function serializeConvForViewer(conv, viewerUid) {
   if (!conv) return conv;
+  const pickFlag = (map, legacy) =>
+    map && typeof map === "object" && Object.prototype.hasOwnProperty.call(map, viewerUid)
+      ? Boolean(map[viewerUid])
+      : Boolean(legacy);
   return {
     ...conv,
     unreadCount: computeUnreadForViewer(conv, viewerUid),
+    pinnedFlag: pickFlag(conv.pinnedByUid, conv.pinnedFlag),
+    mutedFlag: pickFlag(conv.mutedByUid, conv.mutedFlag),
+    archivedFlag: pickFlag(conv.archivedByUid, conv.archivedFlag),
+    favoriteFlag: pickFlag(conv.favoriteByUid, conv.favoriteFlag),
+    keepArchived: pickFlag(conv.keepArchivedByUid, conv.keepArchived),
+    lockedFlag: pickFlag(conv.lockedByUid, false),
     inviteLink: conv.inviteCode ? buildInviteUrl("group", conv.inviteCode) : "",
   };
 }
@@ -241,14 +251,22 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
     const conv = store.findById("conversations", convId);
     if (!conv || !conv.memberUids.includes(uid)) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
     const body = await readJson(req);
-    const updated = await store.replace("conversations", convId, (prev) => ({
-      ...prev,
-      pinnedFlag: typeof body.pinnedFlag === "boolean" ? body.pinnedFlag : prev.pinnedFlag,
-      mutedFlag: typeof body.mutedFlag === "boolean" ? body.mutedFlag : prev.mutedFlag,
-      archivedFlag: typeof body.archivedFlag === "boolean" ? body.archivedFlag : prev.archivedFlag,
-      favoriteFlag: typeof body.favoriteFlag === "boolean" ? body.favoriteFlag : prev.favoriteFlag,
-    }));
-    store.notify("conversations", { targetUids: updated.memberUids });
+    const updated = await store.replace("conversations", convId, (prev) => {
+      const next = { ...prev };
+      const setPerUser = (mapKey, legacyKey, value) => {
+        if (typeof value !== "boolean") return;
+        next[mapKey] = { ...(prev[mapKey] || {}), [uid]: value };
+        if (legacyKey) next[legacyKey] = value;
+      };
+      setPerUser("pinnedByUid", "pinnedFlag", body.pinnedFlag);
+      setPerUser("mutedByUid", "mutedFlag", body.mutedFlag);
+      setPerUser("archivedByUid", "archivedFlag", body.archivedFlag);
+      setPerUser("favoriteByUid", "favoriteFlag", body.favoriteFlag);
+      setPerUser("keepArchivedByUid", "keepArchived", body.keepArchived);
+      setPerUser("lockedByUid", null, body.lockedFlag);
+      return next;
+    });
+    store.notify("conversations", { targetUids: [uid] });
     return sendJson(res, 200, { item: serializeConvForViewer(updated, uid) });
   }
 
@@ -405,6 +423,15 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       ? body.kind
       : "text";
     const textBody = cleanString(kind === "poll" ? body.pollQuestion : body.body, 4000, "");
+    if (
+      conv.conversationType !== "direct" &&
+      conv.allowAllMentionAdminsOnly &&
+      /@all\b|@الكل\b/i.test(textBody) &&
+      !(conv.adminUids || []).includes(uid) &&
+      !userIsAdmin
+    ) {
+      return sendJson(res, 403, { error: "الإشارة إلى @all مسموحة للمشرفين فقط في هذه المجموعة." });
+    }
     const mediaId = cleanString(body.mediaId, 80, "");
     if (!textBody && !mediaId) return sendJson(res, 400, { error: "الرسالة فارغة." });
     const pollOptions =
@@ -474,9 +501,20 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
     const preview = (msg.viewOnce ? "① " : "") + (msg.body || kind).slice(0, 120);
     await store.replace("conversations", convId, (prev) => {
       const nextUnread = { ...(prev.unreadByUid || {}) };
+      const nextArchived = { ...(prev.archivedByUid || {}) };
       for (const mUid of prev.memberUids || []) {
-        if (mUid === uid) nextUnread[mUid] = 0;
-        else nextUnread[mUid] = (Number(nextUnread[mUid] || 0)) + 1;
+        if (mUid === uid) {
+          nextUnread[mUid] = 0;
+        } else {
+          nextUnread[mUid] = (Number(nextUnread[mUid] || 0)) + 1;
+          // Preserve archive when user has keepArchived enabled (WhatsApp "Keep chats archived")
+          const keep =
+            (prev.keepArchivedByUid && prev.keepArchivedByUid[mUid] === true) ||
+            prev.keepArchived === true;
+          if (nextArchived[mUid] && !keep) {
+            nextArchived[mUid] = false;
+          }
+        }
       }
       return {
         ...prev,
@@ -485,6 +523,7 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
         lastMessageKind: kind,
         unreadCount: 0,
         unreadByUid: nextUnread,
+        archivedByUid: nextArchived,
         updatedAt: now,
       };
     });

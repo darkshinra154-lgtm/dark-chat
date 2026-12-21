@@ -19,6 +19,8 @@ const {
 const { handleAppRoutes } = require("./lib/appRoutes");
 const { handleMediaRoutes } = require("./lib/mediaRoutes");
 const { handleGroupFeatureRoutes } = require("./lib/groupFeatureRoutes");
+const { handleAiRoutes, isGeminiConfigured } = require("./lib/aiRoutes");
+const { handlePublicParityPages, handleExtraParityRoutes } = require("./lib/extraParityRoutes");
 const { renderDashboardHtml } = require("./lib/dashboard");
 const { startTunnel, stopTunnel } = require("./tunnel");
 const { getPublicBaseUrl, extractInviteCode, renderInviteLandingHtml } = require("./lib/inviteLinks");
@@ -193,6 +195,11 @@ function createDarkChatServer(dataDir = DATA_DIR) {
         return res.end(html);
       }
 
+      // Public guest call waiting room & guest event RSVP pages
+      if (await handlePublicParityPages({ store, req, res, pathname })) {
+        return;
+      }
+
       if (pathname === "/api/health" && req.method === "GET") {
         return sendJson(res, 200, {
           ok: true,
@@ -205,9 +212,12 @@ function createDarkChatServer(dataDir = DATA_DIR) {
           brevoSenderName: getBrevoSenderName(),
           livekitConfigured: isLiveKitConfigured(),
           livekitUrl: getLiveKitUrl(),
+          aiConfigured: isGeminiConfigured(),
+          aiProvider: "nodejs-gemini-proxy",
           mediaUploadsEnabled: true,
           e2eeImplemented: false,
           fcmPushEnabled: false,
+          firebaseRemoved: true,
           hasAdmin: hasAnyAdmin(store),
           uptimeSec: Math.floor(process.uptime()),
           stats: store.stats(),
@@ -262,6 +272,26 @@ function createDarkChatServer(dataDir = DATA_DIR) {
       }
 
       if (pathname.startsWith("/api/")) {
+        const handledAi = await handleAiRoutes({
+          store,
+          req,
+          res,
+          pathname,
+          readJson,
+          sendJson,
+          authCtx,
+        });
+        if (handledAi) return;
+        const handledParity = await handleExtraParityRoutes({
+          store,
+          req,
+          res,
+          pathname,
+          readJson,
+          sendJson,
+          authCtx,
+        });
+        if (handledParity) return;
         const handledExt = await handleGroupFeatureRoutes({
           store,
           req,
@@ -324,6 +354,7 @@ if (require.main === module) {
         console.log(` Domain   : ${getPublicBaseUrl()}`);
         console.log(` Brevo    : ${isBrevoConfigured() ? `Active (${getBrevoSenderName()} <${getBrevoSenderEmail()}>)` : "Not configured (add BREVO_API_KEY & BREVO_SENDER_EMAIL in server/.env)"}`);
         console.log(` LiveKit  : ${isLiveKitConfigured() ? `Active (${getLiveKitUrl()})` : "Not configured (add LIVEKIT_URL/KEY/SECRET in server/.env)"}`);
+        console.log(` GeminiAI : ${isGeminiConfigured() ? "Active (server-side proxy)" : "Not configured (add GEMINI_API_KEY in server/.env)"}`);
         try {
           const tunnelUrl = await startTunnel(PORT);
           if (tunnelUrl) console.log(` Tunnel   : ${tunnelUrl}`);

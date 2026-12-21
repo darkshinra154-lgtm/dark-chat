@@ -379,6 +379,49 @@ async function runTests() {
     const ownerDeleteBob = await req("DELETE", `/api/admin/users/${bobUid}`, { token: ownerToken });
     assert.strictEqual(ownerDeleteBob.status, 200);
 
+    // 7r. Firebase-free AI proxy status, Call Links, Stickers, Guest Event RSVP, Sync feed, Keep Archived
+    assert.strictEqual(health.data.firebaseRemoved, true);
+    assert.strictEqual(health.data.aiProvider, "nodejs-gemini-proxy");
+    const aiStatus = await req("GET", "/api/ai/status", { token: aliceToken });
+    assert.strictEqual(aiStatus.status, 200);
+    assert.strictEqual(aiStatus.data.provider, "nodejs-gemini-proxy");
+
+    const callLinkRes = await req("POST", "/api/call-links", {
+      token: aliceToken,
+      body: { title: "Team Sync", callType: "video" },
+    });
+    assert.strictEqual(callLinkRes.status, 201);
+    const callPage = await fetch(`${base}/call/${callLinkRes.data.item.code}`);
+    assert.strictEqual(callPage.status, 200);
+
+    const packsRes = await req("GET", "/api/stickers/packs", { token: aliceToken });
+    assert.strictEqual(packsRes.status, 200);
+    assert.ok(packsRes.data.items.length >= 2);
+
+    const evGuestRes = await req("POST", `/api/conversations/${convId}/events`, {
+      token: aliceToken,
+      body: { title: "Launch Meetup", allowGuests: true },
+    });
+    assert.strictEqual(evGuestRes.status, 201);
+    const rsvpGuest = await req("POST", `/api/events/${evGuestRes.data.item.id}/guest-rsvp`, {
+      body: { name: "Guest Sara", status: "going" },
+    });
+    assert.strictEqual(rsvpGuest.status, 201);
+    const eventPage = await fetch(`${base}/event/${evGuestRes.data.item.id}`);
+    assert.strictEqual(eventPage.status, 200);
+
+    const syncRes = await req("GET", "/api/sync/notifications?since=0", { token: aliceToken });
+    assert.strictEqual(syncRes.status, 200);
+    assert.ok(Array.isArray(syncRes.data.unreadMessages));
+
+    const archFlag = await req("PATCH", `/api/conversations/${convId}/flags`, {
+      token: aliceToken,
+      body: { archivedFlag: true, keepArchived: true },
+    });
+    assert.strictEqual(archFlag.status, 200);
+    assert.strictEqual(archFlag.data.item.archivedFlag, true);
+    assert.strictEqual(archFlag.data.item.keepArchived, true);
+
     // 8. Logout revokes session token
     const logoutRes = await req("POST", "/api/auth/logout", { token: aliceToken });
     assert.strictEqual(logoutRes.status, 200);

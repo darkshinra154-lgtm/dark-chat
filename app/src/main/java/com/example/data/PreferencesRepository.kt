@@ -31,6 +31,9 @@ class PreferencesRepository(private val context: Context) {
         val AUTH_IS_ADMIN = booleanPreferencesKey("auth_is_admin")
         val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
         val LOCKED_CHAT_IDS = stringPreferencesKey("locked_chat_ids")
+        val AI_ENABLED = booleanPreferencesKey("ai_enabled")
+        val KEEP_CHATS_ARCHIVED = booleanPreferencesKey("keep_chats_archived")
+        val LAST_SYNC_TS = stringPreferencesKey("last_sync_ts")
     }
 
     val themeMode: Flow<ThemeMode> = context.darkChatDataStore.data.map { prefs ->
@@ -79,6 +82,18 @@ class PreferencesRepository(private val context: Context) {
 
     val lockedChatIds: Flow<Set<String>> = context.darkChatDataStore.data.map { prefs ->
         prefs[Keys.LOCKED_CHAT_IDS].orEmpty().split(",").filter { it.isNotBlank() }.toSet()
+    }
+
+    val aiEnabled: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.AI_ENABLED] ?: true
+    }
+
+    val keepChatsArchived: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.KEEP_CHATS_ARCHIVED] ?: true
+    }
+
+    val lastSyncTs: Flow<Long> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.LAST_SYNC_TS]?.toLongOrNull() ?: System.currentTimeMillis()
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -146,6 +161,24 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setLockedChatIds(ids: Set<String>) {
         context.darkChatDataStore.edit { prefs ->
             prefs[Keys.LOCKED_CHAT_IDS] = ids.joinToString(",")
+        }
+    }
+
+    suspend fun setAiEnabled(enabled: Boolean) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.AI_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setKeepChatsArchived(keep: Boolean) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.KEEP_CHATS_ARCHIVED] = keep
+        }
+    }
+
+    suspend fun setLastSyncTs(ts: Long) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.LAST_SYNC_TS] = ts.toString()
         }
     }
 }

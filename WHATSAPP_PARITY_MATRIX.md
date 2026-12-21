@@ -1,21 +1,23 @@
 # WHATSAPP_PARITY_MATRIX — Dark Chat
 
-| الميزة | الحالة | ملفات الخادم | ملفات Android |
+| الميزة | الحالة | طبقة التنفيذ | ملاحظات صريحة |
 | --- | --- | --- | --- |
-| المصادقة + Brevo OTP + استعادة كلمة المرور | مكتملة | `server/lib/authRoutes.js`, `server/lib/brevo.js` | `AuthScreen.kt`, `AuthProfileRepository.kt` |
-| قائمة المحادثات + الفلاتر + التثبيت + الأرشفة + Chat Lock | مكتملة | `server/lib/appRoutes.js` | `ChatsTab.kt`, `PrivacySecurityDialogs.kt` |
-| الرسائل + Idempotency + Pagination + Read Receipts + Starred + Keep | مكتملة | `server/lib/appRoutes.js` | `ChatDetailScreen.kt`, `MessagingRepository.kt` |
-| رفع/تنزيل الوسائط الحقيقية + View Once (`FLAG_SECURE`) | مكتملة | `server/lib/mediaRoutes.js` | `MediaViewerDialog.kt`, `ServerApiClient.kt` |
-| تسجيل وتشغيل الرسائل الصوتية (`1x`/`1.5x`/`2x`) | مكتملة | `server/lib/mediaRoutes.js` | `VoiceMessageComponents.kt` |
-| إدارة المجموعات + الأدوار + Member Tags + طلبات الانضمام + تدوير الرابط | مكتملة | `server/lib/groupFeatureRoutes.js` | `GroupInfoScreen.kt` |
-| الاستطلاعات المتقدمة (متعدد، مخفي، مهلة، تعديل سؤال 15د) | مكتملة | `server/lib/appRoutes.js` | `ChatDetailScreen.kt` |
-| الأحداث + RSVPs + إضافة إلى التقويم | مكتملة | `server/lib/groupFeatureRoutes.js` | `ChatEventsSheet.kt` |
-| الحالات (24 ساعة + حالات المجموعات) | مكتملة | `server/lib/appRoutes.js` | `UpdatesTab.kt` |
-| القنوات + تثبيت منشور + إحصاءات إدارية خاصة | مكتملة | `server/lib/appRoutes.js`, `server/lib/groupFeatureRoutes.js` | `UpdatesTab.kt` |
-| المجتمعات | جزئية | `server/lib/appRoutes.js` | `CommunitiesTab.kt` |
-| إشارات المكالمات + LiveKit Token + Voice Chats | جزئية (بدون `.so` SDK) | `server/lib/livekit.js`, `server/lib/groupFeatureRoutes.js` | `CallsTab.kt`, `ActiveCallOverlay.kt` |
-| الأجهزة المرتبطة عبر QR/كود وإلغاء الجلسة | مكتملة | `server/lib/groupFeatureRoutes.js` | `LinkedDevicesDialog.kt` |
-| البحث الشامل | مكتملة | `server/lib/groupFeatureRoutes.js` | `GlobalSearchDialog.kt` |
-| قفل التطبيق + فحص الخصوصية + تصدير البيانات + حذف الحساب | مكتملة | `server/lib/groupFeatureRoutes.js` | `PrivacySecurityDialogs.kt`, `SettingsTab.kt` |
-| E2EE Signal Protocol | مؤجلة (غير منفذة) | — | — |
-| FCM Push والتطبيق مغلق | محجوبة بإعداد خارجي | — | — |
+| الهوية البصرية الزمردية (داكن / فاتح / نظام) | مكتمل | Android M3 + DataStore | خطوط `Cairo`, `IBM Plex Sans Arabic`, `JetBrains Mono` |
+| دعم RTL عربي وLTR إنجليزي | مكتمل | Compose `LocalLayoutDirection` | قابل للتبديل الفوري |
+| شريط تنقل 4 تبويبات + زر AI عائم اختياري | مكتمل | `MainActivity.kt` | يتحول إلى Rail على الشاشات العريضة |
+| تسجيل الدخول والتسجيل وOTP (Brevo) | مكتمل | Node.js + Brevo | كلمات مرور `scrypt` + جلسات Bearer |
+| إلغاء Firebase بالكامل | مكتمل | Gradle + App + Root | صفر اعتماديات أو مفاتيح Firebase |
+| عداد غير المقروء لكل مستخدم (`unreadByUid`) | مكتمل | `appRoutes.js` | مُختبر آلياً في `test_server.js` |
+| إبقاء الدردشات المؤرشفة + تثبيت/كتم/قفل لكل مستخدم | مكتمل | `appRoutes.js` + `SettingsTab.kt` | يحفظ الأرشيف عند وصول رسائل جديدة |
+| المجموعات + الصلاحيات + طلبات الانضمام + `@all` للمشرفين | مكتمل | `groupFeatureRoutes.js` + `appRoutes.js` | روابط دعوة كاملة وقابلة للتدوير |
+| الاستطلاعات المجهولة والمتعددة | مكتمل | `appRoutes.js` | يخفي هوية المصوّتين عن الآخرين |
+| الفعاليات + صفحة ويب عامة للضيوف (`RSVP`) | مكتمل | `extraParityRoutes.js` | `GET /event/:id` + `POST /api/events/:id/guest-rsvp` |
+| مكالمات صوت/فيديو جماعية حقيقية | مكتمل | LiveKit Android SDK + `livekit.js` | التوقيع HS256 على الخادم فقط |
+| روابط المكالمات + غرفة انتظار الضيوف | مكتمل | `extraParityRoutes.js` | `GET /call/:code` + `/api/call-links` |
+| حزم الملصقات (`Stickers`) | مكتمل | `extraParityRoutes.js` | حزمتان أساسيتان + إنشاء حزم مخصصة |
+| إشعارات خلفية بدون Firebase/FCM | مكتمل | SSE + `BackgroundSyncWorker` | 4 قنوات إشعارات أندرويد |
+| وكيل Gemini AI عبر الخادم | مكتمل | `aiRoutes.js` + `GeminiAiRepository.kt` | يتطلب `GEMINI_API_KEY` في `server/.env` فقط |
+| فيديو AI عبر Veo | جزئي | `/api/ai/video-storyboard` | يولّد Storyboard جاهز؛ توليد MP4 المباشر يعتمد على صلاحيات المفتاح |
+| لوحة إدارة المالك الحصرية | مكتمل | `OWNER_EMAIL` + `AdminCenterScreen.kt` | محمية على الخادم ضد غير المالك |
+| التشفير E2EE الكامل (Signal Protocol) | غير منفّذ بعد | موثّق في `SECURITY_NOTES.md` | `e2eeImplemented: false` بصدق |
+| فحص Google Play / Photo Picker | مكتمل | `PickVisualMedia` | بدون صلاحيات تخزين واسعة |

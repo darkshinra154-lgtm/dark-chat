@@ -376,14 +376,14 @@ private fun GeminiChatPane(
                 if (idx >= 0) {
                     val raw = e.localizedMessage.orEmpty()
                     val friendly = when {
-                        raw.contains("Default FirebaseApp is not initialized", ignoreCase = true) ->
-                            if (isAr) "لم يتم تهيئة Firebase بعد. أعد تشغيل التطبيق بعد التثبيت الجديد.\n($raw)"
-                            else "FirebaseApp was not initialized. Restart the app from the latest build.\n($raw)"
-                        raw.contains("App Check", ignoreCase = true) || raw.contains("403") ->
-                            if (isAr) "تعذر التحقق من App Check. تأكد من الاتصال بالإنترنت وتشغيل أحدث نسخة.\n($raw)"
-                            else "App Check verification failed. Check your connection and latest build.\n($raw)"
+                        raw.contains("GEMINI_API_KEY", ignoreCase = true) || raw.contains("503") ->
+                            if (isAr) "مفتاح GEMINI_API_KEY غير مضاف في الخادم (server/.env). أضفه وأعد تشغيل الخادم."
+                            else "GEMINI_API_KEY is not configured in server/.env yet. Add it and restart the server."
+                        raw.contains("429") ->
+                            if (isAr) "تم تجاوز حد الطلبات المؤقت. انتظر دقيقة وحاول مجدداً."
+                            else "Rate limit reached. Please wait a minute and retry."
                         else -> raw.ifBlank {
-                            if (isAr) "حدث خطأ أثناء الاتصال بـ Gemini AI." else "Failed to contact Gemini AI."
+                            if (isAr) "حدث خطأ أثناء الاتصال بوكيل Gemini على الخادم." else "Failed to contact Gemini server proxy."
                         }
                     }
                     messages[idx] = messages[idx].copy(

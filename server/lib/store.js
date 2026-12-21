@@ -21,6 +21,8 @@ const COLLECTIONS = [
   "statuses",
   "calls",
   "callSignals",
+  "callLinks",
+  "stickerPacks",
   "voiceChats",
   "linkChallenges",
   "reports",
