@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.components.InitialsAvatar
+import com.example.ui.components.StickersPickerDialog
 import com.example.ui.screens.LinkedDevicesDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -178,31 +179,34 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val pendingConversationId = androidx.compose.runtime.mutableStateOf<String?>(null)
     private val pendingInviteInput = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val pendingCallRoom = androidx.compose.runtime.mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashGuard.install(this)
         super.onCreate(savedInstanceState)
-        AppNotificationHelper.ensureChannels(this)
-        BackgroundSyncWorker.schedule(this)
-        consumeIntent(intent)
         runCatching {
             WindowCompat.setDecorFitsSystemWindows(window, false)
             enableEdgeToEdge()
         }
+        // Always check CrashGuard first so a failing initializer can never hide the recovery screen
         val lastCrash = CrashGuard.getLastCrash(this)
         if (lastCrash != null) {
             CrashGuard.showRecoveryView(this, lastCrash) {
+                runCatching { AppNotificationHelper.ensureChannels(this) }
+                runCatching { consumeIntent(intent) }
                 startDarkChatUi()
             }
             return
         }
+        runCatching { AppNotificationHelper.ensureChannels(this) }
+        runCatching { consumeIntent(intent) }
         startDarkChatUi()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        consumeIntent(intent)
+        runCatching { consumeIntent(intent) }
     }
 
     private fun consumeIntent(intent: Intent?) {
@@ -212,8 +216,18 @@ class MainActivity : ComponentActivity() {
             pendingConversationId.value = convId
         }
         val dataStr = intent.dataString
-        if (!dataStr.isNullOrBlank() && (dataStr.contains("/invite/") || dataStr.contains("/join/") || dataStr.startsWith("darkchat://invite"))) {
-            pendingInviteInput.value = dataStr
+        if (!dataStr.isNullOrBlank()) {
+            when {
+                dataStr.contains("/invite/") || dataStr.contains("/join/") || dataStr.startsWith("darkchat://invite") -> {
+                    pendingInviteInput.value = dataStr
+                }
+                dataStr.contains("/call/") || dataStr.startsWith("darkchat://call/") -> {
+                    val code = dataStr.substringAfter("/call/").substringBefore("?").trim()
+                    if (code.isNotBlank()) {
+                        pendingCallRoom.value = "dc-link-${code.lowercase()}"
+                    }
+                }
+            }
         }
     }
 
@@ -223,11 +237,15 @@ class MainActivity : ComponentActivity() {
                 pendingConversationId = pendingConversationId.value,
                 onConsumedConversationId = { pendingConversationId.value = null },
                 pendingInviteInput = pendingInviteInput.value,
-                onConsumedInviteInput = { pendingInviteInput.value = null }
+                onConsumedInviteInput = { pendingInviteInput.value = null },
+                pendingCallRoom = pendingCallRoom.value,
+                onConsumedCallRoom = { pendingCallRoom.value = null }
             )
         }
-        findViewById<android.view.View>(android.R.id.content)?.let { root ->
-            ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets -> insets }
+        runCatching {
+            findViewById<android.view.View>(android.R.id.content)?.let { root ->
+                ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets -> insets }
+            }
         }
     }
 }
@@ -254,7 +272,9 @@ private fun DarkChatAppRoot(
     pendingConversationId: String? = null,
     onConsumedConversationId: () -> Unit = {},
     pendingInviteInput: String? = null,
-    onConsumedInviteInput: () -> Unit = {}
+    onConsumedInviteInput: () -> Unit = {},
+    pendingCallRoom: String? = null,
+    onConsumedCallRoom: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -282,13 +302,18 @@ private fun DarkChatAppRoot(
     }
 
     LaunchedEffect(Unit) {
-        val savedUrl = prefs.serverUrl.first()
-        api.updateBaseUrl(savedUrl)
-        val savedSession = prefs.savedSession.first()
-        if (savedSession.isAuthenticated) {
-            api.setSession(savedSession)
+        try {
+            val savedUrl = prefs.serverUrl.first()
+            api.updateBaseUrl(savedUrl)
+            val savedSession = prefs.savedSession.first()
+            if (savedSession.isAuthenticated) {
+                api.setSession(savedSession)
+            }
+        } catch (_: Throwable) {
+            // Keep defaults so DataStore issues never crash startup
+        } finally {
+            bootstrapped = true
         }
-        bootstrapped = true
     }
 
     DarkChatTheme(themeMode = themeMode, language = language) {
@@ -323,6 +348,8 @@ private fun DarkChatAppRoot(
                             onConsumedConversationId = onConsumedConversationId,
                             pendingInviteInput = pendingInviteInput,
                             onConsumedInviteInput = onConsumedInviteInput,
+                            pendingCallRoom = pendingCallRoom,
+                            onConsumedCallRoom = onConsumedCallRoom,
                             onChangeServerUrl = { newUrl ->
                                 val clean = api.updateBaseUrl(newUrl)
                                 scope.launch { prefs.setServerUrl(clean) }
@@ -411,6 +438,8 @@ private fun AuthenticatedAppShell(
     onConsumedConversationId: () -> Unit = {},
     pendingInviteInput: String? = null,
     onConsumedInviteInput: () -> Unit = {},
+    pendingCallRoom: String? = null,
+    onConsumedCallRoom: () -> Unit = {},
     onChangeServerUrl: (String) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
@@ -434,8 +463,11 @@ private fun AuthenticatedAppShell(
             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
             if (!granted) {
-                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
+        }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            BackgroundSyncWorker.schedule(context)
         }
     }
 
@@ -520,6 +552,7 @@ private fun AuthenticatedAppShell(
     var showLinkedDevicesDialog by remember { mutableStateOf(false) }
     var activeDialogType by remember { mutableStateOf<QuickCreateType?>(null) }
     var pendingReport by remember { mutableStateOf<PendingReport?>(null) }
+    var showStickersDialog by remember { mutableStateOf(false) }
 
     val allConversations = (conversationsState as? UiState.Success)?.data ?: emptyList()
     val activeConversation = allConversations.firstOrNull { it.id == activeConversationId }
@@ -544,6 +577,18 @@ private fun AuthenticatedAppShell(
                 }
             }
             onConsumedInviteInput()
+        }
+    }
+    LaunchedEffect(pendingCallRoom) {
+        if (!pendingCallRoom.isNullOrBlank()) {
+            currentTab = HomeTab.CALLS
+            vm.startLiveKitCall(
+                peerName = if (isAr) "رابط مكالمة جماعية" else "Call Link Room",
+                callType = "video",
+                roomName = pendingCallRoom,
+                peerUid = ""
+            )
+            onConsumedCallRoom()
         }
     }
 
@@ -975,7 +1020,18 @@ private fun AuthenticatedAppShell(
                 onSummarizeChat = {
                     val msgs = (activeMessagesState as? UiState.Success)?.data.orEmpty()
                     geminiRepo.summarizeConversation(msgs, isAr)
-                }
+                },
+                onOpenStickers = { showStickersDialog = true }
+            )
+        }
+        if (showStickersDialog) {
+            StickersPickerDialog(
+                api = api,
+                isAr = isAr,
+                onPickSticker = { payload ->
+                    vm.sendMessage(activeConversation, payload, "text")
+                },
+                onDismiss = { showStickersDialog = false }
             )
         }
         pendingReport?.let { rep ->
@@ -1497,7 +1553,8 @@ private fun AuthenticatedAppShell(
                             onRetry = { vm.retryAll() },
                             showNewCallDialog = showNewCallDialog,
                             onDismissNewCallDialog = { showNewCallDialog = false },
-                            onOpenNewCallDialog = { showNewCallDialog = true }
+                            onOpenNewCallDialog = { showNewCallDialog = true },
+                            serverApi = api
                         )
                     }
                 }

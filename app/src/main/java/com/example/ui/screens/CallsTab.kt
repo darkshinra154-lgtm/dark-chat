@@ -87,7 +87,8 @@ fun CallsTab(
     onRetry: () -> Unit,
     showNewCallDialog: Boolean,
     onDismissNewCallDialog: () -> Unit,
-    onOpenNewCallDialog: () -> Unit
+    onOpenNewCallDialog: () -> Unit,
+    serverApi: com.example.core.ServerApiClient? = null
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -95,6 +96,7 @@ fun CallsTab(
     val isAr = language == AppLanguage.AR
     var filter by remember { mutableStateOf(CallFilter.ALL) }
     var selectedLogForActions by remember { mutableStateOf<CallLog?>(null) }
+    var showCallLinksDialog by remember { mutableStateOf(false) }
 
     val allLogs = (callLogsState as? UiState.Success)?.data ?: emptyList()
     val filtered by remember(allLogs, filter) {
@@ -117,8 +119,12 @@ fun CallsTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        val room = "darkchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
-                        onStartLiveCall(if (isAr) "رابط مكالمة جماعية" else "Group Call Link", "video", room, "")
+                        if (serverApi != null) {
+                            showCallLinksDialog = true
+                        } else {
+                            val room = "darkchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
+                            onStartLiveCall(if (isAr) "رابط مكالمة جماعية" else "Group Call Link", "video", room, "")
+                        }
                     }
                     .padding(horizontal = 16.dp, vertical = 14.dp)
                     .testTag("create_call_link_row"),
@@ -439,6 +445,17 @@ fun CallsTab(
             dismissButton = {
                 TextButton(onClick = onDismissNewCallDialog) { Text(strings.cancel) }
             }
+        )
+    }
+
+    if (showCallLinksDialog && serverApi != null) {
+        com.example.ui.components.CallLinksDialog(
+            api = serverApi,
+            isAr = isAr,
+            onJoinRoom = { title, type, room ->
+                onStartLiveCall(title, type, room, "")
+            },
+            onDismiss = { showCallLinksDialog = false }
         )
     }
 }

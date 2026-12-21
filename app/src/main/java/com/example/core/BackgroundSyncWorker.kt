@@ -1,6 +1,8 @@
 package com.example.core
 
 import android.content.Context
+import android.util.Log
+import androidx.work.Configuration
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -18,6 +20,7 @@ import java.util.concurrent.TimeUnit
 /**
  * FCM-free background sync worker using Android WorkManager.
  * Periodically checks GET /api/sync/notifications?since=<ts> when the app is backgrounded.
+ * Hardened so WorkManager initialization issues can never crash app startup.
  */
 class BackgroundSyncWorker(
     appContext: Context,
@@ -25,18 +28,18 @@ class BackgroundSyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val prefs = PreferencesRepository(applicationContext)
-        val session = prefs.savedSession.first()
-        if (!session.isAuthenticated) return Result.success()
-
-        val baseUrl = prefs.serverUrl.first()
-        val lastSync = prefs.lastSyncTs.first()
-        val client = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-
         return try {
+            val prefs = PreferencesRepository(applicationContext)
+            val session = prefs.savedSession.first()
+            if (!session.isAuthenticated) return Result.success()
+
+            val baseUrl = prefs.serverUrl.first()
+            val lastSync = prefs.lastSyncTs.first()
+            val client = OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .build()
+
             val req = Request.Builder()
                 .url("$baseUrl/api/sync/notifications?since=$lastSync")
                 .header("Authorization", "Bearer ${session.token}")
@@ -79,26 +82,44 @@ class BackgroundSyncWorker(
                 prefs.setLastSyncTs(serverTime)
             }
             Result.success()
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            Log.w(TAG, "Background sync skipped: ${t.message}")
             Result.retry()
         }
     }
 
     companion object {
+        private const val TAG = "BackgroundSyncWorker"
         private const val WORK_NAME = "dark_chat_background_sync"
 
         fun schedule(context: Context) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-            val req = PeriodicWorkRequestBuilder<BackgroundSyncWorker>(15, TimeUnit.MINUTES)
-                .setConstraints(constraints)
-                .build()
-            WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
-                WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
-                req
-            )
+            try {
+                val appCtx = context.applicationContext ?: return
+                val wm = try {
+                    WorkManager.getInstance(appCtx)
+                } catch (_: IllegalStateException) {
+                    try {
+                        WorkManager.initialize(appCtx, Configuration.Builder().build())
+                        WorkManager.getInstance(appCtx)
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "WorkManager init unavailable: ${e.message}")
+                        return
+                    }
+                }
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+                val req = PeriodicWorkRequestBuilder<BackgroundSyncWorker>(15, TimeUnit.MINUTES)
+                    .setConstraints(constraints)
+                    .build()
+                wm.enqueueUniquePeriodicWork(
+                    WORK_NAME,
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    req
+                )
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to schedule background sync: ${t.message}")
+            }
         }
     }
 }

@@ -240,7 +240,8 @@ fun ChatDetailScreen(
     onFetchVoiceChat: suspend () -> VoiceChatState? = { null },
     onVoiceChatAction: suspend (String) -> Result<VoiceChatState?> = { Result.failure(Exception("Unavailable")) },
     onJoinVoiceChatRoom: (String) -> Unit = { onStartVoiceCall() },
-    onSummarizeChat: suspend () -> Result<String> = { Result.failure(Exception("Unavailable")) }
+    onSummarizeChat: suspend () -> Result<String> = { Result.failure(Exception("Unavailable")) },
+    onOpenStickers: (() -> Unit)? = null
 ) {
     BackHandler { onBack() }
 
@@ -1117,6 +1118,15 @@ fun ChatDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (onOpenStickers != null) {
+                                FilterChip(
+                                    shape = RoundedCornerShape(999.dp),
+                                    selected = false,
+                                    onClick = { onOpenStickers() },
+                                    label = { Text(if (isAr) "ملصقات" else "Stickers", fontWeight = FontWeight.SemiBold) },
+                                    modifier = Modifier.testTag("chat_stickers_chip")
+                                )
+                            }
                             listOf("😀", "😂", "❤️", "🔥", "👍", "🙏", "👏", "🎉", "😎", "😍", "🤔", "✅").forEach { emoji ->
                                 Surface(
                                     shape = CircleShape,

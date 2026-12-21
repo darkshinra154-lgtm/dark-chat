@@ -386,6 +386,24 @@ fun SettingsTab(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
                 )
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            val intent = android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                            context.startActivity(intent)
+                        }.onFailure {
+                            Toast.makeText(
+                                context,
+                                if (isAr) "افتح إعدادات البطارية يدوياً من النظام" else "Open system battery settings manually",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("settings_battery_exemption_btn")
+                ) {
+                    Text(if (isAr) "إعداد استثناء البطارية للإشعارات" else "Open battery optimization settings")
+                }
             }
             Spacer(Modifier.height(6.dp))
             WhatsAppSectionGap()

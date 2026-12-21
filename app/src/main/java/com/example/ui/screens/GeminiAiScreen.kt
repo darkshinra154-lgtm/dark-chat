@@ -132,12 +132,59 @@ fun GeminiAiScreen(
     var mode by remember { mutableIntStateOf(0) } // 0 Chat, 1 Image, 2 Voice Call, 3 Video Studio
     var shareTargetText by remember { mutableStateOf<String?>(null) }
     var shareTargetBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var aiStatus by remember { mutableStateOf<com.example.data.AiServerStatus?>(null) }
+    var aiStatusChecked by remember { mutableStateOf(false) }
+    val statusScope = rememberCoroutineScope()
+
+    LaunchedEffect(geminiRepo) {
+        geminiRepo.checkStatus()
+            .onSuccess { aiStatus = it }
+        aiStatusChecked = true
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        if (aiStatusChecked) {
+            val configured = aiStatus?.configured == true
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (configured) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp)
+                    .clickable {
+                        statusScope.launch {
+                            aiStatusChecked = false
+                            geminiRepo.checkStatus().onSuccess { aiStatus = it }
+                            aiStatusChecked = true
+                        }
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (configured) {
+                            if (isAr) "متصل بوكيل Gemini • ${aiStatus?.textModel ?: ""}" else "Connected • ${aiStatus?.textModel ?: ""}"
+                        } else {
+                            if (isAr) "أضف GEMINI_API_KEY في server/.env ثم اضغط للتحديث" else "Add GEMINI_API_KEY in server/.env • Tap to retry"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (configured) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
         // WhatsApp/Meta-AI style floating pill mode switcher
         Row(
             modifier = Modifier

@@ -84,7 +84,7 @@ object AppNotificationHelper {
 
         val channelId = if (isGroup) CHANNEL_GROUPS else CHANNEL_MESSAGES
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_darkchat)
             .setContentTitle(title.ifBlank { "Dark Chat" })
             .setContentText(body.ifBlank { "رسالة جديدة" })
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.ifBlank { "رسالة جديدة" }))
@@ -119,7 +119,7 @@ object AppNotificationHelper {
 
         val label = if (callType == "video") "مكالمة فيديو واردة • Incoming video" else "مكالمة صوتية واردة • Incoming voice"
         val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_darkchat)
             .setContentTitle(peerName.ifBlank { "Dark Chat" })
             .setContentText(label)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
