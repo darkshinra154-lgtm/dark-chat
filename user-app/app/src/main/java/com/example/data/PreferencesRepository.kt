@@ -1,0 +1,272 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.AuthSession
+import com.example.core.ServerApiClient
+import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.ChatFontScale
+import com.example.ui.theme.ChatWallpaperStyle
+import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.darkChatDataStore: DataStore<Preferences> by preferencesDataStore(name = "dark_chat_prefs")
+
+class PreferencesRepository(private val context: Context) {
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val LANGUAGE = stringPreferencesKey("language")
+        val GUEST_MODE_ACTIVE = booleanPreferencesKey("guest_mode_active")
+        val GUEST_DISPLAY_NAME = stringPreferencesKey("guest_display_name")
+        val GUEST_AVATAR_COLOR = stringPreferencesKey("guest_avatar_color")
+        val GUEST_NOTES_JSON = stringPreferencesKey("guest_notes_json")
+        val SERVER_URL = stringPreferencesKey("server_url")
+        val AUTH_TOKEN = stringPreferencesKey("auth_token")
+        val AUTH_USER_ID = stringPreferencesKey("auth_user_id")
+        val AUTH_EMAIL = stringPreferencesKey("auth_email")
+        val AUTH_IS_ADMIN = booleanPreferencesKey("auth_is_admin")
+        val AUTH_IS_OWNER = booleanPreferencesKey("auth_is_owner")
+        val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+        val LOCKED_CHAT_IDS = stringPreferencesKey("locked_chat_ids")
+        val AI_ENABLED = booleanPreferencesKey("ai_enabled")
+        val KEEP_CHATS_ARCHIVED = booleanPreferencesKey("keep_chats_archived")
+        val LAST_SYNC_TS = stringPreferencesKey("last_sync_ts")
+        val CHAT_FONT_SCALE = stringPreferencesKey("chat_font_scale")
+        val CHAT_WALLPAPER_STYLE = stringPreferencesKey("chat_wallpaper_style")
+        val ENTER_IS_SEND = booleanPreferencesKey("enter_is_send")
+        val MEDIA_AUTO_DOWNLOAD = stringPreferencesKey("media_auto_download")
+        val MSG_NOTIF_ENABLED = booleanPreferencesKey("msg_notif_enabled")
+        val GROUP_NOTIF_ENABLED = booleanPreferencesKey("group_notif_enabled")
+        val CALL_NOTIF_ENABLED = booleanPreferencesKey("call_notif_enabled")
+        val NOTIF_VIBRATE = booleanPreferencesKey("notif_vibrate")
+    }
+
+    val themeMode: Flow<ThemeMode> = context.darkChatDataStore.data.map { prefs ->
+        val raw = prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name
+        ThemeMode.entries.firstOrNull { it.name == raw } ?: ThemeMode.DARK
+    }
+
+    val language: Flow<AppLanguage> = context.darkChatDataStore.data.map { prefs ->
+        AppLanguage.fromStored(prefs[Keys.LANGUAGE])
+    }
+
+    val chatFontScale: Flow<ChatFontScale> = context.darkChatDataStore.data.map { prefs ->
+        val raw = prefs[Keys.CHAT_FONT_SCALE] ?: ChatFontScale.MEDIUM.name
+        ChatFontScale.entries.firstOrNull { it.name == raw } ?: ChatFontScale.MEDIUM
+    }
+
+    val chatWallpaperStyle: Flow<ChatWallpaperStyle> = context.darkChatDataStore.data.map { prefs ->
+        val raw = prefs[Keys.CHAT_WALLPAPER_STYLE] ?: ChatWallpaperStyle.DEFAULT.name
+        ChatWallpaperStyle.entries.firstOrNull { it.name == raw } ?: ChatWallpaperStyle.DEFAULT
+    }
+
+    val enterIsSend: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.ENTER_IS_SEND] ?: false
+    }
+
+    val mediaAutoDownload: Flow<String> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.MEDIA_AUTO_DOWNLOAD] ?: "wifi"
+    }
+
+    val msgNotifEnabled: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.MSG_NOTIF_ENABLED] ?: true
+    }
+
+    val groupNotifEnabled: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.GROUP_NOTIF_ENABLED] ?: true
+    }
+
+    val callNotifEnabled: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.CALL_NOTIF_ENABLED] ?: true
+    }
+
+    val notifVibrate: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.NOTIF_VIBRATE] ?: true
+    }
+
+    val guestModeActive: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.GUEST_MODE_ACTIVE] ?: false
+    }
+
+    val guestDisplayName: Flow<String> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.GUEST_DISPLAY_NAME] ?: ""
+    }
+
+    val guestAvatarColor: Flow<String> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.GUEST_AVATAR_COLOR] ?: "#0EA5E9"
+    }
+
+    val guestNotesJson: Flow<String> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.GUEST_NOTES_JSON] ?: "[]"
+    }
+
+    val serverUrl: Flow<String> = context.darkChatDataStore.data.map { prefs ->
+        val raw = prefs[Keys.SERVER_URL].orEmpty()
+        ServerApiClient.normalizeServerUrl(raw.ifBlank { ServerApiClient.DEFAULT_SERVER_URL })
+    }
+
+    val savedSession: Flow<AuthSession> = context.darkChatDataStore.data.map { prefs ->
+        AuthSession(
+            token = prefs[Keys.AUTH_TOKEN].orEmpty(),
+            userId = prefs[Keys.AUTH_USER_ID].orEmpty(),
+            email = prefs[Keys.AUTH_EMAIL].orEmpty(),
+            isAdmin = prefs[Keys.AUTH_IS_ADMIN] ?: false,
+            isOwner = prefs[Keys.AUTH_IS_OWNER] ?: false
+        )
+    }
+
+    val appLockPinHash: Flow<String> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.APP_LOCK_PIN_HASH].orEmpty()
+    }
+
+    val lockedChatIds: Flow<Set<String>> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.LOCKED_CHAT_IDS].orEmpty().split(",").filter { it.isNotBlank() }.toSet()
+    }
+
+    val aiEnabled: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.AI_ENABLED] ?: true
+    }
+
+    val keepChatsArchived: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.KEEP_CHATS_ARCHIVED] ?: true
+    }
+
+    val lastSyncTs: Flow<Long> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.LAST_SYNC_TS]?.toLongOrNull() ?: System.currentTimeMillis()
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.darkChatDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setLanguage(lang: AppLanguage) {
+        context.darkChatDataStore.edit { it[Keys.LANGUAGE] = lang.name }
+    }
+
+    suspend fun setChatFontScale(scale: ChatFontScale) {
+        context.darkChatDataStore.edit { it[Keys.CHAT_FONT_SCALE] = scale.name }
+    }
+
+    suspend fun setChatWallpaperStyle(style: ChatWallpaperStyle) {
+        context.darkChatDataStore.edit { it[Keys.CHAT_WALLPAPER_STYLE] = style.name }
+    }
+
+    suspend fun setEnterIsSend(enabled: Boolean) {
+        context.darkChatDataStore.edit { it[Keys.ENTER_IS_SEND] = enabled }
+    }
+
+    suspend fun setMediaAutoDownload(mode: String) {
+        context.darkChatDataStore.edit { it[Keys.MEDIA_AUTO_DOWNLOAD] = mode }
+    }
+
+    suspend fun setMsgNotifEnabled(enabled: Boolean) {
+        context.darkChatDataStore.edit { it[Keys.MSG_NOTIF_ENABLED] = enabled }
+    }
+
+    suspend fun setGroupNotifEnabled(enabled: Boolean) {
+        context.darkChatDataStore.edit { it[Keys.GROUP_NOTIF_ENABLED] = enabled }
+    }
+
+    suspend fun setCallNotifEnabled(enabled: Boolean) {
+        context.darkChatDataStore.edit { it[Keys.CALL_NOTIF_ENABLED] = enabled }
+    }
+
+    suspend fun setNotifVibrate(enabled: Boolean) {
+        context.darkChatDataStore.edit { it[Keys.NOTIF_VIBRATE] = enabled }
+    }
+
+    suspend fun resetNotificationSettings() {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.MSG_NOTIF_ENABLED] = true
+            prefs[Keys.GROUP_NOTIF_ENABLED] = true
+            prefs[Keys.CALL_NOTIF_ENABLED] = true
+            prefs[Keys.NOTIF_VIBRATE] = true
+        }
+    }
+
+    suspend fun setGuestMode(active: Boolean, displayName: String? = null) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.GUEST_MODE_ACTIVE] = active
+            if (!displayName.isNullOrBlank()) {
+                prefs[Keys.GUEST_DISPLAY_NAME] = displayName.trim().take(32)
+            }
+        }
+    }
+
+    suspend fun setGuestProfile(displayName: String, avatarColorHex: String) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.GUEST_DISPLAY_NAME] = displayName.trim().take(32)
+            prefs[Keys.GUEST_AVATAR_COLOR] = avatarColorHex
+        }
+    }
+
+    suspend fun setGuestNotesJson(json: String) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.GUEST_NOTES_JSON] = json
+        }
+    }
+
+    suspend fun setServerUrl(url: String) {
+        val clean = ServerApiClient.normalizeServerUrl(url)
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.SERVER_URL] = clean
+        }
+    }
+
+    suspend fun saveSession(session: AuthSession) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.AUTH_TOKEN] = session.token
+            prefs[Keys.AUTH_USER_ID] = session.userId
+            prefs[Keys.AUTH_EMAIL] = session.email
+            prefs[Keys.AUTH_IS_ADMIN] = session.isAdmin
+            prefs[Keys.AUTH_IS_OWNER] = session.isOwner
+        }
+    }
+
+    suspend fun clearSession() {
+        context.darkChatDataStore.edit { prefs ->
+            prefs.remove(Keys.AUTH_TOKEN)
+            prefs.remove(Keys.AUTH_USER_ID)
+            prefs.remove(Keys.AUTH_EMAIL)
+            prefs.remove(Keys.AUTH_IS_ADMIN)
+            prefs.remove(Keys.AUTH_IS_OWNER)
+        }
+    }
+
+    suspend fun setAppLockPinHash(hash: String) {
+        context.darkChatDataStore.edit { prefs ->
+            if (hash.isBlank()) prefs.remove(Keys.APP_LOCK_PIN_HASH)
+            else prefs[Keys.APP_LOCK_PIN_HASH] = hash
+        }
+    }
+
+    suspend fun setLockedChatIds(ids: Set<String>) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.LOCKED_CHAT_IDS] = ids.joinToString(",")
+        }
+    }
+
+    suspend fun setAiEnabled(enabled: Boolean) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.AI_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setKeepChatsArchived(keep: Boolean) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.KEEP_CHATS_ARCHIVED] = keep
+        }
+    }
+
+    suspend fun setLastSyncTs(ts: Long) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.LAST_SYNC_TS] = ts.toString()
+        }
+    }
+}
