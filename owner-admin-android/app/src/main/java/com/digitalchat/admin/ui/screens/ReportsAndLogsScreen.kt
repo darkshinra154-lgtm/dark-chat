@@ -1,5 +1,10 @@
 package com.digitalchat.admin.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,15 +20,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -36,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.digitalchat.admin.data.AdminLogItem
@@ -53,13 +63,27 @@ fun ReportsAndLogsScreen(
     onResolveReport: (reportId: String, status: String, note: String) -> Unit,
     onBanUser: (userId: String, reason: String) -> Unit,
 ) {
+    val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
     var reportFilter by remember { mutableStateOf("open") }
     var decisionTarget by remember { mutableStateOf<AdminReport?>(null) }
 
-    val filteredReports = remember(reports, reportFilter) {
-        if (reportFilter == "all") reports
-        else reports.filter { it.reviewStatus == reportFilter || (reportFilter == "open" && it.reviewStatus == "reviewing") }
+    val filteredReports = remember(reports, reportFilter, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        reports.filter { r ->
+            val matchStatus = reportFilter == "all" || r.reviewStatus == reportFilter ||
+                (reportFilter == "open" && r.reviewStatus == "reviewing")
+            val matchQ = q.isEmpty() || r.targetLabel.lowercase().contains(q) ||
+                r.reason.lowercase().contains(q) || r.details.lowercase().contains(q)
+            matchStatus && matchQ
+        }
+    }
+    val filteredLogs = remember(logs, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) logs else logs.filter {
+            it.action.lowercase().contains(q) || it.note.lowercase().contains(q) || it.actorEmail.lowercase().contains(q)
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -67,14 +91,25 @@ fun ReportsAndLogsScreen(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("البلاغات (${reports.size})") },
+                text = { Text("البلاغات (${filteredReports.size})") },
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("سجل التدقيق (${logs.size})") },
+                text = { Text("سجل التدقيق (${filteredLogs.size})") },
             )
         }
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text(if (selectedTab == 0) "ابحث في البلاغات..." else "ابحث في سجل التدقيق...") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
 
         if (selectedTab == 0) {
             LazyRow(
@@ -224,8 +259,16 @@ fun ReportsAndLogsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(logs, key = { it.id }) { log ->
+                items(filteredLogs, key = { it.id }) { log ->
+                    val logSummary = "${log.action} | ${log.actorEmail} | ${log.targetType}/${log.targetId} | ${log.note}"
                     Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("log", logSummary))
+                                Toast.makeText(context, "تم نسخ تفاصيل السجل", Toast.LENGTH_SHORT).show()
+                            },
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     ) {
@@ -238,13 +281,23 @@ fun ReportsAndLogsScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(log.action, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                                Text(log.action, fontWeight = FontWeight.Bold, color = EmeraldPrimary, modifier = Modifier.weight(1f))
                                 Text(
                                     formatTimestamp(log.createdAt),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                IconButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("log", logSummary))
+                                        Toast.makeText(context, "تم نسخ تفاصيل السجل", Toast.LENGTH_SHORT).show()
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "نسخ السجل", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                             if (log.note.isNotBlank()) {
                                 Text(log.note, style = MaterialTheme.typography.bodySmall)

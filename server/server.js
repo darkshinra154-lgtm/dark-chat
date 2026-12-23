@@ -159,29 +159,15 @@ function createDarkChatServer(dataDir = DATA_DIR) {
         return res.end(html);
       }
 
-      // Standalone full-control Owner Console web app (/admin) served from /owner-admin/
-      const ownerAdminDir = path.join(__dirname, "..", "owner-admin");
+      // Built-in lightweight admin status endpoint (full app is owner-admin-android/)
       if ((pathname === "/admin" || pathname === "/admin/" || pathname === "/admin/index.html") && req.method === "GET") {
-        const ownerHtmlPath = path.join(ownerAdminDir, "index.html");
-        const html = fs.existsSync(ownerHtmlPath)
-          ? fs.readFileSync(ownerHtmlPath, "utf8")
-          : renderAdminConsoleHtml();
+        const html = renderAdminConsoleHtml();
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         });
         return res.end(html);
-      }
-      if ((pathname === "/admin/manifest.json" || pathname === "/manifest.json") && req.method === "GET") {
-        const manifestPath = path.join(ownerAdminDir, "manifest.json");
-        if (fs.existsSync(manifestPath)) {
-          res.writeHead(200, {
-            "Content-Type": "application/manifest+json; charset=utf-8",
-            "Cache-Control": "no-cache",
-          });
-          return res.end(fs.readFileSync(manifestPath, "utf8"));
-        }
       }
 
       // Public styled HTML invite landing page (supports WhatsApp-style full links)

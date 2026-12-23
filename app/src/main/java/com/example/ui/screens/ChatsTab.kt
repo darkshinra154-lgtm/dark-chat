@@ -82,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.ChatDraftStore
 import com.example.data.Conversation
 import com.example.data.PublicProfile
 import com.example.data.UiState
@@ -649,6 +650,8 @@ private fun ConversationRow(
     onLongClick: () -> Unit
 ) {
     val extras = DarkChatThemeDefaults.colors
+    val rowContext = LocalContext.current
+    val rowStrings = LocalStrings.current
     val sentByMe = conversation.lastMessageSenderUid == currentUserId && conversation.lastMessageText.isNotBlank()
 
     Row(
@@ -739,13 +742,27 @@ private fun ConversationRow(
                         )
                         Spacer(Modifier.width(4.dp))
                     }
-                    Text(
-                        text = conversation.lastMessageText.ifBlank { conversation.description.ifBlank { appName } },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    val rowDraft = remember(conversation.id, conversation.updatedAt) {
+                        ChatDraftStore.getDraft(rowContext, conversation.id)
+                    }
+                    if (rowDraft.isNotBlank()) {
+                        Text(
+                            text = "${if (rowStrings.filterAll == "الكل") "مسودة:" else "Draft:"} ${rowDraft.trim()}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(
+                            text = conversation.lastMessageText.ifBlank { conversation.description.ifBlank { appName } },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Spacer(Modifier.width(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

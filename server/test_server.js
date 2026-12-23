@@ -377,15 +377,11 @@ async function runTests() {
     const ownerSelfDeleteDenied = await req("DELETE", `/api/admin/users/${ownerReg.data.user.userId}`, { token: ownerToken });
     assert.strictEqual(ownerSelfDeleteDenied.status, 403);
 
-    // Standalone Owner Console web app + manifest + management APIs
+    // Built-in /admin fallback page + management APIs (full app is owner-admin-android/)
     const adminPage = await fetch(`${base}/admin`);
     assert.strictEqual(adminPage.status, 200);
     const adminHtml = await adminPage.text();
-    assert.ok(adminHtml.includes("تطبيق مالك ديجيتال شات"));
-    const adminManifest = await fetch(`${base}/admin/manifest.json`);
-    assert.strictEqual(adminManifest.status, 200);
-    const manifestJson = await adminManifest.json();
-    assert.strictEqual(manifestJson.start_url, "/admin");
+    assert.ok(adminHtml.includes("لوحة تحكم المالك — ديجيتال شات"));
     const ovDenied = await req("GET", "/api/admin/overview", { token: bobToken });
     assert.strictEqual(ovDenied.status, 403);
     const ovOk = await req("GET", "/api/admin/overview", { token: ownerToken });

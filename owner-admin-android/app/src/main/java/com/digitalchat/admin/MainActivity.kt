@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ReportProblem
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.digitalchat.admin.ui.AdminViewModel
 import com.digitalchat.admin.ui.components.BroadcastDialog
+import com.digitalchat.admin.ui.components.GlobalAdminSearchDialog
 import com.digitalchat.admin.ui.screens.ChannelPostsViewerScreen
 import com.digitalchat.admin.ui.screens.ChatsMonitorScreen
 import com.digitalchat.admin.ui.screens.CommunitiesAdminScreen
@@ -90,6 +92,7 @@ private fun AdminRootApp(vm: AdminViewModel = viewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showBroadcast by remember { mutableStateOf(false) }
+    var showGlobalSearch by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         vm.toast.collect { msg ->
@@ -170,6 +173,9 @@ private fun AdminRootApp(vm: AdminViewModel = viewModel()) {
                                         )
                                     },
                                     actions = {
+                                        IconButton(onClick = { showGlobalSearch = true }) {
+                                            Icon(Icons.Rounded.Search, contentDescription = "البحث الشامل")
+                                        }
                                         IconButton(onClick = { showBroadcast = true }) {
                                             Icon(Icons.Rounded.Campaign, contentDescription = "إعلان جماعي")
                                         }
@@ -250,6 +256,8 @@ private fun AdminRootApp(vm: AdminViewModel = viewModel()) {
                                         )
                                         2 -> UsersScreen(
                                             users = state.users,
+                                            chats = state.chats,
+                                            onOpenLiveChat = vm::openLiveChat,
                                             onUpdateStatus = vm::updateUserStatus,
                                             onSendDirectMessage = vm::sendDirectMessageToUser,
                                             onDeleteUser = vm::deleteUser,
@@ -289,6 +297,20 @@ private fun AdminRootApp(vm: AdminViewModel = viewModel()) {
                         BroadcastDialog(
                             onSend = vm::sendBroadcast,
                             onDismiss = { showBroadcast = false },
+                        )
+                    }
+                    if (showGlobalSearch) {
+                        GlobalAdminSearchDialog(
+                            users = state.users,
+                            chats = state.chats,
+                            groups = state.groups,
+                            channels = state.channels,
+                            reports = state.reports,
+                            logs = state.logs,
+                            onOpenChat = vm::openLiveChat,
+                            onOpenChannelPosts = vm::openChannelPosts,
+                            onJumpTab = { selectedTab = it },
+                            onDismiss = { showGlobalSearch = false },
                         )
                     }
                 }

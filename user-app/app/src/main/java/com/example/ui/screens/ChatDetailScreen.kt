@@ -159,6 +159,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import com.example.core.SecurityUtils
+import com.example.data.ChatDraftStore
 import com.example.data.ChatEvent
 import com.example.data.ChatMessage
 import com.example.data.Conversation
@@ -252,9 +253,16 @@ fun ChatDetailScreen(
     val extras = DarkChatThemeDefaults.colors
     val scope = rememberCoroutineScope()
 
-    var composerText by remember { mutableStateOf("") }
+    var composerText by remember(conversation.id) {
+        mutableStateOf(ChatDraftStore.getDraft(context, conversation.id))
+    }
     var replyingTo by remember { mutableStateOf<ChatMessage?>(null) }
     var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    LaunchedEffect(conversation.id, composerText, editingMessage) {
+        if (editingMessage == null) {
+            ChatDraftStore.saveDraft(context, conversation.id, composerText)
+        }
+    }
     var editingPollMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var selectedMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var messageInfoTarget by remember { mutableStateOf<ChatMessage?>(null) }

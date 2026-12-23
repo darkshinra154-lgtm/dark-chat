@@ -1,6 +1,7 @@
 package com.digitalchat.admin.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -34,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.digitalchat.admin.data.AdminChat
 import com.digitalchat.admin.data.AdminUser
 import com.digitalchat.admin.ui.components.ConfirmActionDialog
 import com.digitalchat.admin.ui.components.TextInputDialog
@@ -56,6 +61,8 @@ import com.digitalchat.admin.ui.theme.WarningAmber
 @Composable
 fun UsersScreen(
     users: List<AdminUser>,
+    chats: List<AdminChat> = emptyList(),
+    onOpenLiveChat: (String) -> Unit = {},
     onUpdateStatus: (userId: String, status: String, reason: String) -> Unit,
     onSendDirectMessage: (userId: String, text: String) -> Unit,
     onDeleteUser: (userId: String) -> Unit,
@@ -63,6 +70,7 @@ fun UsersScreen(
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("all") }
 
+    var inspectTarget by remember { mutableStateOf<AdminUser?>(null) }
     var msgTarget by remember { mutableStateOf<AdminUser?>(null) }
     var statusTarget by remember { mutableStateOf<Pair<AdminUser, String>?>(null) }
     var deleteTarget by remember { mutableStateOf<AdminUser?>(null) }
@@ -144,6 +152,9 @@ fun UsersScreen(
                 }
 
                 Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { inspectTarget = user },
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 ) {
@@ -298,6 +309,59 @@ fun UsersScreen(
             confirmText = "تنفيذ",
             onConfirm = { reason -> onUpdateStatus(target.userId, newStatus, reason) },
             onDismiss = { statusTarget = null },
+        )
+    }
+
+    inspectTarget?.let { target ->
+        val userChats = remember(chats, target.userId) {
+            chats.filter { c -> c.members.any { it.userId == target.userId } }
+        }
+        AlertDialog(
+            onDismissRequest = { inspectTarget = null },
+            title = { Text("تفاصيل المستخدم: ${target.displayName}", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("البريد: ${target.email}", style = MaterialTheme.typography.bodySmall)
+                    Text("المعرّف: ${target.userId}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (target.bio.isNotBlank()) {
+                        Text("النبذة: ${target.bio}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(
+                        "المحادثات والمجموعات (${userChats.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldPrimary,
+                    )
+                    if (userChats.isEmpty()) {
+                        Text("لا توجد محادثات مسجلة لهذا المستخدم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        userChats.take(8).forEach { c ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        inspectTarget = null
+                                        onOpenLiveChat(c.id)
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(c.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Icon(Icons.Rounded.Visibility, contentDescription = "عرض مباشر", tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { inspectTarget = null }) { Text("إغلاق") }
+            },
         )
     }
 
