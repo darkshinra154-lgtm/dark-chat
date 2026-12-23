@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
-import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CameraAlt
@@ -147,7 +146,6 @@ import com.example.ui.components.SubmitReportDialog
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.i18n.stringsFor
 import com.example.ui.screens.ActiveCallOverlay
-import com.example.ui.screens.AdminCenterScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CallsTab
 import com.example.ui.screens.ChatDetailScreen
@@ -158,9 +156,12 @@ import com.example.ui.screens.GlobalSearchDialog
 import com.example.ui.screens.GuestWorkspaceScreen
 import com.example.ui.screens.LockGateScreen
 import com.example.ui.screens.SettingsTab
+import com.example.ui.screens.StatusViewerDialog
 import com.example.ui.screens.UpdatesTab
 import com.example.ui.screens.VerifyPinDialog
 import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.ChatFontScale
+import com.example.ui.theme.ChatWallpaperStyle
 import com.example.ui.theme.DarkChatTheme
 import com.example.ui.theme.DarkChatThemeDefaults
 import com.example.ui.theme.ThemeMode
@@ -284,6 +285,8 @@ private fun DarkChatAppRoot(
 
     val themeMode by prefs.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.DARK)
     val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.AR)
+    val chatFontScale by prefs.chatFontScale.collectAsStateWithLifecycle(initialValue = ChatFontScale.MEDIUM)
+    val chatWallpaperStyle by prefs.chatWallpaperStyle.collectAsStateWithLifecycle(initialValue = ChatWallpaperStyle.DEFAULT)
     val guestModeActive by prefs.guestModeActive.collectAsStateWithLifecycle(initialValue = false)
     val guestDisplayName by prefs.guestDisplayName.collectAsStateWithLifecycle(initialValue = "")
     val guestAvatarColor by prefs.guestAvatarColor.collectAsStateWithLifecycle(initialValue = "#00A884")
@@ -316,7 +319,12 @@ private fun DarkChatAppRoot(
         }
     }
 
-    DarkChatTheme(themeMode = themeMode, language = language) {
+    DarkChatTheme(
+        themeMode = themeMode,
+        language = language,
+        fontScale = chatFontScale,
+        wallpaperStyle = chatWallpaperStyle
+    ) {
         CompositionLocalProvider(LocalStrings provides stringsFor(language)) {
             when {
                 !bootstrapped -> {
@@ -327,7 +335,7 @@ private fun DarkChatAppRoot(
                 session.isAuthenticated && appLockPinHash.isNotBlank() && !appUnlocked -> {
                     LockGateScreen(
                         expectedPinHash = appLockPinHash,
-                        isAr = language == AppLanguage.AR,
+                        isAr = language.isRtl,
                         onUnlocked = { appUnlocked = true }
                     )
                 }
@@ -399,6 +407,9 @@ private fun DarkChatAppRoot(
                                 prefs.setLanguage(if (language == AppLanguage.AR) AppLanguage.EN else AppLanguage.AR)
                             }
                         },
+                        onSetLanguage = { lang ->
+                            scope.launch { prefs.setLanguage(lang) }
+                        },
                         onToggleTheme = {
                             scope.launch {
                                 val next = if (themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
@@ -447,12 +458,20 @@ private fun AuthenticatedAppShell(
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
-    val isAr = language == AppLanguage.AR
+    val isAr = language.isRtl
     val extras = DarkChatThemeDefaults.colors
     val shellScope = rememberCoroutineScope()
     val geminiRepo = remember(api) { GeminiAiRepository(api) }
     val aiEnabled by prefs.aiEnabled.collectAsStateWithLifecycle(initialValue = true)
     val keepChatsArchived by prefs.keepChatsArchived.collectAsStateWithLifecycle(initialValue = true)
+    val chatFontScale by prefs.chatFontScale.collectAsStateWithLifecycle(initialValue = ChatFontScale.MEDIUM)
+    val chatWallpaperStyle by prefs.chatWallpaperStyle.collectAsStateWithLifecycle(initialValue = ChatWallpaperStyle.DEFAULT)
+    val enterIsSend by prefs.enterIsSend.collectAsStateWithLifecycle(initialValue = false)
+    val mediaAutoDownload by prefs.mediaAutoDownload.collectAsStateWithLifecycle(initialValue = "wifi")
+    val msgNotifEnabled by prefs.msgNotifEnabled.collectAsStateWithLifecycle(initialValue = true)
+    val groupNotifEnabled by prefs.groupNotifEnabled.collectAsStateWithLifecycle(initialValue = true)
+    val callNotifEnabled by prefs.callNotifEnabled.collectAsStateWithLifecycle(initialValue = true)
+    val notifVibrate by prefs.notifVibrate.collectAsStateWithLifecycle(initialValue = true)
 
     // Request POST_NOTIFICATIONS gracefully on Android 13+
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -493,24 +512,33 @@ private fun AuthenticatedAppShell(
             snackbarHostState.showSnackbar(msg)
         }
     }
-    LaunchedEffect(vm) {
+    LaunchedEffect(vm, msgNotifEnabled, groupNotifEnabled, callNotifEnabled, notifVibrate) {
         vm.incomingNotifications.collect { notif ->
             when (notif) {
                 is IncomingNotif.NewMessage -> {
-                    AppNotificationHelper.showMessageNotification(
-                        context = context,
-                        conversationId = notif.conversationId,
-                        title = notif.title,
-                        body = notif.preview
-                    )
+                    val isGroup = notif.title.contains("•")
+                    val allowed = if (isGroup) groupNotifEnabled else msgNotifEnabled
+                    if (allowed) {
+                        AppNotificationHelper.showMessageNotification(
+                            context = context,
+                            conversationId = notif.conversationId,
+                            title = notif.title,
+                            body = notif.preview,
+                            isGroup = isGroup,
+                            vibrate = notifVibrate
+                        )
+                    }
                 }
                 is IncomingNotif.IncomingCall -> {
-                    AppNotificationHelper.showIncomingCallNotification(
-                        context = context,
-                        callId = notif.signalId,
-                        peerName = notif.callerName,
-                        callType = notif.callType
-                    )
+                    if (callNotifEnabled) {
+                        AppNotificationHelper.showIncomingCallNotification(
+                            context = context,
+                            callId = notif.signalId,
+                            peerName = notif.callerName,
+                            callType = notif.callType,
+                            vibrate = notifVibrate
+                        )
+                    }
                 }
             }
         }
@@ -534,15 +562,10 @@ private fun AuthenticatedAppShell(
     val typingEntries by vm.typingEntries.collectAsStateWithLifecycle()
     val failedOutbox by vm.failedOutbox.collectAsStateWithLifecycle()
     val myReports by vm.myReports.collectAsStateWithLifecycle()
-    val isAdmin by vm.isAdmin.collectAsStateWithLifecycle()
-    val adminUsersState by vm.adminUsers.collectAsStateWithLifecycle()
-    val adminReportsState by vm.adminReports.collectAsStateWithLifecycle()
-    val adminLogsState by vm.adminLogs.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(HomeTab.CHATS) }
     var showSettings by remember { mutableStateOf(false) }
     var showAiScreen by remember { mutableStateOf(false) }
-    var showAdminCenter by remember { mutableStateOf(false) }
     var showQuickCreateSheet by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
     var showNewCallDialog by remember { mutableStateOf(false) }
@@ -553,6 +576,8 @@ private fun AuthenticatedAppShell(
     var activeDialogType by remember { mutableStateOf<QuickCreateType?>(null) }
     var pendingReport by remember { mutableStateOf<PendingReport?>(null) }
     var showStickersDialog by remember { mutableStateOf(false) }
+    var viewerStatuses by remember { mutableStateOf<List<com.example.data.StatusUpdate>>(emptyList()) }
+    var viewerStatusIndex by remember { mutableStateOf(-1) }
 
     val allConversations = (conversationsState as? UiState.Success)?.data ?: emptyList()
     val activeConversation = allConversations.firstOrNull { it.id == activeConversationId }
@@ -658,7 +683,7 @@ private fun AuthenticatedAppShell(
                             color = Color.White
                         )
                         Text(
-                            text = if (isAr) "غرفة: ${incoming.roomName} • إشارة عبر الخادم" else "Room: ${incoming.roomName} • server signaling",
+                            text = if (isAr) "مكالمة مشفرة ومباشرة" else "Protected live call",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF8D9AA3)
                         )
@@ -726,7 +751,7 @@ private fun AuthenticatedAppShell(
         }
     }
 
-    // Full-screen LiveKit Active Call Overlay
+    // Full-screen Active Call Overlay
     activeCall?.let { call ->
         ActiveCallOverlay(
             call = call,
@@ -736,22 +761,55 @@ private fun AuthenticatedAppShell(
         return
     }
 
-    if (showAdminCenter && isAdmin) {
-        Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            AdminCenterScreen(
-                usersState = adminUsersState,
-                reportsState = adminReportsState,
-                channelsState = channelsState,
-                logsState = adminLogsState,
-                onBack = { showAdminCenter = false },
-                onRetry = { vm.retryAll() },
-                onUpdateUserStatus = { uid, status, note -> vm.updateUserStatusAdmin(uid, status, note) },
-                onResolveReport = { id, status, note -> vm.resolveReportAdmin(id, status, note) },
-                onToggleChannelVerified = { id, verified -> vm.toggleChannelVerifiedAdmin(id, verified) },
-                onDeleteChannel = { id -> vm.deleteChannelAdmin(id, if (isAr) "تم حذف القناة" else "Channel deleted") },
-                onDeleteUser = { uid -> vm.deleteUserAdmin(uid, if (isAr) "تم حذف الحساب" else "Account deleted") }
-            )
-        }
+    // True edge-to-edge full-screen Status Viewer Overlay (above Scaffold, bars, and FABs)
+    if (viewerStatusIndex in viewerStatuses.indices) {
+        StatusViewerDialog(
+            statuses = viewerStatuses,
+            currentIndex = viewerStatusIndex,
+            currentUserId = currentUserId,
+            directory = publicDirectory,
+            onIndexChange = { viewerStatusIndex = it },
+            onDismiss = {
+                viewerStatusIndex = -1
+                viewerStatuses = emptyList()
+            },
+            onViewStatus = { status, react -> vm.markStatusViewed(status, react) },
+            onDeleteStatus = { id ->
+                vm.deleteStatus(id)
+                val updated = viewerStatuses.filterNot { it.id == id }
+                viewerStatuses = updated
+                if (updated.isEmpty()) viewerStatusIndex = -1
+                else viewerStatusIndex = viewerStatusIndex.coerceAtMost(updated.lastIndex)
+            },
+            onReplyToStatus = { status, replyBody ->
+                val existingDm = allConversations.firstOrNull {
+                    it.conversationType == "direct" && status.authorUid in it.memberUids
+                }
+                val preview = "📌 ${status.caption.take(50)}"
+                if (existingDm != null) {
+                    vm.sendMessage(existingDm, replyBody, "text", replyToPreview = preview)
+                } else {
+                    vm.createConversation(
+                        title = status.authorName,
+                        type = "direct",
+                        peerUid = status.authorUid,
+                        description = "",
+                        colorHex = status.bgColorHex
+                    ) { newId ->
+                        val created = allConversations.firstOrNull { it.id == newId }
+                            ?: com.example.data.Conversation(
+                                id = newId,
+                                title = status.authorName,
+                                conversationType = "direct",
+                                memberUids = listOf(currentUserId, status.authorUid),
+                                avatarColorHex = status.bgColorHex
+                            )
+                        vm.sendMessage(created, replyBody, "text", replyToPreview = preview)
+                        vm.openConversation(newId)
+                    }
+                }
+            }
+        )
         return
     }
 
@@ -770,9 +828,9 @@ private fun AuthenticatedAppShell(
                     },
                     title = {
                         Column {
-                            Text(if (isAr) "مساعد Dark Chat AI" else "Dark Chat AI", fontWeight = FontWeight.Bold)
+                            Text(if (isAr) "مساعد ديجيتال شات الذكي" else "Digital Chat AI", fontWeight = FontWeight.Bold)
                             Text(
-                                if (isAr) "عبر خادم Node.js بدون Firebase" else "Via Node.js server proxy • No Firebase",
+                                if (isAr) "محادثة، صور، ترجمة ومكالمة صوتية" else "Chat, images, rewrite & voice",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -813,8 +871,6 @@ private fun AuthenticatedAppShell(
 
     if (showSettings) {
         BackHandler { showSettings = false }
-        val openReportsCount = (adminReportsState as? UiState.Success)?.data
-            ?.count { it.reviewStatus == "open" || it.reviewStatus == "reviewing" } ?: 0
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -832,16 +888,11 @@ private fun AuthenticatedAppShell(
         ) { innerPadding ->
             Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                 SettingsTab(
-                    serverUrl = serverUrl,
                     streamConnected = streamConnected,
-                    onCheckServerHealth = { url -> api.checkHealth(url) },
-                    onChangeServerUrl = onChangeServerUrl,
                     profileState = profileState,
                     blockedUsers = blockedUsers,
                     devices = devices,
                     myReports = myReports,
-                    isAdmin = isAdmin,
-                    openReportsCount = openReportsCount,
                     themeMode = themeMode,
                     language = language,
                     onSetThemeMode = onSetThemeMode,
@@ -857,12 +908,8 @@ private fun AuthenticatedAppShell(
                     onRevokeDevice = { vm.revokeDevice(it) },
                     onSendEmailInvite = { to, code, cb -> vm.sendEmailInvite(to, code, cb) },
                     onChangePassword = { cur, nxt, cb -> vm.changePassword(cur, nxt, strings.savedSuccess, cb) },
-                    onOpenAdminCenter = {
-                        showSettings = false
-                        showAdminCenter = true
-                    },
                     onOpenReportDialog = {
-                        pendingReport = PendingReport("user", "general_issue", "Dark Chat User", null)
+                        pendingReport = PendingReport("user", "general_issue", strings.appName, null)
                     },
                     onSignOut = onSignedOut,
                     appLockPinHash = appLockPinHash,
@@ -874,7 +921,24 @@ private fun AuthenticatedAppShell(
                     aiEnabled = aiEnabled,
                     onToggleAiEnabled = { enabled -> shellScope.launch { prefs.setAiEnabled(enabled) } },
                     keepChatsArchived = keepChatsArchived,
-                    onToggleKeepChatsArchived = { keep -> shellScope.launch { prefs.setKeepChatsArchived(keep) } }
+                    onToggleKeepChatsArchived = { keep -> shellScope.launch { prefs.setKeepChatsArchived(keep) } },
+                    chatFontScale = chatFontScale,
+                    onSetChatFontScale = { scale -> shellScope.launch { prefs.setChatFontScale(scale) } },
+                    chatWallpaperStyle = chatWallpaperStyle,
+                    onSetChatWallpaperStyle = { style -> shellScope.launch { prefs.setChatWallpaperStyle(style) } },
+                    enterIsSend = enterIsSend,
+                    onToggleEnterIsSend = { enabled -> shellScope.launch { prefs.setEnterIsSend(enabled) } },
+                    mediaAutoDownload = mediaAutoDownload,
+                    onSetMediaAutoDownload = { mode -> shellScope.launch { prefs.setMediaAutoDownload(mode) } },
+                    msgNotifEnabled = msgNotifEnabled,
+                    groupNotifEnabled = groupNotifEnabled,
+                    callNotifEnabled = callNotifEnabled,
+                    notifVibrate = notifVibrate,
+                    onSetMsgNotifEnabled = { v -> shellScope.launch { prefs.setMsgNotifEnabled(v) } },
+                    onSetGroupNotifEnabled = { v -> shellScope.launch { prefs.setGroupNotifEnabled(v) } },
+                    onSetCallNotifEnabled = { v -> shellScope.launch { prefs.setCallNotifEnabled(v) } },
+                    onSetNotifVibrate = { v -> shellScope.launch { prefs.setNotifVibrate(v) } },
+                    onResetNotifications = { shellScope.launch { prefs.resetNotificationSettings() } }
                 )
             }
         }
@@ -901,6 +965,7 @@ private fun AuthenticatedAppShell(
                 messagesState = activeMessagesState,
                 currentUserId = currentUserId,
                 isAr = isAr,
+                enterIsSend = enterIsSend,
                 onBack = { vm.openConversation(null) },
                 onStartVoiceCall = {
                     val peer = activeConversation.memberUids.firstOrNull { it != currentUserId }.orEmpty()
@@ -1164,7 +1229,7 @@ private fun AuthenticatedAppShell(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text(if (isAr) "بحث شامل في الخادم" else "Global Server Search") },
+                                            text = { Text(if (isAr) "بحث شامل" else "Global Search") },
                                             leadingIcon = { Icon(Icons.Outlined.Search, null) },
                                             onClick = {
                                                 showTopMenu = false
@@ -1218,16 +1283,6 @@ private fun AuthenticatedAppShell(
                                             }
                                         )
                                     }
-                                }
-                                if (isAdmin) {
-                                    DropdownMenuItem(
-                                        text = { Text(strings.adminCenter) },
-                                        leadingIcon = { Icon(Icons.Outlined.AdminPanelSettings, null) },
-                                        onClick = {
-                                            showTopMenu = false
-                                            showAdminCenter = true
-                                        }
-                                    )
                                 }
                                 DropdownMenuItem(
                                     text = { Text(strings.linkedDevices) },
@@ -1283,7 +1338,7 @@ private fun AuthenticatedAppShell(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = "Dark Chat AI",
+                                        contentDescription = "Digital Chat AI",
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(22.dp)
                                     )
@@ -1568,7 +1623,11 @@ private fun AuthenticatedAppShell(
                                 pendingReport = PendingReport("channel", it.id, it.name, it.description)
                             },
                             onLoadChannelStats = { chId -> vm.fetchChannelStats(chId) },
-                            onTogglePinPost = { chId, postId, pinned -> vm.togglePinChannelPost(chId, postId, pinned) }
+                            onTogglePinPost = { chId, postId, pinned -> vm.togglePinChannelPost(chId, postId, pinned) },
+                            onOpenStatusViewer = { list, idx ->
+                                viewerStatuses = list
+                                viewerStatusIndex = idx
+                            }
                         )
                         HomeTab.COMMUNITIES -> CommunitiesTab(
                             communitiesState = communitiesState,

@@ -23,6 +23,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Dark Chat"
+rootProject.name = "Digital Chat"
 
 include(":app")

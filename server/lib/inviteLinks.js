@@ -44,11 +44,11 @@ function escapeHtml(value) {
 function renderInviteLandingHtml({ targetType, code, title, description, memberCount }) {
   const safeType = targetType === "community" ? "community" : "group";
   const safeCode = escapeHtml(String(code || "").toUpperCase());
-  const safeTitle = escapeHtml(title || (safeType === "community" ? "Dark Chat Community" : "Dark Chat Group"));
-  const safeDesc = escapeHtml(description || "انضم مباشرة عبر تطبيق Dark Chat.");
+  const safeTitle = escapeHtml(title || (safeType === "community" ? "مجتمع ديجيتال شات" : "مجموعة ديجيتال شات"));
+  const safeDesc = escapeHtml(description || "انضم مباشرة عبر تطبيق ديجيتال شات.");
   const deepLink = `darkchat://invite/${safeType}/${encodeURIComponent(String(code || "").toUpperCase())}`;
   const fullUrl = escapeHtml(buildInviteUrl(safeType, code));
-  const typeLabel = safeType === "community" ? "مجتمع Dark Chat" : "مجموعة Dark Chat";
+  const typeLabel = safeType === "community" ? "مجتمع ديجيتال شات" : "مجموعة ديجيتال شات";
   const countBadge = Number(memberCount) > 0 ? `<div class="meta">${Number(memberCount)} عضو</div>` : "";
 
   return `<!DOCTYPE html>
@@ -56,8 +56,8 @@ function renderInviteLandingHtml({ targetType, code, title, description, memberC
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${safeTitle} — Dark Chat</title>
-  <meta property="og:title" content="${safeTitle} — Dark Chat" />
+  <title>${safeTitle} — ديجيتال شات</title>
+  <meta property="og:title" content="${safeTitle} — ديجيتال شات" />
   <meta property="og:description" content="${safeDesc}" />
   <meta property="og:type" content="website" />
   <style>
@@ -105,12 +105,12 @@ function renderInviteLandingHtml({ targetType, code, title, description, memberC
 </head>
 <body>
   <main class="card">
-    <div class="avatar">DC</div>
+    <div class="avatar">د</div>
     <div class="badge">${typeLabel}</div>
     <h1>${safeTitle}</h1>
     <p>${safeDesc}</p>
     ${countBadge}
-    <a class="btn" href="${deepLink}">انضم في Dark Chat</a>
+    <a class="btn" href="${deepLink}">انضم في ديجيتال شات</a>
     <button class="btn-ghost" type="button" onclick="copyInvite()">نسخ رابط الدعوة</button>
     <div class="code-box" id="inviteUrl">${fullUrl}</div>
     <p style="margin-top:12px;font-size:12px;">أو أدخل الرمز داخل التطبيق: <strong>${safeCode}</strong></p>

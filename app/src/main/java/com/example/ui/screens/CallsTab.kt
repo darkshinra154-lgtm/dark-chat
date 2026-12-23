@@ -166,12 +166,12 @@ fun CallsTab(
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isAr) "روابط مكالمات LiveKit" else "LiveKit Call Links",
+                            text = if (isAr) "إنشاء رابط مكالمة" else "Create call link",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (isAr) "أنشئ وشارك غرفة صوتية أو مرئية موقّعة" else "Create & share a signed audio/video room",
+                            text = if (isAr) "أنشئ وشارك رابط مكالمة صوتية أو مرئية" else "Share a link for your audio or video call",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -186,7 +186,7 @@ fun CallsTab(
                                     type = "text/plain"
                                     putExtra(
                                         Intent.EXTRA_TEXT,
-                                        if (isAr) "انضم لمكالمتي على Dark Chat — غرفة: $room" else "Join my Dark Chat call — room: $room"
+                                        if (isAr) "انضم لمكالمتي على ديجيتال شات — غرفة: $room" else "Join my Digital Chat call — room: $room"
                                     )
                                 }
                                 runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة رابط المكالمة" else "Share call link")) }
@@ -421,7 +421,7 @@ fun CallsTab(
                     OutlinedTextField(
                         value = roomDraft,
                         onValueChange = { roomDraft = it },
-                        label = { Text(if (isAr) "اسم غرفة LiveKit (اختياري)" else "LiveKit room name (optional)") },
+                        label = { Text(if (isAr) "اسم غرفة المكالمة (اختياري)" else "Call room name (optional)") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()

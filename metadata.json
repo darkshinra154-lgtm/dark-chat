@@ -1,6 +1,6 @@
 {
-  "name": "Dark Chat",
-  "description": "Dark Chat messaging app with Arabic RTL & English LTR, self-hosted Node.js JSON server (Termux-ready), Brevo OTP/reset emails, LiveKit call tokens & signaling, real media uploads, voice messages, view-once, groups, events, channels, communities, statuses, linked devices, and admin moderation.",
+  "name": "ديجيتال شات",
+  "description": "تطبيق ديجيتال شات للمراسلة الفورية والمكالمات الصوتية والمرئية والمجموعات والقنوات والمجتمعات والحالات مع مساعد ذكي مدمج ودعم لغات العالم.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

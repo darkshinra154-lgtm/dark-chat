@@ -10,6 +10,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.AuthSession
 import com.example.core.ServerApiClient
 import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.ChatFontScale
+import com.example.ui.theme.ChatWallpaperStyle
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -29,11 +31,20 @@ class PreferencesRepository(private val context: Context) {
         val AUTH_USER_ID = stringPreferencesKey("auth_user_id")
         val AUTH_EMAIL = stringPreferencesKey("auth_email")
         val AUTH_IS_ADMIN = booleanPreferencesKey("auth_is_admin")
+        val AUTH_IS_OWNER = booleanPreferencesKey("auth_is_owner")
         val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
         val LOCKED_CHAT_IDS = stringPreferencesKey("locked_chat_ids")
         val AI_ENABLED = booleanPreferencesKey("ai_enabled")
         val KEEP_CHATS_ARCHIVED = booleanPreferencesKey("keep_chats_archived")
         val LAST_SYNC_TS = stringPreferencesKey("last_sync_ts")
+        val CHAT_FONT_SCALE = stringPreferencesKey("chat_font_scale")
+        val CHAT_WALLPAPER_STYLE = stringPreferencesKey("chat_wallpaper_style")
+        val ENTER_IS_SEND = booleanPreferencesKey("enter_is_send")
+        val MEDIA_AUTO_DOWNLOAD = stringPreferencesKey("media_auto_download")
+        val MSG_NOTIF_ENABLED = booleanPreferencesKey("msg_notif_enabled")
+        val GROUP_NOTIF_ENABLED = booleanPreferencesKey("group_notif_enabled")
+        val CALL_NOTIF_ENABLED = booleanPreferencesKey("call_notif_enabled")
+        val NOTIF_VIBRATE = booleanPreferencesKey("notif_vibrate")
     }
 
     val themeMode: Flow<ThemeMode> = context.darkChatDataStore.data.map { prefs ->
@@ -42,8 +53,41 @@ class PreferencesRepository(private val context: Context) {
     }
 
     val language: Flow<AppLanguage> = context.darkChatDataStore.data.map { prefs ->
-        val raw = prefs[Keys.LANGUAGE] ?: AppLanguage.AR.name
-        AppLanguage.entries.firstOrNull { it.name == raw } ?: AppLanguage.AR
+        AppLanguage.fromStored(prefs[Keys.LANGUAGE])
+    }
+
+    val chatFontScale: Flow<ChatFontScale> = context.darkChatDataStore.data.map { prefs ->
+        val raw = prefs[Keys.CHAT_FONT_SCALE] ?: ChatFontScale.MEDIUM.name
+        ChatFontScale.entries.firstOrNull { it.name == raw } ?: ChatFontScale.MEDIUM
+    }
+
+    val chatWallpaperStyle: Flow<ChatWallpaperStyle> = context.darkChatDataStore.data.map { prefs ->
+        val raw = prefs[Keys.CHAT_WALLPAPER_STYLE] ?: ChatWallpaperStyle.DEFAULT.name
+        ChatWallpaperStyle.entries.firstOrNull { it.name == raw } ?: ChatWallpaperStyle.DEFAULT
+    }
+
+    val enterIsSend: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.ENTER_IS_SEND] ?: false
+    }
+
+    val mediaAutoDownload: Flow<String> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.MEDIA_AUTO_DOWNLOAD] ?: "wifi"
+    }
+
+    val msgNotifEnabled: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.MSG_NOTIF_ENABLED] ?: true
+    }
+
+    val groupNotifEnabled: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.GROUP_NOTIF_ENABLED] ?: true
+    }
+
+    val callNotifEnabled: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.CALL_NOTIF_ENABLED] ?: true
+    }
+
+    val notifVibrate: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.NOTIF_VIBRATE] ?: true
     }
 
     val guestModeActive: Flow<Boolean> = context.darkChatDataStore.data.map { prefs ->
@@ -72,7 +116,8 @@ class PreferencesRepository(private val context: Context) {
             token = prefs[Keys.AUTH_TOKEN].orEmpty(),
             userId = prefs[Keys.AUTH_USER_ID].orEmpty(),
             email = prefs[Keys.AUTH_EMAIL].orEmpty(),
-            isAdmin = prefs[Keys.AUTH_IS_ADMIN] ?: false
+            isAdmin = prefs[Keys.AUTH_IS_ADMIN] ?: false,
+            isOwner = prefs[Keys.AUTH_IS_OWNER] ?: false
         )
     }
 
@@ -102,6 +147,47 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setLanguage(lang: AppLanguage) {
         context.darkChatDataStore.edit { it[Keys.LANGUAGE] = lang.name }
+    }
+
+    suspend fun setChatFontScale(scale: ChatFontScale) {
+        context.darkChatDataStore.edit { it[Keys.CHAT_FONT_SCALE] = scale.name }
+    }
+
+    suspend fun setChatWallpaperStyle(style: ChatWallpaperStyle) {
+        context.darkChatDataStore.edit { it[Keys.CHAT_WALLPAPER_STYLE] = style.name }
+    }
+
+    suspend fun setEnterIsSend(enabled: Boolean) {
+        context.darkChatDataStore.edit { it[Keys.ENTER_IS_SEND] = enabled }
+    }
+
+    suspend fun setMediaAutoDownload(mode: String) {
+        context.darkChatDataStore.edit { it[Keys.MEDIA_AUTO_DOWNLOAD] = mode }
+    }
+
+    suspend fun setMsgNotifEnabled(enabled: Boolean) {
+        context.darkChatDataStore.edit { it[Keys.MSG_NOTIF_ENABLED] = enabled }
+    }
+
+    suspend fun setGroupNotifEnabled(enabled: Boolean) {
+        context.darkChatDataStore.edit { it[Keys.GROUP_NOTIF_ENABLED] = enabled }
+    }
+
+    suspend fun setCallNotifEnabled(enabled: Boolean) {
+        context.darkChatDataStore.edit { it[Keys.CALL_NOTIF_ENABLED] = enabled }
+    }
+
+    suspend fun setNotifVibrate(enabled: Boolean) {
+        context.darkChatDataStore.edit { it[Keys.NOTIF_VIBRATE] = enabled }
+    }
+
+    suspend fun resetNotificationSettings() {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.MSG_NOTIF_ENABLED] = true
+            prefs[Keys.GROUP_NOTIF_ENABLED] = true
+            prefs[Keys.CALL_NOTIF_ENABLED] = true
+            prefs[Keys.NOTIF_VIBRATE] = true
+        }
     }
 
     suspend fun setGuestMode(active: Boolean, displayName: String? = null) {
@@ -139,6 +225,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.AUTH_USER_ID] = session.userId
             prefs[Keys.AUTH_EMAIL] = session.email
             prefs[Keys.AUTH_IS_ADMIN] = session.isAdmin
+            prefs[Keys.AUTH_IS_OWNER] = session.isOwner
         }
     }
 
@@ -148,6 +235,7 @@ class PreferencesRepository(private val context: Context) {
             prefs.remove(Keys.AUTH_USER_ID)
             prefs.remove(Keys.AUTH_EMAIL)
             prefs.remove(Keys.AUTH_IS_ADMIN)
+            prefs.remove(Keys.AUTH_IS_OWNER)
         }
     }
 

@@ -192,21 +192,21 @@ fun ActiveCallOverlay(
     val hasRemoteVideo = remoteVideoParticipants.isNotEmpty()
 
     val statusText = when {
-        call.isConnecting -> if (isAr) "جارٍ إنشاء غرفة LiveKit..." else "Preparing LiveKit room..."
-        lkState.connectionState == LiveKitConnectionState.CONNECTING -> if (isAr) "جارٍ الاتصال الصوتي والمرئي..." else "Connecting media..."
+        call.isConnecting -> if (isAr) "جارٍ الاتصال..." else "Calling..."
+        lkState.connectionState == LiveKitConnectionState.CONNECTING -> if (isAr) "جارٍ الاتصال..." else "Connecting..."
         lkState.connectionState == LiveKitConnectionState.RECONNECTING -> if (isAr) "جارٍ إعادة الاتصال..." else "Reconnecting..."
         lkState.connectionState == LiveKitConnectionState.CONNECTED -> {
             val count = lkState.remoteParticipants.size + 1
             if (call.callType == "video") {
-                if (isAr) "فيديو مباشر ($count) • $timerText" else "Live Video ($count) • $timerText"
+                if (isAr) "مكالمة فيديو ($count) • $timerText" else "Video Call ($count) • $timerText"
             } else {
-                if (isAr) "صوت مباشر ($count) • $timerText" else "Live Voice ($count) • $timerText"
+                if (isAr) "مكالمة صوتية ($count) • $timerText" else "Voice Call ($count) • $timerText"
             }
         }
         lkState.connectionState == LiveKitConnectionState.FAILED ->
-            if (isAr) "فشل الاتصال بـ LiveKit" else "LiveKit connection failed"
-        !call.isLiveKitReady -> if (isAr) "سُجلت المكالمة • LiveKit غير مُفعّل" else "Call logged • LiveKit not configured"
-        else -> if (isAr) "جاهز للاتصال • $timerText" else "Ready • $timerText"
+            if (isAr) "تعذّر الاتصال بالمكالمة" else "Connection failed"
+        !call.isLiveKitReady -> if (isAr) "المكالمة غير متاحة حالياً" else "Call unavailable right now"
+        else -> if (isAr) "رنين... • $timerText" else "Ringing... • $timerText"
     }
 
     val statusColor = when (lkState.connectionState) {
@@ -318,9 +318,9 @@ fun ActiveCallOverlay(
                             )
                             Text(
                                 text = if (lkState.connectionState == LiveKitConnectionState.CONNECTED) {
-                                    if (isAr) "LiveKit مباشر" else "LiveKit Live"
+                                    if (isAr) "مباشر • محمي" else "Connected • Protected"
                                 } else {
-                                    if (isAr) "مشفر • LiveKit" else "Encrypted • LiveKit"
+                                    if (isAr) "محمي بالكامل" else "Protected Call"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFE9EDEF)
@@ -354,8 +354,8 @@ fun ActiveCallOverlay(
                                     type = "text/plain"
                                     putExtra(
                                         Intent.EXTRA_TEXT,
-                                        if (isAr) "انضم لمكالمتي على Dark Chat — غرفة LiveKit: $roomText"
-                                        else "Join my Dark Chat LiveKit call — room: $roomText"
+                                        if (isAr) "انضم لمكالمتي على ديجيتال شات — رمز الغرفة: $roomText"
+                                        else "Join my Digital Chat call — room: $roomText"
                                     )
                                 }
                                 runCatching {
@@ -505,7 +505,7 @@ fun ActiveCallOverlay(
 
             // Bottom area: expandable room info + floating 5/6-button WhatsApp call dock
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                AnimatedVisibility(visible = showTokenDetails && call.isLiveKitReady) {
+                AnimatedVisibility(visible = showTokenDetails && call.roomName.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = Color(0xFF1A252C).copy(alpha = 0.94f),
@@ -514,7 +514,7 @@ fun ActiveCallOverlay(
                         Column(
                             modifier = Modifier.padding(14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -522,46 +522,23 @@ fun ActiveCallOverlay(
                             ) {
                                 Icon(Icons.Outlined.Info, contentDescription = null, tint = Color(0xFF21C063), modifier = Modifier.size(16.dp))
                                 Text(
-                                    text = call.roomName,
-                                    fontFamily = JetBrainsMonoFamily,
+                                    text = if (isAr) "غرفة المكالمة: ${call.roomName}" else "Call Room: ${call.roomName}",
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
-                            Text(
-                                text = call.liveKitUrl,
-                                fontFamily = JetBrainsMonoFamily,
-                                color = Color(0xFF9EB0BA),
-                                style = MaterialTheme.typography.labelSmall,
-                                textAlign = TextAlign.Center
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cb.setPrimaryClip(ClipData.newPlainText("LiveKit Room", call.roomName))
-                                        Toast.makeText(context, if (isAr) "تم نسخ اسم الغرفة" else "Room copied", Toast.LENGTH_SHORT).show()
-                                    },
-                                    shape = RoundedCornerShape(999.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE9EDEF))
-                                ) {
-                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (isAr) "نسخ الغرفة" else "Copy Room", style = MaterialTheme.typography.labelSmall)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cb.setPrimaryClip(ClipData.newPlainText("LiveKit Token", call.liveKitToken))
-                                        Toast.makeText(context, if (isAr) "تم نسخ التوكن" else "Token copied", Toast.LENGTH_SHORT).show()
-                                    },
-                                    shape = RoundedCornerShape(999.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF21C063))
-                                ) {
-                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (isAr) "نسخ التوكن" else "Copy Token", style = MaterialTheme.typography.labelSmall)
-                                }
+                            OutlinedButton(
+                                onClick = {
+                                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cb.setPrimaryClip(ClipData.newPlainText("Call Room", call.roomName))
+                                    Toast.makeText(context, if (isAr) "تم نسخ رمز الغرفة" else "Room copied", Toast.LENGTH_SHORT).show()
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE9EDEF))
+                            ) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isAr) "نسخ رمز الغرفة" else "Copy Room", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }

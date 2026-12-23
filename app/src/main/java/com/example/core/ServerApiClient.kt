@@ -64,7 +64,8 @@ data class AuthSession(
     val token: String = "",
     val userId: String = "",
     val email: String = "",
-    val isAdmin: Boolean = false
+    val isAdmin: Boolean = false,
+    val isOwner: Boolean = false
 ) {
     val isAuthenticated: Boolean get() = token.isNotBlank() && userId.isNotBlank()
 }
@@ -157,6 +158,7 @@ class ServerApiClient(
     val currentUserId: String get() = _session.value.userId
     val currentEmail: String get() = _session.value.email
     val isAdmin: Boolean get() = _session.value.isAdmin
+    val isOwner: Boolean get() = _session.value.isOwner
 
     fun updateBaseUrl(rawUrl: String): String {
         val clean = normalizeServerUrl(rawUrl)

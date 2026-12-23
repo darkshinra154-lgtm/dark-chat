@@ -376,6 +376,35 @@ async function runTests() {
     assert.strictEqual(ownerDeleteCh.status, 200);
     const ownerSelfDeleteDenied = await req("DELETE", `/api/admin/users/${ownerReg.data.user.userId}`, { token: ownerToken });
     assert.strictEqual(ownerSelfDeleteDenied.status, 403);
+
+    // Owner Console web app + management APIs
+    const adminPage = await fetch(`${base}/admin`);
+    assert.strictEqual(adminPage.status, 200);
+    const adminHtml = await adminPage.text();
+    assert.ok(adminHtml.includes("لوحة تحكم المالك"));
+    const ovDenied = await req("GET", "/api/admin/overview", { token: bobToken });
+    assert.strictEqual(ovDenied.status, 403);
+    const ovOk = await req("GET", "/api/admin/overview", { token: ownerToken });
+    assert.strictEqual(ovOk.status, 200);
+    assert.ok(ovOk.data.counts.users >= 3);
+    const grpList = await req("GET", "/api/admin/groups", { token: ownerToken });
+    assert.strictEqual(grpList.status, 200);
+    assert.ok(grpList.data.items.some((g) => g.id === convId));
+    const chList = await req("GET", "/api/admin/channels", { token: ownerToken });
+    assert.strictEqual(chList.status, 200);
+    const dmOwnerToBob = await req("POST", `/api/admin/users/${bobUid}/message`, {
+      token: ownerToken,
+      body: { body: "مرحبا من إدارة ديجيتال شات" },
+    });
+    assert.strictEqual(dmOwnerToBob.status, 201);
+    assert.ok(dmOwnerToBob.data.conversationId);
+    const bcastRes = await req("POST", "/api/admin/broadcast", {
+      token: ownerToken,
+      body: { target: "users", body: "تحديث رسمي" },
+    });
+    assert.strictEqual(bcastRes.status, 200);
+    assert.ok(bcastRes.data.deliveredUsers >= 1);
+
     const ownerDeleteBob = await req("DELETE", `/api/admin/users/${bobUid}`, { token: ownerToken });
     assert.strictEqual(ownerDeleteBob.status, 200);
 

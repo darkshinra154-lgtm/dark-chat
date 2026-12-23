@@ -241,7 +241,8 @@ fun ChatDetailScreen(
     onVoiceChatAction: suspend (String) -> Result<VoiceChatState?> = { Result.failure(Exception("Unavailable")) },
     onJoinVoiceChatRoom: (String) -> Unit = { onStartVoiceCall() },
     onSummarizeChat: suspend () -> Result<String> = { Result.failure(Exception("Unavailable")) },
-    onOpenStickers: (() -> Unit)? = null
+    onOpenStickers: (() -> Unit)? = null,
+    enterIsSend: Boolean = false
 ) {
     BackHandler { onBack() }
 
@@ -1337,7 +1338,24 @@ fun ChatDetailScreen(
                                         }
                                         BasicTextField(
                                             value = composerText,
-                                            onValueChange = { composerText = it },
+                                            onValueChange = { next ->
+                                                if (enterIsSend && next.endsWith("\n") && next.length == composerText.length + 1) {
+                                                    val text = composerText.trim()
+                                                    if (text.isNotEmpty()) {
+                                                        val edit = editingMessage
+                                                        if (edit != null) {
+                                                            onEditMessage(edit.id, text)
+                                                            editingMessage = null
+                                                        } else {
+                                                            onSendMessage(text, "text", replyingTo?.id, replyingTo?.body?.take(120))
+                                                            replyingTo = null
+                                                        }
+                                                        composerText = ""
+                                                    }
+                                                } else {
+                                                    composerText = next
+                                                }
+                                            },
                                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                                 color = MaterialTheme.colorScheme.onSurface
                                             ),

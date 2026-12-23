@@ -673,10 +673,10 @@ fun GuestWorkspaceScreen(
                             }
                         }
                         val cloudItems = listOf(
-                            Triple(Icons.Outlined.ChatBubbleOutline, strings.tabChats, if (isArabic) "محادثات فورية ومجموعات برموز دعوة وتصويت حي عبر خادم Node.js" else "Real-time chats, invite-code groups, and polls via Node.js server"),
+                            Triple(Icons.Outlined.ChatBubbleOutline, strings.tabChats, if (isArabic) "محادثات فورية ومجموعات بروابط دعوة وتصويت حي" else "Instant chats, invite-link groups, and live polls"),
                             Triple(Icons.Outlined.AutoStories, strings.tabUpdates, if (isArabic) "حالات 24 ساعة وقنوات بث عامة موثّقة" else "24-hour statuses and verified public broadcast channels"),
                             Triple(Icons.Outlined.Diversity3, strings.tabCommunities, if (isArabic) "مجتمعات مترابطة وإعلانات مركزية ومجموعات مرتبطة" else "Connected communities with announcements and linked groups"),
-                            Triple(Icons.Outlined.Call, strings.tabCalls, if (isArabic) "سجل مكالمات محفوظ في ملفات JSON على الخادم" else "Synced call history stored in JSON files on your server")
+                            Triple(Icons.Outlined.Call, strings.tabCalls, if (isArabic) "مكالمات صوتية ومرئية عالية الجودة مع سجل متكامل" else "HD voice and video calls with synced history")
                         )
                         items(cloudItems) { (icon, title, desc) ->
                             Surface(
@@ -926,21 +926,18 @@ fun GuestWorkspaceScreen(
             title = { Text(strings.authDiagnosticsTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Server: $serverUrl", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
-                    Text("Package: ${context.packageName}", style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMonoFamily)
-                    HorizontalDivider()
                     Text(
-                        text = if (isArabic) "وضع الضيف محلي بالكامل ويعمل بدون اتصال بالخادم."
-                        else "Guest mode is 100% local and works offline.",
+                        text = if (isArabic) "وضع الضيف محلي بالكامل ويعمل بدون اتصال."
+                        else "Guest mode is local and works offline.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val report = "Server: $serverUrl\nPackage: ${context.packageName}\nMode: Offline Guest"
+                    val report = "${strings.appName} — Local Guest Mode"
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Diagnostics", report))
+                    cb.setPrimaryClip(ClipData.newPlainText(strings.appName, report))
                     Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
                 }) { Text(strings.copyBtn) }
             },

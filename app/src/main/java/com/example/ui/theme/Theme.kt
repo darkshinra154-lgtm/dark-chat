@@ -4,6 +4,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -14,7 +15,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 
 @Immutable
@@ -130,12 +133,138 @@ val DarkChatShapes = Shapes(
 )
 
 enum class ThemeMode { DARK, LIGHT, SYSTEM }
-enum class AppLanguage(val code: String) { AR("ar"), EN("en") }
+
+enum class ChatFontScale(val factor: Float) {
+    SMALL(0.90f),
+    MEDIUM(1.0f),
+    LARGE(1.14f)
+}
+
+enum class ChatWallpaperStyle {
+    DEFAULT,
+    EMERALD,
+    MIDNIGHT,
+    OCEAN,
+    WARM,
+    MINIMAL
+}
+
+enum class AppLanguage(
+    val code: String,
+    val nativeName: String,
+    val englishName: String,
+    val flag: String,
+    val isRtl: Boolean = false
+) {
+    AR("ar", "العربية", "Arabic", "🇸🇦", true),
+    EN("en", "English", "English", "🇺🇸", false),
+    FR("fr", "Français", "French", "🇫🇷", false),
+    ES("es", "Español", "Spanish", "🇪🇸", false),
+    DE("de", "Deutsch", "German", "🇩🇪", false),
+    TR("tr", "Türkçe", "Turkish", "🇹🇷", false),
+    PT("pt", "Português", "Portuguese", "🇧🇷", false),
+    IT("it", "Italiano", "Italian", "🇮🇹", false),
+    RU("ru", "Русский", "Russian", "🇷🇺", false),
+    ZH_CN("zh-CN", "简体中文", "Chinese (Simplified)", "🇨🇳", false),
+    ZH_TW("zh-TW", "繁體中文", "Chinese (Traditional)", "🇹🇼", false),
+    JA("ja", "日本語", "Japanese", "🇯🇵", false),
+    KO("ko", "한국어", "Korean", "🇰🇷", false),
+    HI("hi", "हिन्दी", "Hindi", "🇮🇳", false),
+    UR("ur", "اردو", "Urdu", "🇵🇰", true),
+    FA("fa", "فارسی", "Persian", "🇮🇷", true),
+    HE("he", "עברית", "Hebrew", "🇮🇱", true),
+    ID("id", "Bahasa Indonesia", "Indonesian", "🇮🇩", false),
+    MS("ms", "Bahasa Melayu", "Malay", "🇲🇾", false),
+    BN("bn", "বাংলা", "Bengali", "🇧🇩", false),
+    NL("nl", "Nederlands", "Dutch", "🇳🇱", false),
+    PL("pl", "Polski", "Polish", "🇵🇱", false),
+    UK("uk", "Українська", "Ukrainian", "🇺🇦", false),
+    SV("sv", "Svenska", "Swedish", "🇸🇪", false),
+    NO("no", "Norsk", "Norwegian", "🇳🇴", false),
+    DA("da", "Dansk", "Danish", "🇩🇰", false),
+    FI("fi", "Suomi", "Finnish", "🇫🇮", false),
+    EL("el", "Ελληνικά", "Greek", "🇬🇷", false),
+    TH("th", "ไทย", "Thai", "🇹🇭", false),
+    VI("vi", "Tiếng Việt", "Vietnamese", "🇻🇳", false),
+    SW("sw", "Kiswahili", "Swahili", "🇰🇪", false),
+    TL("tl", "Filipino", "Filipino", "🇵🇭", false),
+    CS("cs", "Čeština", "Czech", "🇨🇿", false),
+    RO("ro", "Română", "Romanian", "🇷🇴", false),
+    HU("hu", "Magyar", "Hungarian", "🇭🇺", false),
+    CA("ca", "Català", "Catalan", "🇪🇸", false),
+    HR("hr", "Hrvatski", "Croatian", "🇭🇷", false),
+    SR("sr", "Српски", "Serbian", "🇷🇸", false),
+    SK("sk", "Slovenčina", "Slovak", "🇸🇰", false),
+    BG("bg", "Български", "Bulgarian", "🇧🇬", false),
+    SQ("sq", "Shqip", "Albanian", "🇦🇱", false),
+    KU("ku", "کوردی", "Kurdish (Sorani)", "🇮🇶", true),
+    PS("ps", "پښتو", "Pashto", "🇦🇫", true),
+    AM("am", "አማርኛ", "Amharic", "🇪🇹", false),
+    HA("ha", "Hausa", "Hausa", "🇳🇬", false),
+    SO("so", "Soomaali", "Somali", "🇸🇴", false),
+    AZ("az", "Azərbaycanca", "Azerbaijani", "🇦🇿", false),
+    KA("ka", "ქართული", "Georgian", "🇬🇪", false),
+    UZ("uz", "Oʻzbekcha", "Uzbek", "🇺🇿", false),
+    KK("kk", "Қазақша", "Kazakh", "🇰🇿", false),
+    TA("ta", "தமிழ்", "Tamil", "🇮🇳", false),
+    TE("te", "తెలుగు", "Telugu", "🇮🇳", false),
+    MR("mr", "मराठी", "Marathi", "🇮🇳", false),
+    GU("gu", "ગુજરાતી", "Gujarati", "🇮🇳", false),
+    PA("pa", "ਪੰਜਾਬੀ", "Punjabi", "🇮🇳", false),
+    MY("my", "မြန်မာ", "Burmese", "🇲🇲", false),
+    KM("km", "ខ្មែរ", "Khmer", "🇰🇭", false),
+    LO("lo", "ລາວ", "Lao", "🇱🇦", false),
+    NE("ne", "नेपाली", "Nepali", "🇳🇵", false),
+    SI("si", "සිංහල", "Sinhala", "🇱🇰", false),
+    ET("et", "Eesti", "Estonian", "🇪🇪", false),
+    LV("lv", "Latviešu", "Latvian", "🇱🇻", false),
+    LT("lt", "Lietuvių", "Lithuanian", "🇱🇹", false),
+    SL("sl", "Slovenščina", "Slovenian", "🇸🇮", false),
+    IS("is", "Íslenska", "Icelandic", "🇮🇸", false),
+    AF("af", "Afrikaans", "Afrikaans", "🇿🇦", false),
+    GA("ga", "Gaeilge", "Irish", "🇮🇪", false),
+    CY("cy", "Cymraeg", "Welsh", "🏴", false),
+    MT("mt", "Malti", "Maltese", "🇲🇹", false),
+    EU("eu", "Euskara", "Basque", "🇪🇸", false),
+    GL("gl", "Galego", "Galician", "🇪🇸", false),
+    HY("hy", "Հայերեն", "Armenian", "🇦🇲", false),
+    MN("mn", "Монгол", "Mongolian", "🇲🇳", false),
+    YO("yo", "Yorùbá", "Yoruba", "🇳🇬", false),
+    IG("ig", "Igbo", "Igbo", "🇳🇬", false),
+    ZU("zu", "isiZulu", "Zulu", "🇿🇦", false);
+
+    companion object {
+        fun fromStored(raw: String?): AppLanguage {
+            if (raw.isNullOrBlank()) return AR
+            return entries.firstOrNull { it.name.equals(raw, true) || it.code.equals(raw, true) } ?: AR
+        }
+    }
+}
+
+private fun scaleTextUnit(unit: TextUnit, factor: Float): TextUnit =
+    if (unit.isSp) unit * factor else unit
+
+private fun TextStyle.scaled(factor: Float): TextStyle =
+    if (factor == 1f) this else copy(
+        fontSize = scaleTextUnit(fontSize, factor),
+        lineHeight = scaleTextUnit(lineHeight, factor)
+    )
+
+private fun Typography.scaled(factor: Float): Typography =
+    if (factor == 1f) this else copy(
+        bodyLarge = bodyLarge.scaled(factor),
+        bodyMedium = bodyMedium.scaled(factor),
+        bodySmall = bodySmall.scaled(factor),
+        titleMedium = titleMedium.scaled(factor),
+        labelLarge = labelLarge.scaled(factor)
+    )
 
 @Composable
 fun DarkChatTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
     language: AppLanguage = AppLanguage.AR,
+    fontScale: ChatFontScale = ChatFontScale.MEDIUM,
+    wallpaperStyle: ChatWallpaperStyle = ChatWallpaperStyle.DEFAULT,
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
@@ -144,6 +273,22 @@ fun DarkChatTheme(
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     val colorScheme = if (isDark) WhatsAppDarkColorScheme else WhatsAppLightColorScheme
+
+    val (canvasTop, canvasBottom, doodle) = when (wallpaperStyle) {
+        ChatWallpaperStyle.DEFAULT -> if (isDark) Triple(ChatWallpaperDark, Color(0xFF0E151A), ChatWallpaperDoodleDark)
+            else Triple(ChatWallpaperLight, ChatWallpaperLight, ChatWallpaperDoodleLight)
+        ChatWallpaperStyle.EMERALD -> if (isDark) Triple(Color(0xFF082722), Color(0xFF061A17), Color(0xFF144D43).copy(alpha = 0.25f))
+            else Triple(Color(0xFFD7EFE8), Color(0xFFC2E5DA), Color(0xFF00A884).copy(alpha = 0.14f))
+        ChatWallpaperStyle.MIDNIGHT -> if (isDark) Triple(Color(0xFF0B1020), Color(0xFF070B16), Color(0xFF283A73).copy(alpha = 0.22f))
+            else Triple(Color(0xFFDDE3F7), Color(0xFFCBD4F2), Color(0xFF3E52A8).copy(alpha = 0.13f))
+        ChatWallpaperStyle.OCEAN -> if (isDark) Triple(Color(0xFF071E2A), Color(0xFF04141D), Color(0xFF155E75).copy(alpha = 0.24f))
+            else Triple(Color(0xFFD6EEF5), Color(0xFFC0E4EF), Color(0xFF0284C7).copy(alpha = 0.14f))
+        ChatWallpaperStyle.WARM -> if (isDark) Triple(Color(0xFF211712), Color(0xFF170F0C), Color(0xFF8C5331).copy(alpha = 0.22f))
+            else Triple(Color(0xFFF5ECE3), Color(0xFFECDFD1), Color(0xFFB4690E).copy(alpha = 0.13f))
+        ChatWallpaperStyle.MINIMAL -> if (isDark) Triple(ObsidianBg, ObsidianBg, Color.Transparent)
+            else Triple(Color(0xFFF2F4F5), Color(0xFFF2F4F5), Color.Transparent)
+    }
+
     val extras = if (isDark) {
         DarkChatColors(
             sentBubble = SentBubbleDark,
@@ -156,9 +301,9 @@ fun DarkChatTheme(
             warning = SignalAmber,
             verifiedBadge = SignalEmeraldBright,
             readTickBlue = ReadReceiptBlue,
-            chatCanvasTop = ChatWallpaperDark,
-            chatCanvasBottom = Color(0xFF0E151A),
-            wallpaperDoodle = ChatWallpaperDoodleDark,
+            chatCanvasTop = canvasTop,
+            chatCanvasBottom = canvasBottom,
+            wallpaperDoodle = doodle,
             topBarContainer = ObsidianSurface,
             divider = ObsidianDivider,
             sectionGap = ObsidianSectionGap,
@@ -177,9 +322,9 @@ fun DarkChatTheme(
             warning = Color(0xFFB4690E),
             verifiedBadge = ForestEmerald,
             readTickBlue = ReadReceiptBlue,
-            chatCanvasTop = ChatWallpaperLight,
-            chatCanvasBottom = ChatWallpaperLight,
-            wallpaperDoodle = ChatWallpaperDoodleLight,
+            chatCanvasTop = canvasTop,
+            chatCanvasBottom = canvasBottom,
+            wallpaperDoodle = doodle,
             topBarContainer = AlabasterSurface,
             divider = AlabasterDivider,
             sectionGap = AlabasterSectionGap,
@@ -188,8 +333,9 @@ fun DarkChatTheme(
         )
     }
     val context = LocalContext.current
-    val typography = remember(context) { resolveDarkChatTypography(context) }
-    val layoutDirection = if (language == AppLanguage.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val baseTypography = remember(context) { resolveDarkChatTypography(context) }
+    val typography = remember(baseTypography, fontScale) { baseTypography.scaled(fontScale.factor) }
+    val layoutDirection = if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     CompositionLocalProvider(
         LocalDarkChatColors provides extras,

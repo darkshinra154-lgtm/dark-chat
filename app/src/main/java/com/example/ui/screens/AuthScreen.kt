@@ -30,8 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonOutline
@@ -106,13 +104,14 @@ fun AuthScreen(
     themeMode: ThemeMode,
     onChangeServerUrl: (String) -> Unit,
     onToggleLanguage: () -> Unit,
+    onSetLanguage: (AppLanguage) -> Unit = { onToggleLanguage() },
     onToggleTheme: () -> Unit,
     onContinueAsLocalGuest: (String) -> Unit,
     onAuthSuccess: (AuthSession) -> Unit
 ) {
     val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
-    val isAr = language == AppLanguage.AR
+    val isAr = language.isRtl
 
     var activeTab by remember { mutableStateOf(AuthTab.PASSWORD) }
     var isRegisterMode by remember { mutableStateOf(false) }
@@ -129,8 +128,7 @@ fun AuthScreen(
 
     var health by remember { mutableStateOf<ServerHealth?>(null) }
     var checkingHealth by remember { mutableStateOf(false) }
-    var showServerDialog by remember { mutableStateOf(false) }
-    var showAdminClaimDialog by remember { mutableStateOf(false) }
+    var showLanguagePicker by remember { mutableStateOf(false) }
 
     fun refreshHealth(targetUrl: String = serverUrl) {
         scope.launch {
@@ -189,25 +187,15 @@ fun AuthScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
-                    onClick = onToggleLanguage,
+                    onClick = { showLanguagePicker = true },
                     modifier = Modifier.testTag("auth_language_toggle")
                 ) {
                     Icon(Icons.Rounded.Language, contentDescription = strings.languageLabel, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (isAr) "English" else "العربية")
+                    Text("${language.flag} ${language.nativeName}")
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { showServerDialog = true },
-                        modifier = Modifier.testTag("auth_server_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Dns,
-                            contentDescription = if (isAr) "إعدادات الخادم" else "Server settings",
-                            tint = if (health?.ok == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                        )
-                    }
                     IconButton(
                         onClick = onToggleTheme,
                         modifier = Modifier.testTag("auth_theme_toggle")
@@ -241,15 +229,14 @@ fun AuthScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (isAr) "خادم Node.js خاص • قاعدة بيانات JSON • تحديثات لحظية"
-                    else "Self-hosted Node.js • JSON DB • Live SSE Sync",
+                    text = strings.tagline,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(10.dp))
 
-                // Live server status pill
+                // Subtle connection status indicator (no URL exposed)
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = if (health?.ok == true) {
@@ -258,7 +245,7 @@ fun AuthScreen(
                         MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
                     },
                     modifier = Modifier
-                        .clickable { showServerDialog = true }
+                        .clickable { refreshHealth(serverUrl) }
                         .testTag("auth_server_pill")
                 ) {
                     Row(
@@ -279,37 +266,13 @@ fun AuthScreen(
                         val h = health
                         Text(
                             text = when {
-                                checkingHealth -> if (isAr) "جارٍ فحص الخادم..." else "Checking server..."
-                                h != null && h.ok -> if (isAr) {
-                                    "متصل (${h.latencyMs}ms) • $serverUrl"
-                                } else {
-                                    "Online (${h.latencyMs}ms) • $serverUrl"
-                                }
-                                else -> if (isAr) {
-                                    "غير متصل • اضغط لضبط رابط الخادم"
-                                } else {
-                                    "Offline • Tap to configure server"
-                                }
+                                checkingHealth -> if (isAr) "جارٍ الاتصال..." else "Connecting..."
+                                h != null && h.ok -> if (isAr) "متصل وجاهز" else "Connected"
+                                else -> if (isAr) "لا يوجد اتصال • اضغط لإعادة المحاولة" else "Offline • Tap to retry"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                // One-time admin claim shortcut if server is online & no admin claimed yet
-                if (health?.ok == true && health?.hasAdmin == false) {
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(
-                        onClick = { showAdminClaimDialog = true },
-                        modifier = Modifier.testTag("claim_admin_button")
-                    ) {
-                        Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (isAr) "إعداد حساب المشرف لأول مرة" else "First-run: Claim Admin Account",
-                            style = MaterialTheme.typography.labelMedium
                         )
                     }
                 }
@@ -493,7 +456,7 @@ fun AuthScreen(
                                                 if (isRegisterMode) {
                                                     if (isAr) "إنشاء حساب والدخول" else "Create Account"
                                                 } else {
-                                                    if (isAr) "دخول إلى الخادم" else "Sign In"
+                                                    if (isAr) "تسجيل الدخول" else "Sign In"
                                                 }
                                             )
                                         }
@@ -506,18 +469,18 @@ fun AuthScreen(
 
                                     Text(
                                         text = if (isResetMode) {
-                                            if (isAr) "استعادة كلمة المرور عبر Brevo" else "Reset Password via Brevo"
+                                            if (isAr) "استعادة كلمة المرور" else "Reset Password"
                                         } else {
-                                            if (isAr) "الدخول برمز تحقق عبر Brevo" else "Email OTP via Server-side Brevo"
+                                            if (isAr) "الدخول برمز تحقق عبر البريد" else "Sign in with Email Code"
                                         },
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
                                         text = if (isAr) {
-                                            "مفاتيح Brevo محفوظة بأمان داخل server/.env على الخادم فقط ولا تُضمَّن داخل التطبيق."
+                                            "سنرسل رمز تحقق مكوّن من 6 أرقام إلى بريدك الإلكتروني."
                                         } else {
-                                            "Brevo API keys stay safely inside server/.env and are never packaged in the APK."
+                                            "We will send a 6-digit verification code to your email."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -528,7 +491,7 @@ fun AuthScreen(
                                             shape = RoundedCornerShape(999.dp),
                                             selected = !isResetMode,
                                             onClick = { isResetMode = false; otpSent = false; errorMsg = null },
-                                            label = { Text(if (isAr) "دخول بالرمز" else "OTP Login") }
+                                            label = { Text(if (isAr) "دخول بالرمز" else "Code Login") }
                                         )
                                         FilterChip(
                                             shape = RoundedCornerShape(999.dp),
@@ -536,25 +499,6 @@ fun AuthScreen(
                                             onClick = { isResetMode = true; otpSent = false; errorMsg = null },
                                             label = { Text(if (isAr) "نسيت كلمة المرور" else "Reset Password") }
                                         )
-                                    }
-
-                                    if (health?.ok == true && health?.brevoConfigured == false) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                text = if (isAr) {
-                                                    "لتفعيل OTP: أضف BREVO_API_KEY و BREVO_SENDER_EMAIL في server/.env ثم أعد تشغيل الخادم."
-                                                } else {
-                                                    "To enable OTP: set BREVO_API_KEY & BREVO_SENDER_EMAIL in server/.env and restart."
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.padding(10.dp)
-                                            )
-                                        }
                                     }
 
                                     OutlinedTextField(
@@ -680,7 +624,7 @@ fun AuthScreen(
                                             if (isLoading) {
                                                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                                             } else {
-                                                Text(if (isAr) "إرسال رمز التحقق عبر Brevo" else "Send Code via Brevo")
+                                                Text(if (isAr) "إرسال رمز التحقق" else "Send Verification Code")
                                             }
                                         }
                                     }
@@ -713,8 +657,8 @@ fun AuthScreen(
                                         Text(strings.guestEnterBtn)
                                     }
                                     Text(
-                                        text = if (isAr) "يعمل محلياً فوراً لملاحظاتك واستطلاعاتك حتى لو كان خادم Termux مغلقاً."
-                                        else "Works instantly offline for local notes & polls even while your Termux server is stopped.",
+                                        text = if (isAr) "يعمل محلياً على جهازك للملاحظات والاستطلاعات حتى بدون إنترنت."
+                                        else "Works offline on your device for local notes and polls.",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -724,19 +668,7 @@ fun AuthScreen(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
-
-                OutlinedButton(
-                    onClick = { showServerDialog = true },
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Icon(Icons.Outlined.Dns, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (isAr) "إعداد رابط خادم Node.js (Termux / سحابة)" else "Configure Node.js Server URL")
-                }
-
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
 
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -758,8 +690,7 @@ fun AuthScreen(
                             }
                         }
                         Text(
-                            text = if (isAr) "كلمات المرور مشفّرة بـ scrypt على الخادم ولا توجد أي مفاتيح سرية داخل التطبيق."
-                            else "Passwords are scrypt-hashed on your server; no private API keys live in the APK.",
+                            text = strings.authSecurityNote,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -770,170 +701,15 @@ fun AuthScreen(
         }
     }
 
-    if (showServerDialog) {
-        var urlDraft by remember(serverUrl) { mutableStateOf(serverUrl) }
-        var testStatus by remember { mutableStateOf<ServerHealth?>(health) }
-        var testing by remember { mutableStateOf(false) }
-
-        AlertDialog(
-            onDismissRequest = { showServerDialog = false },
-            shape = RoundedCornerShape(24.dp),
-            title = { Text(if (isAr) "رابط خادم Dark Chat" else "Dark Chat Server URL", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = urlDraft,
-                        onValueChange = { urlDraft = it },
-                        label = { Text("Server URL") },
-                        placeholder = { Text(ServerApiClient.DEFAULT_SERVER_URL) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("server_url_input")
-                    )
-                    Text(
-                        text = if (isAr) "اختصارات سريعة:" else "Quick presets:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            shape = RoundedCornerShape(999.dp),
-                            selected = urlDraft.trimEnd('/') == ServerApiClient.DEFAULT_SERVER_URL,
-                            onClick = { urlDraft = ServerApiClient.DEFAULT_SERVER_URL },
-                            label = { Text("Domain", style = MaterialTheme.typography.labelSmall) }
-                        )
-                        FilterChip(
-                            shape = RoundedCornerShape(999.dp),
-                            selected = urlDraft.trimEnd('/') == ServerApiClient.LOCAL_TERMUX_URL,
-                            onClick = { urlDraft = ServerApiClient.LOCAL_TERMUX_URL },
-                            label = { Text("Termux", style = MaterialTheme.typography.labelSmall) }
-                        )
-                        FilterChip(
-                            shape = RoundedCornerShape(999.dp),
-                            selected = urlDraft.trimEnd('/') == ServerApiClient.EMULATOR_SERVER_URL,
-                            onClick = { urlDraft = ServerApiClient.EMULATOR_SERVER_URL },
-                            label = { Text("Emulator", style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
-                    OutlinedButton(
-                        shape = RoundedCornerShape(999.dp),
-                        onClick = {
-                            testing = true
-                            scope.launch {
-                                val res = api.checkHealth(urlDraft)
-                                testStatus = res
-                                testing = false
-                            }
-                        },
-                        enabled = !testing,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (testing) "..." else if (isAr) "اختبار الاتصال" else "Test Connection")
-                    }
-                    testStatus?.let { st ->
-                        HorizontalDivider()
-                        if (st.ok) {
-                            Text(
-                                text = "OK • v${st.version} • ${st.storage} • ${st.latencyMs}ms\nBrevo: ${if (st.brevoConfigured) "Active (${st.brevoSenderName})" else "Off"}\nLiveKit: ${if (st.livekitConfigured) "Ready" else "Off"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = JetBrainsMonoFamily,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            Text(
-                                text = "Offline: ${st.errorMessage}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = JetBrainsMonoFamily,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                }
+    if (showLanguagePicker) {
+        WorldLanguagePickerDialog(
+            selected = language,
+            isRtl = language.isRtl,
+            onSelect = {
+                onSetLanguage(it)
+                showLanguagePicker = false
             },
-            confirmButton = {
-                Button(
-                    shape = RoundedCornerShape(999.dp),
-                    onClick = {
-                        val normalized = ServerApiClient.normalizeServerUrl(urlDraft)
-                        onChangeServerUrl(normalized)
-                        refreshHealth(normalized)
-                        showServerDialog = false
-                    }
-                ) { Text(strings.save) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showServerDialog = false }) { Text(strings.close) }
-            }
-        )
-    }
-
-    if (showAdminClaimDialog) {
-        var adminEmail by remember { mutableStateOf("") }
-        var adminPass by remember { mutableStateOf("") }
-        var showAdminPass by remember { mutableStateOf(false) }
-        var adminName by remember { mutableStateOf("Admin") }
-        var claimErr by remember { mutableStateOf<String?>(null) }
-        var claiming by remember { mutableStateOf(false) }
-
-        AlertDialog(
-            onDismissRequest = { showAdminClaimDialog = false },
-            shape = RoundedCornerShape(24.dp),
-            title = { Text(if (isAr) "إعداد حساب المشرف لأول مرة" else "Claim First-Run Admin Account", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (isAr) "هذا الإعداد يعمل مرة واحدة فقط عند أول تشغيل للخادم قبل إضافة حساب مشرف."
-                        else "This one-time setup locks automatically once the first admin account is created.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(value = adminName, onValueChange = { adminName = it }, label = { Text(strings.displayNameLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = adminEmail, onValueChange = { adminEmail = it }, label = { Text(strings.emailLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        value = adminPass,
-                        onValueChange = { adminPass = it },
-                        label = { Text(if (isAr) "كلمة المرور (8 أحرف+)" else "Password (8+ chars)") },
-                        trailingIcon = {
-                            IconButton(onClick = { showAdminPass = !showAdminPass }) {
-                                Icon(
-                                    if (showAdminPass) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    contentDescription = if (isAr) "إظهار/إخفاء كلمة المرور" else "Toggle password visibility"
-                                )
-                            }
-                        },
-                        visualTransformation = if (showAdminPass) VisualTransformation.None else PasswordVisualTransformation(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    claimErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
-                }
-            },
-            confirmButton = {
-                Button(
-                    shape = RoundedCornerShape(999.dp),
-                    enabled = !claiming && adminEmail.isNotBlank() && adminPass.length >= 8,
-                    onClick = {
-                        claiming = true
-                        claimErr = null
-                        scope.launch {
-                            authRepo.bootstrapAdmin(adminEmail, adminPass, adminName)
-                                .onSuccess { session ->
-                                    claiming = false
-                                    showAdminClaimDialog = false
-                                    onAuthSuccess(session)
-                                }
-                                .onFailure { err ->
-                                    claiming = false
-                                    claimErr = err.localizedMessage
-                                }
-                        }
-                    }
-                ) { Text(if (claiming) "..." else strings.create) }
-            },
-            dismissButton = { TextButton(onClick = { showAdminClaimDialog = false }) { Text(strings.cancel) } }
+            onDismiss = { showLanguagePicker = false }
         )
     }
 }

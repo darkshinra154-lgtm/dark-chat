@@ -139,9 +139,9 @@ fun GroupInfoScreen(
 
     fun shareInviteCode(urlOrCode: String) {
         val shareText = if (isAr) {
-            "انضم إلى مجموعة \"${liveConv.title}\" في Dark Chat عبر الرابط:\n$urlOrCode"
+            "انضم إلى مجموعة \"${liveConv.title}\" في ديجيتال شات عبر الرابط:\n$urlOrCode"
         } else {
-            "Join \"${liveConv.title}\" on Dark Chat using this link:\n$urlOrCode"
+            "Join \"${liveConv.title}\" on Digital Chat using this link:\n$urlOrCode"
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

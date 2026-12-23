@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -79,8 +80,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.data.PublicProfile
 import com.example.data.StatusUpdate
 import com.example.ui.components.InitialsAvatar
@@ -180,41 +179,39 @@ internal fun StatusViewerDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            bgBase.copy(alpha = 0.92f),
-                            bgBase,
-                            Color(0xFF060A0D)
-                        )
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        bgBase.copy(alpha = 0.96f),
+                        bgBase,
+                        Color(0xFF060A0D)
                     )
                 )
-                .pointerInput(status.id, currentIndex, isRtl) {
-                    detectTapGestures(
-                        onPress = {
-                            holdPause = true
-                            tryAwaitRelease()
-                            holdPause = false
-                        },
-                        onTap = { offset ->
-                            val tappedLeft = offset.x < size.width * 0.36f
-                            val tappedRight = offset.x > size.width * 0.64f
-                            when {
-                                tappedLeft -> if (isRtl) goNext() else goPrev()
-                                tappedRight -> if (isRtl) goPrev() else goNext()
-                                else -> manualPause = !manualPause
-                            }
+            )
+            .pointerInput(status.id, currentIndex, isRtl) {
+                detectTapGestures(
+                    onPress = {
+                        holdPause = true
+                        tryAwaitRelease()
+                        holdPause = false
+                    },
+                    onTap = { offset ->
+                        val tappedLeft = offset.x < size.width * 0.36f
+                        val tappedRight = offset.x > size.width * 0.64f
+                        when {
+                            tappedLeft -> if (isRtl) goNext() else goPrev()
+                            tappedRight -> if (isRtl) goPrev() else goNext()
+                            else -> manualPause = !manualPause
                         }
-                    )
-                }
-        ) {
+                    }
+                )
+            }
+    ) {
             // Subtle ambient top/bottom legibility scrims
             Box(
                 modifier = Modifier
@@ -546,7 +543,6 @@ internal fun StatusViewerDialog(
                 }
             }
         }
-    }
 
     if (showViewersSheet) {
         val viewerProfiles = status.viewerUids.filter { it != currentUserId }.map { uid ->

@@ -21,7 +21,7 @@ const { handleMediaRoutes } = require("./lib/mediaRoutes");
 const { handleGroupFeatureRoutes } = require("./lib/groupFeatureRoutes");
 const { handleAiRoutes, isGeminiConfigured } = require("./lib/aiRoutes");
 const { handlePublicParityPages, handleExtraParityRoutes } = require("./lib/extraParityRoutes");
-const { renderDashboardHtml } = require("./lib/dashboard");
+const { renderDashboardHtml, renderAdminConsoleHtml } = require("./lib/dashboard");
 const { startTunnel, stopTunnel } = require("./tunnel");
 const { getPublicBaseUrl, extractInviteCode, renderInviteLandingHtml } = require("./lib/inviteLinks");
 
@@ -158,14 +158,24 @@ function createDarkChatServer(dataDir = DATA_DIR) {
         return res.end(html);
       }
 
+      // Standalone full-control Owner Console web app (/admin)
+      if ((pathname === "/admin" || pathname === "/admin/") && req.method === "GET") {
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        });
+        return res.end(renderAdminConsoleHtml());
+      }
+
       // Public styled HTML invite landing page (supports WhatsApp-style full links)
       const inviteLandingMatch = pathname.match(/^\/(?:invite\/(group|community)|join)\/([^/]+)$/);
       if (inviteLandingMatch && req.method === "GET") {
         const urlType = inviteLandingMatch[1] || "group";
         const code = extractInviteCode(decodeURIComponent(inviteLandingMatch[2]));
         const inv = store.findOne("inviteCodes", (i) => i.code === code && i.activeFlag !== false);
-        let title = "Dark Chat Invite";
-        let description = "انضم مباشرة إلى هذه المحادثة عبر تطبيق Dark Chat.";
+        let title = "دعوة ديجيتال شات";
+        let description = "انضم مباشرة إلى هذه المحادثة عبر تطبيق ديجيتال شات.";
         let memberCount = 0;
         let resolvedType = urlType;
         if (inv) {

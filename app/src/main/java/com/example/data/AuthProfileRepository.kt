@@ -12,21 +12,22 @@ import org.json.JSONObject
 
 class AuthProfileRepository(private val api: ServerApiClient) {
 
-    fun isVerifiedOwnerAdmin(): Boolean = api.isAdmin
+    fun isVerifiedOwnerAdmin(): Boolean = api.session.value.isOwner
 
     suspend fun checkIsAdmin(): Boolean = try {
         val resp = api.getJson("/api/me")
         val user = resp.optJSONObject("user")
+        val owner = user?.optBoolean("isOwner", false) ?: false
         val admin = user?.optBoolean("isAdmin", false) ?: false
         val current = api.session.value
-        if (current.isAuthenticated && current.isAdmin != admin) {
-            api.setSession(current.copy(isAdmin = admin))
+        if (current.isAuthenticated && (current.isAdmin != admin || current.isOwner != owner)) {
+            api.setSession(current.copy(isAdmin = admin, isOwner = owner))
         }
-        admin
+        owner
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
-        api.isAdmin
+        api.session.value.isOwner
     }
 
     suspend fun ensureUserProfileExists(): Result<Unit> = try {
@@ -260,7 +261,8 @@ class AuthProfileRepository(private val api: ServerApiClient) {
             token = token,
             userId = user.optString("userId", user.optString("id")),
             email = user.optString("email"),
-            isAdmin = user.optBoolean("isAdmin", false)
+            isAdmin = user.optBoolean("isAdmin", false),
+            isOwner = user.optBoolean("isOwner", false)
         )
         if (!session.isAuthenticated) throw IllegalStateException("Invalid server auth response")
         api.setSession(session)

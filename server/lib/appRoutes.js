@@ -1242,6 +1242,289 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       store.notify("admin", { adminOnly: true });
       return sendJson(res, 200, { ok: true });
     }
+
+    if (pathname === "/api/admin/overview" && req.method === "GET") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const { isGeminiConfigured } = require("./aiRoutes");
+      const { isBrevoConfigured } = require("./brevo");
+      const { isLiveKitConfigured } = require("./livekit");
+      const users = store.all("users");
+      const convs = store.all("conversations");
+      const channels = store.all("channels");
+      const reports = store.all("reports");
+      const messages = store.all("messages");
+      const communities = store.all("communities");
+      return sendJson(res, 200, {
+        ok: true,
+        uptimeSec: Math.floor(process.uptime()),
+        counts: {
+          users: users.length,
+          activeUsers: users.filter((u) => (u.accountStatus || "active") === "active").length,
+          suspendedUsers: users.filter((u) => u.accountStatus === "suspended").length,
+          bannedUsers: users.filter((u) => u.accountStatus === "banned").length,
+          groups: convs.filter((c) => c.conversationType === "group").length,
+          directChats: convs.filter((c) => c.conversationType !== "group").length,
+          channels: channels.length,
+          communities: communities.length,
+          messages: messages.length,
+          openReports: reports.filter((r) => r.reviewStatus === "open" || r.reviewStatus === "reviewing").length,
+        },
+        services: {
+          ai: isGeminiConfigured(),
+          email: isBrevoConfigured(),
+          calls: isLiveKitConfigured(),
+        },
+      });
+    }
+
+    if (pathname === "/api/admin/groups" && req.method === "GET") {
+      const items = store.all("conversations")
+        .filter((c) => c.conversationType === "group")
+        .map((c) => ({
+          id: c.id,
+          title: c.title || "مجموعة",
+          description: c.description || "",
+          memberCount: Array.isArray(c.memberUids) ? c.memberUids.length : 0,
+          adminCount: Array.isArray(c.adminUids) ? c.adminUids.length : 0,
+          inviteCode: c.inviteCode || "",
+          inviteLink: c.inviteCode ? buildInviteUrl("group", c.inviteCode) : "",
+          lastMessageText: c.lastMessageText || "",
+          updatedAt: c.updatedAt || c.createdAt || 0,
+        }))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      return sendJson(res, 200, { items });
+    }
+
+    const grpDelete = pathname.match(/^\/api\/admin\/groups\/([^/]+)$/);
+    if (grpDelete && req.method === "DELETE") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const grpId = decodeURIComponent(grpDelete[1]);
+      const conv = store.findById("conversations", grpId);
+      if (!conv) return sendJson(res, 404, { error: "المجموعة غير موجودة." });
+      const members = Array.isArray(conv.memberUids) ? conv.memberUids : [];
+      await store.removeWhere("messages", (m) => m.conversationId === grpId);
+      await store.removeWhere("conversations", (c) => c.id === grpId);
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: "group:deleted",
+        targetType: "group",
+        targetId: grpId,
+        note: conv.title || "",
+        createdAt: Date.now(),
+      });
+      store.notify("conversations", { targetUids: members });
+      store.notify("admin", { adminOnly: true });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname === "/api/admin/channels" && req.method === "GET") {
+      const items = [...store.all("channels")]
+        .map((ch) => ({
+          id: ch.id,
+          name: ch.name || "",
+          description: ch.description || "",
+          category: ch.category || "General",
+          followerCount: Array.isArray(ch.followerUids) ? ch.followerUids.length : Number(ch.followerCount || 0),
+          verifiedFlag: Boolean(ch.verifiedFlag),
+          updatedAt: ch.updatedAt || ch.createdAt || 0,
+        }))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      return sendJson(res, 200, { items });
+    }
+
+    const usrMsgPost = pathname.match(/^\/api\/admin\/users\/([^/]+)\/message$/);
+    if (usrMsgPost && req.method === "POST") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const targetUid = decodeURIComponent(usrMsgPost[1]);
+      const targetUser = store.findById("users", targetUid);
+      if (!targetUser) return sendJson(res, 404, { error: "المستخدم غير موجود." });
+      const body = await readJson(req);
+      const text = cleanString(body.body || body.message, 2000, "");
+      if (!text) return sendJson(res, 400, { error: "نص الرسالة مطلوب." });
+
+      let conv = store.findOne(
+        "conversations",
+        (c) =>
+          c.conversationType === "direct" &&
+          Array.isArray(c.memberUids) &&
+          c.memberUids.includes(uid) &&
+          c.memberUids.includes(targetUid)
+      );
+      const now = Date.now();
+      if (!conv) {
+        conv = {
+          id: newId("conv"),
+          conversationType: "direct",
+          title: targetUser.displayName || targetUser.email || "مستخدم",
+          description: "محادثة مباشرة من إدارة ديجيتال شات",
+          memberUids: targetUid === uid ? [uid] : [uid, targetUid],
+          adminUids: [uid],
+          creatorUid: uid,
+          inviteCode: "",
+          communityId: "",
+          lastMessageText: "",
+          lastMessageSenderUid: uid,
+          lastMessageKind: "text",
+          unreadByUid: {},
+          avatarColorHex: "#00A884",
+          createdAt: now,
+          updatedAt: now,
+        };
+        await store.insert("conversations", conv);
+      }
+
+      const msg = {
+        id: newId("msg"),
+        clientMessageId: newId("adm"),
+        conversationId: conv.id,
+        senderUid: uid,
+        senderName: authCtx.user.displayName || "إدارة ديجيتال شات",
+        body: text,
+        kind: "text",
+        readBy: { [uid]: now },
+        reactions: {},
+        createdAt: now,
+        updatedAt: now,
+      };
+      await store.insert("messages", msg);
+      await store.replace("conversations", conv.id, (prev) => ({
+        ...prev,
+        lastMessageText: text.slice(0, 120),
+        lastMessageSenderUid: uid,
+        lastMessageKind: "text",
+        unreadByUid: {
+          ...(prev.unreadByUid || {}),
+          [uid]: 0,
+          [targetUid]: Number((prev.unreadByUid && prev.unreadByUid[targetUid]) || 0) + 1,
+        },
+        updatedAt: now,
+      }));
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: "user:message",
+        targetType: "user",
+        targetId: targetUid,
+        note: text.slice(0, 120),
+        createdAt: now,
+      });
+      store.notify("conversations", { targetUids: conv.memberUids });
+      store.notify("messages", { conversationId: conv.id, targetUids: conv.memberUids });
+      return sendJson(res, 201, { ok: true, conversationId: conv.id, message: msg });
+    }
+
+    if (pathname === "/api/admin/broadcast" && req.method === "POST") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const body = await readJson(req);
+      const text = cleanString(body.body || body.message, 2000, "");
+      const target = ["users", "channels", "all"].includes(body.target) ? body.target : "users";
+      if (!text) return sendJson(res, 400, { error: "نص الإعلان مطلوب." });
+      const now = Date.now();
+      let deliveredUsers = 0;
+      let deliveredChannels = 0;
+
+      if (target === "users" || target === "all") {
+        const users = store.all("users").filter((u) => u.userId !== uid && u.accountStatus !== "banned");
+        for (const targetUser of users) {
+          const targetUid = targetUser.userId || targetUser.id;
+          let conv = store.findOne(
+            "conversations",
+            (c) =>
+              c.conversationType === "direct" &&
+              Array.isArray(c.memberUids) &&
+              c.memberUids.includes(uid) &&
+              c.memberUids.includes(targetUid)
+          );
+          if (!conv) {
+            conv = {
+              id: newId("conv"),
+              conversationType: "direct",
+              title: targetUser.displayName || targetUser.email || "مستخدم",
+              description: "إعلانات إدارة ديجيتال شات",
+              memberUids: [uid, targetUid],
+              adminUids: [uid],
+              creatorUid: uid,
+              inviteCode: "",
+              communityId: "",
+              lastMessageText: "",
+              lastMessageSenderUid: uid,
+              lastMessageKind: "text",
+              unreadByUid: {},
+              avatarColorHex: "#00A884",
+              createdAt: now,
+              updatedAt: now,
+            };
+            await store.insert("conversations", conv);
+          }
+          const msg = {
+            id: newId("msg"),
+            clientMessageId: newId("bcast"),
+            conversationId: conv.id,
+            senderUid: uid,
+            senderName: authCtx.user.displayName || "إدارة ديجيتال شات",
+            body: `📢 ${text}`,
+            kind: "text",
+            readBy: { [uid]: now },
+            reactions: {},
+            createdAt: now,
+            updatedAt: now,
+          };
+          await store.insert("messages", msg);
+          await store.replace("conversations", conv.id, (prev) => ({
+            ...prev,
+            lastMessageText: `📢 ${text}`.slice(0, 120),
+            lastMessageSenderUid: uid,
+            lastMessageKind: "text",
+            unreadByUid: {
+              ...(prev.unreadByUid || {}),
+              [uid]: 0,
+              [targetUid]: Number((prev.unreadByUid && prev.unreadByUid[targetUid]) || 0) + 1,
+            },
+            updatedAt: now,
+          }));
+          deliveredUsers += 1;
+        }
+        store.notify("conversations");
+        store.notify("messages");
+      }
+
+      if (target === "channels" || target === "all") {
+        const channels = store.all("channels");
+        for (const ch of channels) {
+          await store.insert("channelPosts", {
+            id: newId("post"),
+            channelId: ch.id,
+            authorUid: uid,
+            authorName: authCtx.user.displayName || "إدارة ديجيتال شات",
+            body: `📢 ${text}`,
+            pinnedFlag: false,
+            reactionCount: 0,
+            reactedBy: [],
+            createdAt: now,
+            updatedAt: now,
+          });
+          deliveredChannels += 1;
+        }
+        store.notify("channels");
+        store.notify("channelPosts");
+      }
+
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: `broadcast:${target}`,
+        targetType: "broadcast",
+        targetId: target,
+        note: `${text.slice(0, 80)} (u:${deliveredUsers}, c:${deliveredChannels})`,
+        createdAt: now,
+      });
+      store.notify("admin", { adminOnly: true });
+      return sendJson(res, 200, { ok: true, deliveredUsers, deliveredChannels });
+    }
   }
 
   return sendJson(res, 404, { error: "المسار غير موجود." });

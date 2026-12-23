@@ -14,15 +14,11 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 
-/**
- * FCM-free local notification manager.
- * Works together with real-time SSE and periodic WorkManager background sync.
- */
 object AppNotificationHelper {
-    const val CHANNEL_MESSAGES = "dark_chat_messages"
-    const val CHANNEL_GROUPS = "dark_chat_groups"
-    const val CHANNEL_CALLS = "dark_chat_calls"
-    const val CHANNEL_UPDATES = "dark_chat_updates"
+    const val CHANNEL_MESSAGES = "digital_chat_messages"
+    const val CHANNEL_GROUPS = "digital_chat_groups"
+    const val CHANNEL_CALLS = "digital_chat_calls"
+    const val CHANNEL_UPDATES = "digital_chat_updates"
     const val EXTRA_OPEN_CONVERSATION_ID = "extra_open_conversation_id"
     const val EXTRA_OPEN_INVITE_URL = "extra_open_invite_url"
 
@@ -31,20 +27,20 @@ object AppNotificationHelper {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
         val channels = listOf(
-            NotificationChannel(CHANNEL_MESSAGES, "الرسائل الفردية / Messages", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "New direct Dark Chat messages (SSE / background sync)"
+            NotificationChannel(CHANNEL_MESSAGES, "الرسائل / Messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "إشعارات الرسائل المباشرة الجديدة"
                 enableVibration(true)
             },
-            NotificationChannel(CHANNEL_GROUPS, "المجموعات والفعاليات / Groups", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Group messages, mentions, and event reminders"
+            NotificationChannel(CHANNEL_GROUPS, "المجموعات / Groups", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "إشعارات رسائل المجموعات والفعاليات"
                 enableVibration(true)
             },
-            NotificationChannel(CHANNEL_CALLS, "المكالمات الواردة / Calls", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Incoming voice and video calls via LiveKit signaling"
+            NotificationChannel(CHANNEL_CALLS, "المكالمات / Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "تنبيهات المكالمات الصوتية والمرئية الواردة"
                 enableVibration(true)
             },
-            NotificationChannel(CHANNEL_UPDATES, "القنوات والتحديثات / Updates", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Channel announcements and status updates"
+            NotificationChannel(CHANNEL_UPDATES, "التحديثات / Updates", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "تنبيهات القنوات والتحديثات"
             }
         )
         channels.forEach { manager.createNotificationChannel(it) }
@@ -66,7 +62,8 @@ object AppNotificationHelper {
         conversationId: String,
         title: String,
         body: String,
-        isGroup: Boolean = false
+        isGroup: Boolean = false,
+        vibrate: Boolean = true
     ) {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
@@ -83,18 +80,22 @@ object AppNotificationHelper {
         )
 
         val channelId = if (isGroup) CHANNEL_GROUPS else CHANNEL_MESSAGES
-        val notification = NotificationCompat.Builder(context, channelId)
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_darkchat)
-            .setContentTitle(title.ifBlank { "Dark Chat" })
+            .setContentTitle(title.ifBlank { "ديجيتال شات" })
             .setContentText(body.ifBlank { "رسالة جديدة" })
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.ifBlank { "رسالة جديدة" }))
             .setPriority(if (isGroup) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .build()
+
+        if (!vibrate) {
+            builder.setSilent(true)
+            builder.setVibrate(null)
+        }
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(conversationId.hashCode(), notification)
+            NotificationManagerCompat.from(context).notify(conversationId.hashCode(), builder.build())
         }
     }
 
@@ -102,7 +103,8 @@ object AppNotificationHelper {
         context: Context,
         callId: String,
         peerName: String,
-        callType: String
+        callType: String,
+        vibrate: Boolean = true
     ) {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
@@ -118,18 +120,22 @@ object AppNotificationHelper {
         )
 
         val label = if (callType == "video") "مكالمة فيديو واردة • Incoming video" else "مكالمة صوتية واردة • Incoming voice"
-        val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
+        val builder = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_stat_darkchat)
-            .setContentTitle(peerName.ifBlank { "Dark Chat" })
+            .setContentTitle(peerName.ifBlank { "ديجيتال شات" })
             .setContentText(label)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .build()
+
+        if (!vibrate) {
+            builder.setSilent(true)
+            builder.setVibrate(null)
+        }
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(callId.hashCode(), notification)
+            NotificationManagerCompat.from(context).notify(callId.hashCode(), builder.build())
         }
     }
 }

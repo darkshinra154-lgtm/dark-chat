@@ -185,9 +185,9 @@ fun GeminiAiScreen(
                     )
                     Text(
                         text = if (configured) {
-                            if (isAr) "$apiTag • $modelLabel" else "$apiTag API • $modelLabel"
+                            if (isAr) "المساعد الذكي متصل وجاهز" else "AI Assistant is ready"
                         } else {
-                            if (isAr) "أضف GEMINI_API_KEY في server/.env ثم اضغط للتحديث" else "Add GEMINI_API_KEY in server/.env • Tap to retry"
+                            if (isAr) "المساعد الذكي غير متاح حالياً • اضغط للتحديث" else "AI Assistant unavailable right now • Tap to retry"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -389,9 +389,9 @@ private fun GeminiChatPane(
                 id = "welcome",
                 isUser = false,
                 text = if (isAr) {
-                    "أهلاً بك! أنا Gemini AI داخل Dark Chat ✨\nاسألني أي شيء، أرفق صورة لتحليلها، أو جرّب قسم الصور والمكالمة الصوتية وفيديو ستوديو بالأعلى."
+                    "أهلاً بك! أنا مساعد ديجيتال شات الذكي ✨\nاسألني أي شيء، أرفق صورة لتحليلها، أو جرّب التحرير والترجمة وتوليد الصور والمكالمة الصوتية بالأعلى."
                 } else {
-                    "Hi! I'm Gemini AI inside Dark Chat ✨\nAsk me anything, attach a photo to analyze it, or switch to Images, Voice Call, and Video Studio above."
+                    "Hi! I'm Digital Chat AI ✨\nAsk me anything, attach a photo to analyze it, or try Rewrite, Images, Voice Call, and Video Studio above."
                 }
             )
         )
@@ -470,13 +470,13 @@ private fun GeminiChatPane(
                             val raw = e.localizedMessage.orEmpty()
                             val friendly = when {
                                 raw.contains("GEMINI_API_KEY", ignoreCase = true) || raw.contains("503") ->
-                                    if (isAr) "مفتاح GEMINI_API_KEY غير مضاف في الخادم (server/.env). أضفه وأعد تشغيل الخادم."
-                                    else "GEMINI_API_KEY is not configured in server/.env yet. Add it and restart the server."
+                                    if (isAr) "المساعد الذكي غير متاح حالياً، حاول لاحقاً."
+                                    else "The AI assistant is temporarily unavailable. Please try again later."
                                 raw.contains("429") ->
                                     if (isAr) "تم تجاوز حد الطلبات المؤقت. انتظر دقيقة وحاول مجدداً."
                                     else "Rate limit reached. Please wait a minute and retry."
                                 else -> raw.ifBlank {
-                                    if (isAr) "حدث خطأ أثناء الاتصال بوكيل Gemini على الخادم." else "Failed to contact Gemini server proxy."
+                                    if (isAr) "حدث خطأ أثناء الاتصال بالمساعد الذكي." else "Failed to reach the AI assistant."
                                 }
                             }
                             messages[idx] = messages[idx].copy(text = friendly, isError = true)
@@ -1162,7 +1162,7 @@ private fun GeminiVideoStudioPane(
             value = concept,
             onValueChange = { concept = it },
             label = { Text(if (isAr) "فكرة الفيديو" else "Video concept") },
-            placeholder = { Text(if (isAr) "مثال: إعلان سريع لتطبيق Dark Chat بأسلوب ليلي" else "e.g. Fast teaser promo for Dark Chat") },
+            placeholder = { Text(if (isAr) "مثال: إعلان سريع لتطبيق ديجيتال شات بأسلوب عصري" else "e.g. Fast teaser promo for Digital Chat") },
             minLines = 2,
             maxLines = 4,
             shape = RoundedCornerShape(18.dp),

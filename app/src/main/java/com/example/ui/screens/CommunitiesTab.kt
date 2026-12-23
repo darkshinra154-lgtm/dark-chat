@@ -388,8 +388,8 @@ fun CommunitiesTab(
                                         type = "text/plain"
                                         putExtra(
                                             Intent.EXTRA_TEXT,
-                                            if (isAr) "انضم لمجتمع \"${community.name}\" على Dark Chat:\n$commUrl"
-                                            else "Join \"${community.name}\" on Dark Chat:\n$commUrl"
+                                            if (isAr) "انضم لمجتمع \"${community.name}\" على ديجيتال شات:\n$commUrl"
+                                            else "Join \"${community.name}\" on Digital Chat:\n$commUrl"
                                         )
                                     }
                                     runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة رابط المجتمع" else "Share invite link")) }

@@ -222,7 +222,7 @@ class DarkChatViewModel(
                                 _incomingNotifications.tryEmit(
                                     IncomingNotif.NewMessage(
                                         conversationId = conv.id,
-                                        title = conv.title.ifBlank { "Dark Chat" },
+                                        title = conv.title.ifBlank { "ديجيتال شات" },
                                         preview = conv.lastMessageText
                                     )
                                 )
@@ -374,8 +374,8 @@ class DarkChatViewModel(
     private fun currentDisplayName(): String {
         val state = myProfile.value
         return if (state is UiState.Success) {
-            state.data?.displayName?.ifBlank { "Dark Chat User" } ?: "Dark Chat User"
-        } else "Dark Chat User"
+            state.data?.displayName?.ifBlank { "مستخدم" } ?: "مستخدم"
+        } else "مستخدم"
     }
 
     fun openConversation(conversationId: String?) {
@@ -785,7 +785,7 @@ class DarkChatViewModel(
                     roomName = roomName.ifBlank { "shinra-local" },
                     isConnecting = false,
                     isLiveKitReady = false,
-                    statusNote = err.localizedMessage ?: "LiveKit not configured"
+                    statusNote = err.localizedMessage ?: "Call unavailable"
                 )
             }
         }

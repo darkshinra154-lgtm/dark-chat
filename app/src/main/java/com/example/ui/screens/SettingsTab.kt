@@ -1,10 +1,6 @@
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,64 +21,64 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.core.ServerApiClient
-import com.example.core.ServerHealth
 import com.example.data.BlockedUser
 import com.example.data.LinkChallenge
 import com.example.data.LinkedDevice
@@ -96,27 +92,18 @@ import com.example.ui.components.parseHexColor
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.AvatarColors
-import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.ThemeMode
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.ui.graphics.SolidColor
+import com.example.ui.theme.ChatFontScale
+import com.example.ui.theme.ChatWallpaperStyle
 import com.example.ui.theme.DarkChatThemeDefaults
-import kotlinx.coroutines.launch
+import com.example.ui.theme.ThemeMode
 
 @Composable
 fun SettingsTab(
-    serverUrl: String,
     streamConnected: Boolean,
-    onCheckServerHealth: suspend (String) -> ServerHealth,
-    onChangeServerUrl: (String) -> Unit,
     profileState: UiState<UserProfile?>,
     blockedUsers: List<BlockedUser>,
     devices: List<LinkedDevice>,
     myReports: List<ModerationReport>,
-    isAdmin: Boolean,
-    openReportsCount: Int,
     themeMode: ThemeMode,
     language: AppLanguage,
     onSetThemeMode: (ThemeMode) -> Unit,
@@ -128,7 +115,6 @@ fun SettingsTab(
     onRevokeDevice: (String) -> Unit,
     onSendEmailInvite: (toEmail: String, inviteCode: String, onResult: (Result<String>) -> Unit) -> Unit,
     onChangePassword: (current: String, next: String, onDone: (Boolean) -> Unit) -> Unit,
-    onOpenAdminCenter: () -> Unit,
     onOpenReportDialog: () -> Unit,
     onSignOut: () -> Unit,
     appLockPinHash: String = "",
@@ -140,13 +126,29 @@ fun SettingsTab(
     aiEnabled: Boolean = true,
     onToggleAiEnabled: (Boolean) -> Unit = {},
     keepChatsArchived: Boolean = true,
-    onToggleKeepChatsArchived: (Boolean) -> Unit = {}
+    onToggleKeepChatsArchived: (Boolean) -> Unit = {},
+    chatFontScale: ChatFontScale = ChatFontScale.MEDIUM,
+    onSetChatFontScale: (ChatFontScale) -> Unit = {},
+    chatWallpaperStyle: ChatWallpaperStyle = ChatWallpaperStyle.DEFAULT,
+    onSetChatWallpaperStyle: (ChatWallpaperStyle) -> Unit = {},
+    enterIsSend: Boolean = false,
+    onToggleEnterIsSend: (Boolean) -> Unit = {},
+    mediaAutoDownload: String = "wifi",
+    onSetMediaAutoDownload: (String) -> Unit = {},
+    msgNotifEnabled: Boolean = true,
+    groupNotifEnabled: Boolean = true,
+    callNotifEnabled: Boolean = true,
+    notifVibrate: Boolean = true,
+    onSetMsgNotifEnabled: (Boolean) -> Unit = {},
+    onSetGroupNotifEnabled: (Boolean) -> Unit = {},
+    onSetCallNotifEnabled: (Boolean) -> Unit = {},
+    onSetNotifVibrate: (Boolean) -> Unit = {},
+    onResetNotifications: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
     val profile = (profileState as? UiState.Success)?.data
-    val isAr = language == AppLanguage.AR
-    val uiScope = rememberCoroutineScope()
+    val isRtl = language.isRtl
 
     var showEditProfile by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
@@ -155,103 +157,115 @@ fun SettingsTab(
     var showBlockedDialog by remember { mutableStateOf(false) }
     var showDevicesDialog by remember { mutableStateOf(false) }
     var showReportsDialog by remember { mutableStateOf(false) }
-    var showServerInfo by remember { mutableStateOf(false) }
     var showInviteEmailDialog by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
+    var showLanguagePicker by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
+    var showChatAppearanceDialog by remember { mutableStateOf(false) }
+    var showNotificationsDialog by remember { mutableStateOf(false) }
+    var showStorageDialog by remember { mutableStateOf(false) }
+    var showHelpDialog by remember { mutableStateOf(false) }
+
     var settingsQuery by remember { mutableStateOf("") }
     val extras = DarkChatThemeDefaults.colors
     val q = settingsQuery.trim().lowercase()
     fun matches(vararg terms: String): Boolean = q.isEmpty() || terms.any { it.lowercase().contains(q) }
 
+    val themeLabel = when (themeMode) {
+        ThemeMode.DARK -> strings.themeDark
+        ThemeMode.LIGHT -> strings.themeLight
+        ThemeMode.SYSTEM -> strings.themeSystem
+    }
+    val fontLabel = when (chatFontScale) {
+        ChatFontScale.SMALL -> if (isRtl) "صغير" else "Small"
+        ChatFontScale.MEDIUM -> if (isRtl) "متوسط" else "Medium"
+        ChatFontScale.LARGE -> if (isRtl) "كبير" else "Large"
+    }
+    val autoDlLabel = when (mediaAutoDownload) {
+        "always" -> if (isRtl) "دائماً" else "Always"
+        "never" -> if (isRtl) "يدوياً" else "Never"
+        else -> "Wi-Fi"
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
         contentPadding = PaddingValues(bottom = 104.dp)
     ) {
-        // Official WhatsApp Profile Header Row (64dp avatar + bio + QR shortcut)
+        // Modern WhatsApp Profile Card
         item(key = "profile_header") {
-            Row(
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { showEditProfile = true }
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
-                    .testTag("edit_profile_button"),
-                verticalAlignment = Alignment.CenterVertically
+                    .testTag("edit_profile_button")
             ) {
-                InitialsAvatar(
-                    name = profile?.displayName ?: "Dark Chat",
-                    colorHex = profile?.avatarColorHex ?: "#1DAA61",
-                    size = 64.dp,
-                    onlineDot = streamConnected
-                )
-                Spacer(Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    InitialsAvatar(
+                        name = profile?.displayName ?: strings.appName,
+                        colorHex = profile?.avatarColorHex ?: "#1DAA61",
+                        size = 66.dp,
+                        onlineDot = streamConnected
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = profile?.displayName ?: "Dark Chat User",
+                            text = profile?.displayName ?: strings.appName,
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = when (profile?.accountStatus ?: "active") {
-                                "active" -> MaterialTheme.colorScheme.primaryContainer
-                                "suspended" -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)
-                                else -> MaterialTheme.colorScheme.errorContainer
-                            }
-                        ) {
+                        Text(
+                            text = profile?.bio?.ifBlank { "@${profile.username}" } ?: (if (isRtl) "متاح الآن" else "Available"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!profile?.email.isNullOrBlank()) {
                             Text(
-                                text = when (profile?.accountStatus ?: "active") {
-                                    "suspended" -> strings.accountSuspended
-                                    "banned" -> strings.accountBanned
-                                    else -> strings.accountActive
-                                },
+                                text = profile.email,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if ((profile?.accountStatus ?: "active") == "active") MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    Text(
-                        text = profile?.bio?.ifBlank { "@${profile.username}" } ?: "@user",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                    if (!profile?.email.isNullOrBlank()) {
-                        Text(
-                            text = profile.email,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                            maxLines = 1
+                    IconButton(
+                        onClick = { showDevicesDialog = true },
+                        modifier = Modifier.testTag("settings_qr_shortcut")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.QrCode2,
+                            contentDescription = strings.linkedDevices,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(26.dp)
                         )
                     }
-                }
-                IconButton(
-                    onClick = { showDevicesDialog = true },
-                    modifier = Modifier.testTag("settings_qr_shortcut")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.QrCode2,
-                        contentDescription = strings.linkedDevices,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
                 }
             }
             WhatsAppHairlineDivider()
         }
 
-        // Sleek WhatsApp Search Settings Pill
+        // Sleek Search Bar
         item(key = "settings_search_bar") {
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = extras.searchPill,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .height(42.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .height(44.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 4.dp),
@@ -262,7 +276,7 @@ fun SettingsTab(
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (settingsQuery.isEmpty()) {
                             Text(
-                                text = if (isAr) "بحث في الإعدادات..." else "Search settings...",
+                                text = if (isRtl) "بحث في الإعدادات..." else "Search settings...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -285,278 +299,317 @@ fun SettingsTab(
             }
         }
 
-        // Appearance & Language (flat WhatsApp row section)
-        if (matches(strings.appearanceSection, strings.themeDark, strings.themeLight, "theme", "language", "مظهر", "لغة")) {
-        item(key = "appearance_section") {
-            SettingsSectionLabel(strings.appearanceSection)
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            ThemeMode.DARK to strings.themeDark,
-                            ThemeMode.LIGHT to strings.themeLight,
-                            ThemeMode.SYSTEM to strings.themeSystem
-                        ).forEach { (mode, label) ->
-                            FilterChip(
-                                selected = themeMode == mode,
-                                onClick = { onSetThemeMode(mode) },
-                                label = { Text(label) },
-                                shape = RoundedCornerShape(999.dp),
-                                border = null,
-                                modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}")
-                            )
-                        }
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Outlined.Language, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = language == AppLanguage.AR,
-                            onClick = { onSetLanguage(AppLanguage.AR) },
-                            label = { Text("العربية") },
-                            shape = RoundedCornerShape(999.dp),
-                            border = null,
-                            modifier = Modifier.testTag("lang_chip_ar")
-                        )
-                        FilterChip(
-                            selected = language == AppLanguage.EN,
-                            onClick = { onSetLanguage(AppLanguage.EN) },
-                            label = { Text("English") },
-                            shape = RoundedCornerShape(999.dp),
-                            border = null,
-                            modifier = Modifier.testTag("lang_chip_en")
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (isAr) "الذكاء الاصطناعي الاختياري (عبر الخادم)" else "Optional AI Assistant (Server Proxy)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            if (isAr) "إظهار زر AI العائم — لا يقرأ المحادثات تلقائياً" else "Show floating AI button • Never reads chats automatically",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = aiEnabled,
-                        onCheckedChange = onToggleAiEnabled,
-                        modifier = Modifier.testTag("settings_ai_toggle")
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (isAr) "إبقاء الدردشات المؤرشفة" else "Keep chats archived",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            if (isAr) "تظل مؤرشفة عند وصول رسائل جديدة" else "Stay archived when new messages arrive",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = keepChatsArchived,
-                        onCheckedChange = onToggleKeepChatsArchived,
-                        modifier = Modifier.testTag("settings_keep_archived_toggle")
-                    )
-                }
-                Text(
-                    if (isAr) "الإشعارات تعمل عبر SSE ومزامنة WorkManager بدون Firebase/FCM. لتحسين الوصول في الخلفية، استثنِ التطبيق من تحسين البطارية."
-                    else "Notifications use SSE + WorkManager without Firebase/FCM. Exempt Dark Chat from battery optimization for faster background alerts.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            val intent = android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                            context.startActivity(intent)
-                        }.onFailure {
-                            Toast.makeText(
-                                context,
-                                if (isAr) "افتح إعدادات البطارية يدوياً من النظام" else "Open system battery settings manually",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    },
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("settings_battery_exemption_btn")
-                ) {
-                    Text(if (isAr) "إعداد استثناء البطارية للإشعارات" else "Open battery optimization settings")
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            WhatsAppSectionGap()
-        }
-        }
-
-        // Account & Security flat rows
-        item(key = "account_privacy_rows") {
-            val showPassword = matches("password", "security", "كلمة المرور", "أمان", "حساب")
-            val showPrivacy = matches(strings.privacySection, "privacy", "last seen", "خصوصية", "آخر ظهور")
-            val showCheckup = matches("checkup", "security", "فحص", "خصوصية", "أمان")
-            val showPin = matches("lock", "pin", "قفل", "تطبيق")
-            val showBlocked = matches(strings.blockedUsers, "block", "حظر", "محظور")
+        // Primary WhatsApp Settings Groups
+        item(key = "main_whatsapp_rows") {
+            val showAccount = matches("account", "profile", "password", "delete", "حساب", "ملف", "كلمة المرور")
+            val showPrivacy = matches(strings.privacySection, "privacy", "security", "pin", "block", "خصوصية", "أمان", "قفل", "حظر")
             val showDevices = matches(strings.linkedDevices, "qr", "device", "أجهزة", "إقران")
-            if (showPassword || showPrivacy || showCheckup || showPin || showBlocked || showDevices) {
-                SettingsSectionLabel(if (isAr) "الحساب والخصوصية" else "Account & Privacy")
-                if (showPassword) WhatsAppSettingsRow(
-                    icon = Icons.Outlined.Key,
-                    title = if (isAr) "تغيير كلمة المرور" else "Change Password",
-                    subtitle = if (isAr) "تحديث بيانات الأمان" else "Security & password controls"
-                ) { showPasswordDialog = true }
-                if (showPrivacy) WhatsAppSettingsRow(
-                    icon = Icons.Outlined.Lock,
-                    title = strings.privacySection,
-                    subtitle = if (isAr) "آخر ظهور، الصورة، إيصالات القراءة" else "Last seen, photo, read receipts"
-                ) { showPrivacyDialog = true }
-                if (showCheckup) WhatsAppSettingsRow(
-                    icon = Icons.Outlined.Security,
-                    title = if (isAr) "فحص الخصوصية والأمان" else "Privacy & Security Checkup",
-                    subtitle = if (isAr) "مراجعة إعدادات حماية حسابك" else "Review your account protection"
-                ) { showPrivacyCheckup = true }
-                if (showPin) WhatsAppSettingsRow(
-                    icon = Icons.Outlined.Lock,
-                    title = if (isAr) "قفل التطبيق والمحادثات (PIN)" else "App & Chat Lock (PIN)",
-                    subtitle = if (appLockPinHash.isNotBlank()) (if (isAr) "مفعّل حالياً" else "Currently enabled") else (if (isAr) "غير مفعّل" else "Not configured"),
-                    badge = if (appLockPinHash.isNotBlank()) (if (isAr) "مفعّل" else "ON") else null
-                ) { showAppLockDialog = true }
-                if (showBlocked) WhatsAppSettingsRow(
-                    icon = Icons.Outlined.Block,
-                    title = strings.blockedUsers,
-                    subtitle = if (isAr) "إدارة المستخدمين المحظورين" else "Manage blocked contacts",
-                    badge = blockedUsers.size.takeIf { it > 0 }?.toString()
-                ) { showBlockedDialog = true }
-                if (showDevices) WhatsAppSettingsRow(
-                    icon = Icons.Outlined.Devices,
-                    title = strings.linkedDevices,
-                    subtitle = if (isAr) "إقران الأجهزة عبر QR" else "Pair devices via QR code",
-                    badge = devices.size.takeIf { it > 0 }?.toString()
-                ) { showDevicesDialog = true }
+            val showChats = matches("chats", "theme", "wallpaper", "font", "دردشات", "مظهر", "خلفية", "خط", "أرشيف")
+            val showNotifs = matches("notifications", "sound", "vibrate", "إشعارات", "تنبيهات", "اهتزاز")
+            val showStorage = matches("storage", "data", "cache", "download", "تخزين", "بيانات", "مؤقتة")
+            val showLang = matches("language", "world", "rtl", "لغة", "لغات", language.nativeName, language.englishName)
+
+            if (showAccount || showPrivacy || showDevices) {
+                SettingsSectionLabel(if (isRtl) "الحساب والخصوصية" else "Account & Privacy")
+                if (showAccount) {
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Key,
+                        iconBg = Color(0xFF1D4ED8),
+                        title = if (isRtl) "الحساب" else "Account",
+                        subtitle = if (isRtl) "تعديل الملف، كلمة المرور، طلب البيانات" else "Profile, password, export data"
+                    ) { showEditProfile = true }
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Security,
+                        iconBg = Color(0xFF0F766E),
+                        title = if (isRtl) "كلمة المرور والأمان" else "Password & Security",
+                        subtitle = if (isRtl) "تغيير كلمة المرور وفحص الحماية" else "Change password & security checkup"
+                    ) { showPasswordDialog = true }
+                }
+                if (showPrivacy) {
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Lock,
+                        iconBg = Color(0xFF059669),
+                        title = strings.privacySection,
+                        subtitle = if (isRtl) "آخر ظهور، الصورة، إيصالات القراءة، الحظر" else "Last seen, photo, read receipts, block list"
+                    ) { showPrivacyDialog = true }
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Visibility,
+                        iconBg = Color(0xFF0D9488),
+                        title = if (isRtl) "فحص الخصوصية" else "Privacy Checkup",
+                        subtitle = if (isRtl) "مراجعة إعدادات حماية حسابك" else "Review account protection settings"
+                    ) { showPrivacyCheckup = true }
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Lock,
+                        iconBg = Color(0xFF047857),
+                        title = if (isRtl) "قفل التطبيق (PIN)" else "App Lock (PIN)",
+                        subtitle = if (appLockPinHash.isNotBlank()) (if (isRtl) "مفعّل لحماية محادثاتك" else "Enabled for extra privacy") else (if (isRtl) "غير مفعّل" else "Not configured"),
+                        badge = if (appLockPinHash.isNotBlank()) (if (isRtl) "مفعّل" else "ON") else null
+                    ) { showAppLockDialog = true }
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Block,
+                        iconBg = Color(0xFFDC2626),
+                        title = strings.blockedUsers,
+                        subtitle = if (isRtl) "إدارة قائمة المحظورين" else "Manage blocked contacts",
+                        badge = blockedUsers.size.takeIf { it > 0 }?.toString()
+                    ) { showBlockedDialog = true }
+                }
+                if (showDevices) {
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Devices,
+                        iconBg = Color(0xFF2563EB),
+                        title = strings.linkedDevices,
+                        subtitle = if (isRtl) "ربط وإدارة أجهزتك عبر رمز QR" else "Pair and manage devices via QR",
+                        badge = devices.size.takeIf { it > 0 }?.toString()
+                    ) { showDevicesDialog = true }
+                }
+                WhatsAppSectionGap()
+            }
+
+            if (showChats || showNotifs || showStorage || showLang) {
+                SettingsSectionLabel(if (isRtl) "التخصيص والتجربة" else "Chats, Alerts & Language")
+                if (showChats) {
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Palette,
+                        iconBg = Color(0xFF10B981),
+                        title = if (isRtl) "المظهر" else "Theme",
+                        subtitle = themeLabel,
+                        onClick = { showThemeDialog = true }
+                    )
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Wallpaper,
+                        iconBg = Color(0xFF14B8A6),
+                        title = if (isRtl) "الدردشات والخلفية والخط" else "Chats, Wallpaper & Font",
+                        subtitle = if (isRtl) "حجم الخط: $fontLabel • تخصيص الخلفية" else "Font: $fontLabel • Customize wallpaper",
+                        onClick = { showChatAppearanceDialog = true }
+                    )
+                    SettingsToggleRow(
+                        icon = Icons.AutoMirrored.Outlined.Chat,
+                        iconBg = Color(0xFF0E7490),
+                        title = if (isRtl) "إبقاء الدردشات المؤرشفة" else "Keep chats archived",
+                        subtitle = if (isRtl) "تظل مؤرشفة عند وصول رسالة جديدة" else "Stay archived when new messages arrive",
+                        checked = keepChatsArchived,
+                        testTag = "settings_keep_archived_toggle",
+                        onCheckedChange = onToggleKeepChatsArchived
+                    )
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.PersonOutline,
+                        iconBg = Color(0xFF0284C7),
+                        title = if (isRtl) "زر الإدخال للإرسال" else "Enter is send",
+                        subtitle = if (isRtl) "إرسال الرسالة مباشرة من لوحة المفاتيح" else "Enter key sends message directly",
+                        checked = enterIsSend,
+                        testTag = "settings_enter_send_toggle",
+                        onCheckedChange = onToggleEnterIsSend
+                    )
+                }
+                if (showNotifs) {
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Notifications,
+                        iconBg = Color(0xFFEA580C),
+                        title = if (isRtl) "الإشعارات" else "Notifications",
+                        subtitle = if (isRtl) "الرسائل، المجموعات، المكالمات، الاهتزاز" else "Messages, groups, calls, vibration",
+                        onClick = { showNotificationsDialog = true }
+                    )
+                }
+                if (showStorage) {
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.DataUsage,
+                        iconBg = Color(0xFF16A34A),
+                        title = if (isRtl) "التخزين والبيانات" else "Storage and data",
+                        subtitle = if (isRtl) "تنظيف المؤقتة • تنزيل الوسائط: $autoDlLabel" else "Clear cache • Auto-download: $autoDlLabel",
+                        onClick = { showStorageDialog = true }
+                    )
+                }
+                if (showLang) {
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Language,
+                        iconBg = Color(0xFF4F46E5),
+                        title = strings.languageLabel,
+                        subtitle = "${language.flag} ${language.nativeName} (${AppLanguage.entries.size}+)",
+                        testTag = "settings_language_row",
+                        onClick = { showLanguagePicker = true }
+                    )
+                }
                 WhatsAppSectionGap()
             }
         }
 
-        // Data, Server & Tools flat rows
-        item(key = "tools_rows") {
-            val showServer = matches("server", "node", "termux", "خادم", "مطور", serverUrl)
-            val showEmail = matches("brevo", "email", "invite", "بريد", "دعوة")
-            val showReports = matches(strings.myReports, "report", "بلاغ", "بلاغات")
-            val showExport = matches("export", "json", "data", "تصدير", "بيانات")
+        // Smart Assistant toggle (optional)
+        if (matches("ai", "assistant", "smart", "ذكي", "مساعد")) {
+            item(key = "ai_row") {
+                SettingsSectionLabel(if (isRtl) "المساعد الذكي" else "Smart Assistant")
+                SettingsToggleRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    iconBg = Color(0xFF7C3AED),
+                    title = if (isRtl) "إظهار زر المساعد الذكي" else "Show AI Assistant button",
+                    subtitle = if (isRtl) "اختياري • لا يقرأ محادثاتك تلقائياً" else "Optional • Never reads chats automatically",
+                    checked = aiEnabled,
+                    testTag = "settings_ai_toggle",
+                    onCheckedChange = onToggleAiEnabled
+                )
+                WhatsAppSectionGap()
+            }
+        }
+
+        // Help, Invites & Data (clean user-facing options — ZERO admin/owner/server items)
+        item(key = "help_data_rows") {
+            val showInvite = matches("invite", "share", "friend", "email", "دعوة", "مشاركة", "صديق")
+            val showHelp = matches("help", "about", "faq", "مساعدة", "حول")
+            val showReports = matches(strings.myReports, "report", "بلاغ")
+            val showExport = matches("export", "data", "تصدير", "بيانات")
             val showDelete = matches("delete", "account", "حذف", "حساب")
-            if (showServer || showEmail || showReports || showExport || showDelete) {
-                SettingsSectionLabel(if (isAr) "الخادم والبيانات" else "Server & Data")
-                if (showServer) WhatsAppSettingsRow(
-                    icon = Icons.Outlined.Dns,
-                    title = if (isAr) "خادم Node.js وحالة المطور" else "Node.js Server & Dev Status",
-                    subtitle = serverUrl,
-                    badge = if (streamConnected) "Live" else "Off"
-                ) { showServerInfo = true }
-                if (showEmail) WhatsAppSettingsRow(
-                    icon = Icons.Outlined.Email,
-                    title = if (isAr) "إرسال دعوة بريدية (Brevo)" else "Send Email Invite (Brevo)",
-                    subtitle = if (isAr) "دعوة صديق عبر الخادم" else "Invite a friend via server"
-                ) { showInviteEmailDialog = true }
-                if (showReports) WhatsAppSettingsRow(
-                    icon = Icons.Outlined.Flag,
-                    title = strings.myReports,
-                    subtitle = if (isAr) "متابعة البلاغات المرسلة" else "Track submitted reports",
-                    badge = myReports.size.takeIf { it > 0 }?.toString()
-                ) { showReportsDialog = true }
-                if (showExport) WhatsAppSettingsRow(
-                    icon = Icons.Outlined.Download,
-                    title = if (isAr) "تصدير بيانات حسابي (JSON)" else "Export Account Data (JSON)",
-                    subtitle = if (isAr) "تنزيل نسخة من سجلاتك" else "Download a copy of your records"
-                ) { showExportDialog = true }
-                if (showDelete) WhatsAppSettingsRow(
-                    icon = Icons.Outlined.DeleteForever,
-                    title = if (isAr) "حذف الحساب نهائياً" else "Delete Account Permanently",
-                    subtitle = if (isAr) "إجراء دائم يتطلب كلمة المرور" else "Permanent action, password required",
-                    tint = MaterialTheme.colorScheme.error
-                ) { showDeleteAccountDialog = true }
-            }
-        }
-
-        if (isAdmin) {
-            item(key = "admin_banner") {
-                WhatsAppSectionGap()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-                        .clickable { onOpenAdminCenter() }
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                        .testTag("open_admin_center_button"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(strings.adminCenter, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            text = "${strings.adminUsersTab} • ${strings.adminReportsTab} • ${strings.adminLogsTab}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                    if (openReportsCount > 0) {
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.error) {
-                            Text(
-                                text = openReportsCount.toString(),
-                                color = MaterialTheme.colorScheme.onError,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
+            if (showInvite || showHelp || showReports || showExport || showDelete) {
+                SettingsSectionLabel(if (isRtl) "المساعدة والبيانات" else "Help & Account Data")
+                if (showInvite) {
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Share,
+                        iconBg = Color(0xFF00A884),
+                        title = if (isRtl) "دعوة صديق" else "Invite a friend",
+                        subtitle = if (isRtl) "مشاركة ${strings.appName} عبر تطبيقاتك" else "Share ${strings.appName} with friends",
+                        onClick = { shareAppInvite(context, strings.appName, isRtl) }
+                    )
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Email,
+                        iconBg = Color(0xFF0891B2),
+                        title = if (isRtl) "دعوة عبر البريد الإلكتروني" else "Invite via Email",
+                        subtitle = if (isRtl) "إرسال رابط انضمام لصديقك" else "Send an invite link by email",
+                        onClick = { showInviteEmailDialog = true }
+                    )
+                }
+                if (showReports) {
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Flag,
+                        iconBg = Color(0xFFD97706),
+                        title = strings.myReports,
+                        subtitle = if (isRtl) "متابعة البلاغات المرسلة" else "Track submitted reports",
+                        badge = myReports.size.takeIf { it > 0 }?.toString(),
+                        onClick = { showReportsDialog = true }
+                    )
+                }
+                if (showExport) {
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Download,
+                        iconBg = Color(0xFF475569),
+                        title = if (isRtl) "طلب بيانات حسابي" else "Request account info",
+                        subtitle = if (isRtl) "نسخة من معلومات حسابك وإعداداتك" else "Download a copy of your account data",
+                        onClick = { showExportDialog = true }
+                    )
+                }
+                if (showHelp) {
+                    ModernSettingsRow(
+                        icon = Icons.AutoMirrored.Outlined.HelpOutline,
+                        iconBg = Color(0xFF64748B),
+                        title = if (isRtl) "المساعدة وحول التطبيق" else "Help & App Info",
+                        subtitle = "${strings.appName} v2.0",
+                        onClick = { showHelpDialog = true }
+                    )
+                }
+                if (showDelete) {
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.DeleteForever,
+                        iconBg = Color(0xFFB91C1C),
+                        title = if (isRtl) "حذف الحساب نهائياً" else "Delete my account",
+                        subtitle = if (isRtl) "حذف دائم يتطلب تأكيد كلمة المرور" else "Permanent removal, password required",
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = { showDeleteAccountDialog = true }
+                    )
                 }
             }
         }
 
+        // Sign Out & Brand Footer
         item(key = "sign_out_row") {
             WhatsAppSectionGap()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { showSignOutConfirm = true }
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
                     .testTag("sign_out_button"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Text(strings.signOut, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
+                Text(strings.signOut, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
             }
             Column(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text("from", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-                Text(strings.appName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(strings.appName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
         }
+    }
+
+    // ---- Dialogs ----
+    if (showLanguagePicker) {
+        WorldLanguagePickerDialog(
+            selected = language,
+            isRtl = isRtl,
+            onSelect = {
+                onSetLanguage(it)
+                showLanguagePicker = false
+            },
+            onDismiss = { showLanguagePicker = false }
+        )
+    }
+
+    if (showThemeDialog) {
+        ThemeSelectorDialog(
+            selected = themeMode,
+            isRtl = isRtl,
+            onSelect = onSetThemeMode,
+            onDismiss = { showThemeDialog = false }
+        )
+    }
+
+    if (showChatAppearanceDialog) {
+        ChatAppearanceDialog(
+            fontScale = chatFontScale,
+            wallpaperStyle = chatWallpaperStyle,
+            isRtl = isRtl,
+            onSetFontScale = onSetChatFontScale,
+            onSetWallpaper = onSetChatWallpaperStyle,
+            onDismiss = { showChatAppearanceDialog = false }
+        )
+    }
+
+    if (showNotificationsDialog) {
+        NotificationSettingsDialog(
+            msgEnabled = msgNotifEnabled,
+            groupEnabled = groupNotifEnabled,
+            callEnabled = callNotifEnabled,
+            vibrateEnabled = notifVibrate,
+            isRtl = isRtl,
+            onSetMsg = onSetMsgNotifEnabled,
+            onSetGroup = onSetGroupNotifEnabled,
+            onSetCall = onSetCallNotifEnabled,
+            onSetVibrate = onSetNotifVibrate,
+            onReset = {
+                onResetNotifications()
+                Toast.makeText(context, if (isRtl) "تمت إعادة ضبط الإشعارات" else "Notifications reset", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showNotificationsDialog = false }
+        )
+    }
+
+    if (showStorageDialog) {
+        StorageDataDialog(
+            mediaAutoDownload = mediaAutoDownload,
+            isRtl = isRtl,
+            onSetMediaAutoDownload = onSetMediaAutoDownload,
+            onDismiss = { showStorageDialog = false }
+        )
+    }
+
+    if (showHelpDialog) {
+        HelpAboutDialog(
+            appName = strings.appName,
+            isRtl = isRtl,
+            onOpenReport = onOpenReportDialog,
+            onDismiss = { showHelpDialog = false }
+        )
     }
 
     if (showEditProfile && profile != null) {
@@ -579,7 +632,7 @@ fun SettingsTab(
                             val selected = hex.equals(colorHex, ignoreCase = true)
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .background(parseHexColor(hex))
                                     .border(if (selected) 2.5.dp else 0.dp, if (selected) Color.White else Color.Transparent, CircleShape)
@@ -613,7 +666,8 @@ fun SettingsTab(
         val opts = listOf("everyone" to strings.optEveryone, "contacts" to strings.optContacts, "nobody" to strings.optNobody)
         AlertDialog(
             onDismissRequest = { showPrivacyDialog = false },
-            title = { Text(strings.privacySection) },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(strings.privacySection, fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     PrivacyOptionRow(strings.privacyLastSeen, lastSeen, opts) { lastSeen = it }
@@ -657,19 +711,16 @@ fun SettingsTab(
         AlertDialog(
             onDismissRequest = { showPasswordDialog = false },
             shape = RoundedCornerShape(24.dp),
-            title = { Text(if (isAr) "تغيير كلمة المرور" else "Change Password", fontWeight = FontWeight.Bold) },
+            title = { Text(if (isRtl) "تغيير كلمة المرور" else "Change Password", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = currentPass,
                         onValueChange = { currentPass = it },
-                        label = { Text(if (isAr) "كلمة المرور الحالية" else "Current Password") },
+                        label = { Text(if (isRtl) "كلمة المرور الحالية" else "Current Password") },
                         trailingIcon = {
                             IconButton(onClick = { showCurrentPass = !showCurrentPass }) {
-                                Icon(
-                                    if (showCurrentPass) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    contentDescription = if (isAr) "إظهار/إخفاء كلمة المرور" else "Toggle password visibility"
-                                )
+                                Icon(if (showCurrentPass) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, null)
                             }
                         },
                         visualTransformation = if (showCurrentPass) VisualTransformation.None else PasswordVisualTransformation(),
@@ -680,13 +731,10 @@ fun SettingsTab(
                     OutlinedTextField(
                         value = newPass,
                         onValueChange = { newPass = it },
-                        label = { Text(if (isAr) "كلمة المرور الجديدة (6+)" else "New Password (6+)") },
+                        label = { Text(if (isRtl) "كلمة المرور الجديدة (6+)" else "New Password (6+)") },
                         trailingIcon = {
                             IconButton(onClick = { showNewPass = !showNewPass }) {
-                                Icon(
-                                    if (showNewPass) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    contentDescription = if (isAr) "إظهار/إخفاء كلمة المرور" else "Toggle password visibility"
-                                )
+                                Icon(if (showNewPass) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, null)
                             }
                         },
                         visualTransformation = if (showNewPass) VisualTransformation.None else PasswordVisualTransformation(),
@@ -716,7 +764,8 @@ fun SettingsTab(
     if (showBlockedDialog) {
         AlertDialog(
             onDismissRequest = { showBlockedDialog = false },
-            title = { Text(strings.blockedUsers) },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(strings.blockedUsers, fontWeight = FontWeight.Bold) },
             text = {
                 if (blockedUsers.isEmpty()) Text(strings.noBlockedUsers)
                 else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -735,7 +784,7 @@ fun SettingsTab(
     if (showDevicesDialog) {
         LinkedDevicesDialog(
             devices = devices,
-            isAr = isAr,
+            isAr = isRtl,
             onCreateChallenge = onCreateLinkChallenge,
             onApproveCode = onApproveLinkCode,
             onAddManualDevice = onAddDevice,
@@ -748,7 +797,7 @@ fun SettingsTab(
         PrivacyCheckupDialog(
             profile = profile,
             hasAppLockPin = appLockPinHash.isNotBlank(),
-            isAr = isAr,
+            isAr = isRtl,
             onOpenPrivacySettings = { showPrivacyDialog = true },
             onOpenAppLock = { showAppLockDialog = true },
             onDismiss = { showPrivacyCheckup = false }
@@ -758,7 +807,7 @@ fun SettingsTab(
     if (showAppLockDialog) {
         AppLockDialog(
             currentPinHash = appLockPinHash,
-            isAr = isAr,
+            isAr = isRtl,
             onSavePinHash = onSaveAppLockPinHash,
             onDismiss = { showAppLockDialog = false }
         )
@@ -766,7 +815,7 @@ fun SettingsTab(
 
     if (showExportDialog) {
         ExportDataDialog(
-            isAr = isAr,
+            isAr = isRtl,
             onExportJson = onExportDataJson,
             onDismiss = { showExportDialog = false }
         )
@@ -774,7 +823,7 @@ fun SettingsTab(
 
     if (showDeleteAccountDialog) {
         DeleteAccountDialog(
-            isAr = isAr,
+            isAr = isRtl,
             onDeleteAccount = onDeleteAccount,
             onDeleted = onSignOut,
             onDismiss = { showDeleteAccountDialog = false }
@@ -784,7 +833,8 @@ fun SettingsTab(
     if (showReportsDialog) {
         AlertDialog(
             onDismissRequest = { showReportsDialog = false },
-            title = { Text(strings.myReports) },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(strings.myReports, fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (myReports.isEmpty()) Text(strings.noReports)
@@ -799,10 +849,13 @@ fun SettingsTab(
                             }
                         }
                     }
-                    Button(onClick = {
-                        showReportsDialog = false
-                        onOpenReportDialog()
-                    }) { Text(strings.reportSubmitTitle) }
+                    Button(
+                        shape = RoundedCornerShape(999.dp),
+                        onClick = {
+                            showReportsDialog = false
+                            onOpenReportDialog()
+                        }
+                    ) { Text(strings.reportSubmitTitle) }
                 }
             },
             confirmButton = { TextButton(onClick = { showReportsDialog = false }) { Text(strings.close) } }
@@ -816,34 +869,24 @@ fun SettingsTab(
         var statusMsg by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showInviteEmailDialog = false },
-            title = { Text(if (isAr) "دعوة صديق عبر البريد" else "Invite Friend via Email") },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (isRtl) "دعوة صديق عبر البريد" else "Invite Friend via Email", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (isAr) "تُرسل الدعوة من خادم Node.js باستخدام إعدادات Brevo المحفوظة في server/.env."
-                        else "Sent from your Node.js server using Brevo settings inside server/.env.",
+                        text = if (isRtl) "أدخل البريد الإلكتروني لصديقك وسنرسل له رابط الانضمام إلى ${strings.appName}."
+                        else "Enter your friend's email address to send an invite link to ${strings.appName}.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
-                        value = recipientEmail,
-                        onValueChange = { recipientEmail = it },
-                        label = { Text(strings.emailLabel) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = inviteCode,
-                        onValueChange = { inviteCode = it.uppercase() },
-                        label = { Text(if (isAr) "كود الدعوة (اختياري)" else "Invite Code (optional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    OutlinedTextField(value = recipientEmail, onValueChange = { recipientEmail = it }, label = { Text(strings.emailLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = inviteCode, onValueChange = { inviteCode = it.uppercase() }, label = { Text(if (isRtl) "كود الدعوة (اختياري)" else "Invite Code (optional)") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                     statusMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                 }
             },
             confirmButton = {
                 Button(
+                    shape = RoundedCornerShape(999.dp),
                     enabled = !sending && recipientEmail.isNotBlank(),
                     onClick = {
                         sending = true
@@ -864,111 +907,14 @@ fun SettingsTab(
         )
     }
 
-    if (showServerInfo) {
-        var urlDraft by remember(serverUrl) { mutableStateOf(serverUrl) }
-        var health by remember { mutableStateOf<ServerHealth?>(null) }
-        var checking by remember { mutableStateOf(false) }
-
-        LaunchedEffect(Unit) {
-            checking = true
-            health = onCheckServerHealth(serverUrl)
-            checking = false
-        }
-
-        AlertDialog(
-            onDismissRequest = { showServerInfo = false },
-            title = { Text(if (isAr) "خادم Node.js وإعدادات المطور" else "Node.js Server & Dev Config") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = urlDraft,
-                        onValueChange = { urlDraft = it },
-                        label = { Text("Server URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            shape = RoundedCornerShape(999.dp),
-                            selected = urlDraft.trimEnd('/') == ServerApiClient.DEFAULT_SERVER_URL,
-                            onClick = { urlDraft = ServerApiClient.DEFAULT_SERVER_URL },
-                            label = { Text("Domain", style = MaterialTheme.typography.labelSmall) }
-                        )
-                        FilterChip(
-                            shape = RoundedCornerShape(999.dp),
-                            selected = urlDraft.trimEnd('/') == ServerApiClient.LOCAL_TERMUX_URL,
-                            onClick = { urlDraft = ServerApiClient.LOCAL_TERMUX_URL },
-                            label = { Text("Termux", style = MaterialTheme.typography.labelSmall) }
-                        )
-                        FilterChip(
-                            shape = RoundedCornerShape(999.dp),
-                            selected = urlDraft.trimEnd('/') == ServerApiClient.EMULATOR_SERVER_URL,
-                            onClick = { urlDraft = ServerApiClient.EMULATOR_SERVER_URL },
-                            label = { Text("Emulator", style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            uiScope.launch {
-                                checking = true
-                                health = onCheckServerHealth(urlDraft)
-                                checking = false
-                            }
-                        },
-                        enabled = !checking,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (checking) "..." else if (isAr) "فحص الاتصال" else "Test Health")
-                    }
-                    HorizontalDivider()
-                    Text("• Live SSE: ${if (streamConnected) "CONNECTED" else "DISCONNECTED"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    Text("• UID: ${profile?.userId ?: "-"}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
-                    health?.let { st ->
-                        Text(
-                            text = if (st.ok) {
-                                "• API: OK v${st.version} (${st.storage}, ${st.latencyMs}ms)\n" +
-                                    "• Brevo: ${if (st.brevoConfigured) "Active (${st.brevoSenderName})" else "Off"}\n" +
-                                    "• LiveKit Token: ${if (st.livekitConfigured) "Ready" else "Off"}\n" +
-                                    "• Media Uploads: ${if (st.mediaUploadsEnabled) "Enabled (15MB)" else "Off"}\n" +
-                                    "• Signal E2EE: ${if (st.e2eeImplemented) "Yes" else "Not Implemented"}\n" +
-                                    "• FCM Killed-App Push: ${if (st.fcmPushEnabled) "Yes" else "No (SSE only)"}"
-                            } else "• API: Offline (${st.errorMessage})",
-                            fontFamily = JetBrainsMonoFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (st.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val clean = ServerApiClient.normalizeServerUrl(urlDraft)
-                    onChangeServerUrl(clean)
-                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Server", clean))
-                    Toast.makeText(context, strings.savedSuccess, Toast.LENGTH_SHORT).show()
-                    showServerInfo = false
-                }) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.save)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showServerInfo = false }) { Text(strings.close) }
-            }
-        )
-    }
-
     if (showSignOutConfirm) {
         AlertDialog(
             onDismissRequest = { showSignOutConfirm = false },
-            title = { Text(strings.signOutConfirmTitle) },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(strings.signOutConfirmTitle, fontWeight = FontWeight.Bold) },
             text = { Text(strings.signOutConfirmBody) },
             confirmButton = {
-                Button(onClick = {
+                Button(shape = RoundedCornerShape(999.dp), onClick = {
                     showSignOutConfirm = false
                     onSignOut()
                 }) { Text(strings.signOut) }
@@ -989,7 +935,7 @@ private fun PrivacyOptionRow(
         Text(title, style = MaterialTheme.typography.labelLarge)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             options.forEach { (k, label) ->
-                FilterChip(selected = selected == k, onClick = { onSelect(k) }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
+                FilterChip(selected = selected == k, onClick = { onSelect(k) }, label = { Text(label, style = MaterialTheme.typography.labelSmall) }, shape = RoundedCornerShape(999.dp))
             }
         }
     }
@@ -1000,40 +946,51 @@ private fun SettingsSectionLabel(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+        modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp)
     )
 }
 
 @Composable
-private fun WhatsAppSettingsRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun ModernSettingsRow(
+    icon: ImageVector,
+    iconBg: Color,
     title: String,
     subtitle: String? = null,
     badge: String? = null,
     tint: Color? = null,
+    testTag: String? = null,
     onClick: () -> Unit
 ) {
-    val iconColor = tint ?: MaterialTheme.colorScheme.onSurfaceVariant
     val titleColor = tint ?: MaterialTheme.colorScheme.onSurface
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(20.dp)
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(24.dp))
+        Surface(
+            shape = CircleShape,
+            color = iconBg.copy(alpha = 0.16f),
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = iconBg, modifier = Modifier.size(21.dp))
+            }
+        }
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = titleColor)
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1043,11 +1000,57 @@ private fun WhatsAppSettingsRow(
                     text = badge,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                 )
             }
         }
     }
-    WhatsAppHairlineDivider(startIndent = 64.dp)
+    WhatsAppHairlineDivider(startIndent = 74.dp)
+}
+
+@Composable
+private fun SettingsToggleRow(
+    icon: ImageVector,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    testTag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = iconBg.copy(alpha = 0.16f),
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = iconBg, modifier = Modifier.size(21.dp))
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
+    }
+    WhatsAppHairlineDivider(startIndent = 74.dp)
 }

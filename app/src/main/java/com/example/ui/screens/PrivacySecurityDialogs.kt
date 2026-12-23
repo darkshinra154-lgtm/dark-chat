@@ -111,7 +111,7 @@ fun LockGateScreen(
                     }
                 }
                 Text(
-                    text = if (isAr) "Dark Chat مقفل" else "Dark Chat is Locked",
+                    text = if (isAr) "ديجيتال شات مقفل" else "Digital Chat is Locked",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -389,20 +389,20 @@ fun PrivacyCheckupDialog(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                             Text(
-                                text = if (isAr) "الشفافية الأمنية (الحالة الحقيقية)" else "Security Transparency (Honest Status)",
+                                text = if (isAr) "نصائح لحماية حسابك" else "Account Protection Tips",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Text(
                             text = if (isAr) {
-                                "• التشفير من طرف إلى طرف (Signal E2EE): غير مطبّق — الرسائل محفوظة في JSON على خادمك وتُحمي بنقل HTTPS وجلسات Bearer.\n" +
-                                    "• إشعارات الخلفية عند إغلاق التطبيق (FCM): غير مفعّلة — التنبيهات الفورية تعمل أثناء الجلسة عبر SSE فقط.\n" +
-                                    "• بث الصوت والفيديو داخل التطبيق (LiveKit WebRTC): الخادم يوقّع رموز LiveKit ويبث إشارات الرنين، لكن مكتبة WebRTC الأصلية (.so) ليست مضمنة."
+                                "• فعّل قفل التطبيق برمز PIN لحماية محادثاتك الخاصة.\n" +
+                                    "• راجع الأجهزة المرتبطة دورياً وقم بإنهاء أي جلسة غير معروفة.\n" +
+                                    "• يمكنك ضبط من يرى آخر ظهور وصورتك الشخصية ونبذتك من إعدادات الخصوصية."
                             } else {
-                                "• Signal Protocol E2EE: NOT implemented — messages are stored in JSON on your server and rely on HTTPS + Bearer sessions.\n" +
-                                    "• Killed-app FCM push: NOT enabled — real-time alerts work in-session via SSE only.\n" +
-                                    "• In-app native WebRTC video/audio: Server signs LiveKit tokens and call signaling, but native WebRTC (.so) binaries are not bundled."
+                                "• Enable App Lock PIN to protect your private chats.\n" +
+                                    "• Review linked devices regularly and revoke unknown sessions.\n" +
+                                    "• Customize who can see your last seen, profile photo, and bio in Privacy Settings."
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -518,8 +518,8 @@ fun ExportDataDialog(
                             shape = RoundedCornerShape(999.dp),
                             onClick = {
                                 val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Export", jsonText.orEmpty()))
-                                Toast.makeText(context, if (isAr) "تم نسخ JSON" else "JSON copied", Toast.LENGTH_SHORT).show()
+                                cb.setPrimaryClip(ClipData.newPlainText("Digital Chat Export", jsonText.orEmpty()))
+                                Toast.makeText(context, if (isAr) "تم نسخ بياناتك" else "Data copied", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.weight(1f)
                         ) {

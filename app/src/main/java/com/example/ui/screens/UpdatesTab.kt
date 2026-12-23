@@ -112,7 +112,8 @@ fun UpdatesTab(
     onDeletePost: (String, String) -> Unit,
     onReportChannel: (Channel) -> Unit,
     onLoadChannelStats: suspend (String) -> Result<ChannelStats> = { Result.failure(Exception("Unavailable")) },
-    onTogglePinPost: (channelId: String, postId: String, pinned: Boolean) -> Unit = { _, _, _ -> }
+    onTogglePinPost: (channelId: String, postId: String, pinned: Boolean) -> Unit = { _, _, _ -> },
+    onOpenStatusViewer: ((List<StatusUpdate>, Int) -> Unit)? = null
 ) {
     val strings = LocalStrings.current
     val extras = DarkChatThemeDefaults.colors
@@ -231,7 +232,10 @@ fun UpdatesTab(
                             .clickable {
                                 if (myLatestStatus != null) {
                                     val idx = statuses.indexOfFirst { it.id == myLatestStatus.id }
-                                    if (idx >= 0) viewingStatusIndex = idx else onAddStatus()
+                                    if (idx >= 0) {
+                                        if (onOpenStatusViewer != null) onOpenStatusViewer(statuses, idx)
+                                        else viewingStatusIndex = idx
+                                    } else onAddStatus()
                                 } else {
                                     onAddStatus()
                                 }
@@ -318,7 +322,8 @@ fun UpdatesTab(
                             )
                             .clip(RoundedCornerShape(18.dp))
                             .clickable {
-                                viewingStatusIndex = idx
+                                if (onOpenStatusViewer != null) onOpenStatusViewer(statuses, idx)
+                                else viewingStatusIndex = idx
                                 onViewStatus(status, false)
                             }
                             .testTag("status_card_${status.id}")
