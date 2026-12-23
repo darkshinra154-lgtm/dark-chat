@@ -126,6 +126,10 @@ private fun AdminRootApp(vm: AdminViewModel = viewModel()) {
                                 loading = state.authLoading,
                                 errorText = state.authError,
                                 onLogin = vm::login,
+                                onRegisterOwner = vm::registerOwner,
+                                onSendOtp = vm::sendOwnerOtp,
+                                onVerifyOtp = vm::verifyOwnerOtp,
+                                onClearError = vm::clearAuthError,
                             )
                         }
                     }

@@ -115,6 +115,70 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearAuthError() {
+        _state.update { it.copy(authError = null) }
+    }
+
+    fun registerOwner(serverUrl: String, displayName: String, email: String, password: String) {
+        if (serverUrl.isBlank() || email.isBlank() || password.length < 6) {
+            _state.update { it.copy(authError = "أدخل رابط الخادم والبريد وكلمة مرور (6 أحرف على الأقل).") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(authLoading = true, authError = null) }
+            try {
+                val session = api.registerOwner(serverUrl, displayName, email, password)
+                prefs.saveSession(session)
+                _state.update { it.copy(authLoading = false, authError = null, session = session) }
+                _toast.tryEmit("تم إنشاء وتفعيل حساب المالك بنجاح!")
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(authLoading = false, authError = e.message ?: "تعذر إنشاء حساب المالك.")
+                }
+            }
+        }
+    }
+
+    fun sendOwnerOtp(serverUrl: String, email: String, onSent: () -> Unit) {
+        if (serverUrl.isBlank() || email.isBlank()) {
+            _state.update { it.copy(authError = "يرجى إدخال رابط الخادم والبريد الإلكتروني أولاً.") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(authLoading = true, authError = null) }
+            try {
+                val msg = api.sendOwnerOtp(serverUrl, email)
+                _state.update { it.copy(authLoading = false, authError = null) }
+                _toast.tryEmit(msg)
+                onSent()
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(authLoading = false, authError = e.message ?: "تعذر إرسال رمز التحقق.")
+                }
+            }
+        }
+    }
+
+    fun verifyOwnerOtp(serverUrl: String, email: String, code: String) {
+        if (serverUrl.isBlank() || email.isBlank() || code.isBlank()) {
+            _state.update { it.copy(authError = "يرجى إدخال البريد ورمز التحقق المكون من 6 أرقام.") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(authLoading = true, authError = null) }
+            try {
+                val session = api.verifyOwnerOtp(serverUrl, email, code)
+                prefs.saveSession(session)
+                _state.update { it.copy(authLoading = false, authError = null, session = session) }
+                _toast.tryEmit("مرحباً بك، ${session.displayName}")
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(authLoading = false, authError = e.message ?: "رمز التحقق غير صحيح.")
+                }
+            }
+        }
+    }
+
     fun logout() {
         stopLiveChat()
         closeChannelPosts()

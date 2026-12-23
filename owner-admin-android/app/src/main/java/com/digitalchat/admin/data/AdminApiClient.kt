@@ -74,26 +74,62 @@ class AdminApiClient {
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
-    suspend fun loginOwner(serverUrl: String, email: String, password: String): OwnerSession {
-        val cleanUrl = normalizeBaseUrl(serverUrl)
-        val payload = JSONObject()
-            .put("email", email.trim())
-            .put("password", password)
-        val res = execute(cleanUrl, "/api/auth/login", "POST", body = payload)
+    private fun parseOwnerSession(cleanUrl: String, fallbackEmail: String, res: JSONObject): OwnerSession {
         val token = res.optString("token")
         val user = res.optJSONObject("user") ?: JSONObject()
         val isOwner = user.optBoolean("isOwner", false) || user.optBoolean("isAdmin", false)
         if (!isOwner) {
-            throw AdminApiException(403, "هذا الحساب لا يملك صلاحية مالك التطبيق.")
+            throw AdminApiException(403, "هذا الحساب لا يملك صلاحية مالك التطبيق. تأكد من الدخول ببريد المالك المعتمد على الخادم.")
         }
         return OwnerSession(
             serverUrl = cleanUrl,
             token = token,
             userId = user.optString("userId").ifBlank { user.optString("id") },
-            email = user.optString("email", email.trim()),
+            email = user.optString("email", fallbackEmail),
             displayName = user.optString("displayName", "مالك التطبيق"),
             isOwner = user.optBoolean("isOwner", false),
         )
+    }
+
+    suspend fun loginOwner(serverUrl: String, email: String, password: String): OwnerSession {
+        val cleanUrl = normalizeBaseUrl(serverUrl)
+        val cleanEmail = email.trim().lowercase()
+        val payload = JSONObject()
+            .put("email", cleanEmail)
+            .put("password", password)
+        val res = execute(cleanUrl, "/api/auth/login", "POST", body = payload)
+        return parseOwnerSession(cleanUrl, cleanEmail, res)
+    }
+
+    suspend fun registerOwner(serverUrl: String, displayName: String, email: String, password: String): OwnerSession {
+        val cleanUrl = normalizeBaseUrl(serverUrl)
+        val cleanEmail = email.trim().lowercase()
+        val payload = JSONObject()
+            .put("displayName", displayName.trim().ifBlank { "مالك التطبيق" })
+            .put("email", cleanEmail)
+            .put("password", password)
+        val res = execute(cleanUrl, "/api/auth/register", "POST", body = payload)
+        return parseOwnerSession(cleanUrl, cleanEmail, res)
+    }
+
+    suspend fun sendOwnerOtp(serverUrl: String, email: String): String {
+        val cleanUrl = normalizeBaseUrl(serverUrl)
+        val payload = JSONObject()
+            .put("email", email.trim().lowercase())
+            .put("purpose", "login")
+        val res = execute(cleanUrl, "/api/auth/otp/send", "POST", body = payload)
+        return res.optString("message", "تم إرسال رمز التحقق إلى بريدك الإلكتروني.")
+    }
+
+    suspend fun verifyOwnerOtp(serverUrl: String, email: String, code: String): OwnerSession {
+        val cleanUrl = normalizeBaseUrl(serverUrl)
+        val cleanEmail = email.trim().lowercase()
+        val payload = JSONObject()
+            .put("email", cleanEmail)
+            .put("code", code.trim())
+            .put("login", true)
+        val res = execute(cleanUrl, "/api/auth/otp/verify", "POST", body = payload)
+        return parseOwnerSession(cleanUrl, cleanEmail, res)
     }
 
     suspend fun logout(session: OwnerSession) {

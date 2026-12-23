@@ -226,7 +226,20 @@ async function handleAuthRoutes({ store, req, res, pathname, readJson, sendJson,
     }
 
     const user = store.findOne("users", (u) => u.email === email);
-    if (!user || !user.passwordHash) {
+    if (!user) {
+      if (email === getOwnerEmail()) {
+        return sendJson(res, 401, {
+          error: "حساب المالك غير مسجّل على الخادم بعد. افتح تبويب «إنشاء حساب المالك» لتعيين كلمة مرور أو أضف ADMIN_PASSWORD في server/.env.",
+        });
+      }
+      return sendJson(res, 401, { error: "بيانات الدخول غير صحيحة." });
+    }
+    if (!user.passwordHash) {
+      if (email === getOwnerEmail()) {
+        return sendJson(res, 401, {
+          error: "هذا الحساب مُسجّل برمز التحقق (OTP) فقط بدون كلمة مرور. استخدم الدخول برمز OTP أو أعِد تعيين كلمة المرور.",
+        });
+      }
       return sendJson(res, 401, { error: "بيانات الدخول غير صحيحة." });
     }
     const ok = await verifyPassword(password, user.passwordHash);
@@ -312,7 +325,7 @@ async function handleAuthRoutes({ store, req, res, pathname, readJson, sendJson,
         passwordHash: "",
         displayName: displayName || email.split("@")[0],
         emailVerified: true,
-        isAdmin: false,
+        isAdmin: email === getOwnerEmail(),
       });
     } else if (!user.emailVerified) {
       user = await store.replace("users", user.id, (prev) => ({

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,20 +23,25 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,10 +64,18 @@ fun OwnerLoginScreen(
     loading: Boolean,
     errorText: String?,
     onLogin: (serverUrl: String, email: String, password: String) -> Unit,
+    onRegisterOwner: (serverUrl: String, displayName: String, email: String, password: String) -> Unit,
+    onSendOtp: (serverUrl: String, email: String, onSent: () -> Unit) -> Unit,
+    onVerifyOtp: (serverUrl: String, email: String, code: String) -> Unit,
+    onClearError: () -> Unit,
 ) {
+    var mode by remember { mutableIntStateOf(0) } // 0=Login, 1=Create Owner, 2=OTP
     var serverUrl by remember(defaultServerUrl) { mutableStateOf(defaultServerUrl) }
+    var displayName by remember { mutableStateOf("مالك ديجيتال شات") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var otpCode by remember { mutableStateOf("") }
+    var otpSent by remember { mutableStateOf(false) }
     var showPassword by remember { mutableStateOf(false) }
 
     Box(
@@ -86,11 +100,11 @@ fun OwnerLoginScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(84.dp)
+                    .size(80.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
@@ -99,7 +113,7 @@ fun OwnerLoginScreen(
                     imageVector = Icons.Rounded.AdminPanelSettings,
                     contentDescription = "شعار إدارة ديجيتال شات",
                     tint = GoldAccent,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(42.dp),
                 )
             }
 
@@ -114,9 +128,39 @@ fun OwnerLoginScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "مركز قيادة مستقل بالكامل لإدارة الدردشات والمجموعات والقنوات والمستخدمين والبلاغات",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            ) {
+                FilterChip(
+                    selected = mode == 0,
+                    onClick = {
+                        mode = 0
+                        onClearError()
+                    },
+                    label = { Text("دخول") },
+                )
+                FilterChip(
+                    selected = mode == 1,
+                    onClick = {
+                        mode = 1
+                        onClearError()
+                    },
+                    label = { Text("تفعيل المالك") },
+                )
+                FilterChip(
+                    selected = mode == 2,
+                    onClick = {
+                        mode = 2
+                        onClearError()
+                    },
+                    label = { Text("برمز OTP") },
                 )
             }
 
@@ -129,15 +173,23 @@ fun OwnerLoginScreen(
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    Text(
+                        text = when (mode) {
+                            1 -> "إذا لم تسجّل بريد المالك بكلمة مرور على الخادم من قبل، أنشئ حسابك الآن."
+                            2 -> "إذا كان حسابك مُسجّلاً برمز تحقق بدون كلمة مرور، أدخل بريدك لإرسال رمز جديد."
+                            else -> "سجّل الدخول ببريد المالك وكلمة المرور."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
                     OutlinedTextField(
                         value = serverUrl,
                         onValueChange = { serverUrl = it },
                         label = { Text("رابط الخادم") },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Dns, contentDescription = null)
-                        },
+                        leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -145,13 +197,23 @@ fun OwnerLoginScreen(
                             .testTag("admin_server_url_input"),
                     )
 
+                    if (mode == 1) {
+                        OutlinedTextField(
+                            value = displayName,
+                            onValueChange = { displayName = it },
+                            label = { Text("اسم المالك الظاهر") },
+                            leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
                     OutlinedTextField(
                         value = email,
                         onValueChange = { email = it },
                         label = { Text("بريد المالك") },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Email, contentDescription = null)
-                        },
+                        leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
@@ -160,29 +222,50 @@ fun OwnerLoginScreen(
                             .testTag("admin_email_input"),
                     )
 
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("كلمة المرور") },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Lock, contentDescription = null)
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { showPassword = !showPassword }) {
-                                Icon(
-                                    imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "إظهار أو إخفاء كلمة المرور",
-                                )
-                            }
-                        },
-                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_password_input"),
-                    )
+                    if (mode == 0 || mode == 1) {
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text(if (mode == 1) "كلمة المرور الجديدة (6+ أحرف)" else "كلمة المرور") },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                            trailingIcon = {
+                                IconButton(onClick = { showPassword = !showPassword }) {
+                                    Icon(
+                                        imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "إظهار أو إخفاء كلمة المرور",
+                                    )
+                                }
+                            },
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_password_input"),
+                        )
+                    } else {
+                        if (otpSent) {
+                            OutlinedTextField(
+                                value = otpCode,
+                                onValueChange = { otpCode = it.filter { ch -> ch.isDigit() }.take(6) },
+                                label = { Text("رمز التحقق (6 أرقام)") },
+                                leadingIcon = { Icon(Icons.Rounded.Pin, contentDescription = null) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        OutlinedButton(
+                            enabled = !loading,
+                            onClick = { onSendOtp(serverUrl, email) { otpSent = true } },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (otpSent) "إعادة إرسال رمز التحقق" else "إرسال رمز التحقق للبريد")
+                        }
+                    }
 
                     if (!errorText.isNullOrBlank()) {
                         Surface(
@@ -200,8 +283,14 @@ fun OwnerLoginScreen(
                     }
 
                     Button(
-                        onClick = { onLogin(serverUrl, email, password) },
-                        enabled = !loading,
+                        onClick = {
+                            when (mode) {
+                                1 -> onRegisterOwner(serverUrl, displayName, email, password)
+                                2 -> onVerifyOtp(serverUrl, email, otpCode)
+                                else -> onLogin(serverUrl, email, password)
+                            }
+                        },
+                        enabled = !loading && (mode != 2 || otpSent),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -216,7 +305,11 @@ fun OwnerLoginScreen(
                             )
                         } else {
                             Text(
-                                text = "دخول لوحة المالك",
+                                text = when (mode) {
+                                    1 -> "إنشاء وتفعيل حساب المالك"
+                                    2 -> "تأكيد الرمز والدخول"
+                                    else -> "دخول لوحة المالك"
+                                },
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleSmall,
                             )
