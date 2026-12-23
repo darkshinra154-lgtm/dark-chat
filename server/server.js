@@ -1,5 +1,6 @@
 "use strict";
 
+const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
@@ -158,14 +159,29 @@ function createDarkChatServer(dataDir = DATA_DIR) {
         return res.end(html);
       }
 
-      // Standalone full-control Owner Console web app (/admin)
-      if ((pathname === "/admin" || pathname === "/admin/") && req.method === "GET") {
+      // Standalone full-control Owner Console web app (/admin) served from /owner-admin/
+      const ownerAdminDir = path.join(__dirname, "..", "owner-admin");
+      if ((pathname === "/admin" || pathname === "/admin/" || pathname === "/admin/index.html") && req.method === "GET") {
+        const ownerHtmlPath = path.join(ownerAdminDir, "index.html");
+        const html = fs.existsSync(ownerHtmlPath)
+          ? fs.readFileSync(ownerHtmlPath, "utf8")
+          : renderAdminConsoleHtml();
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         });
-        return res.end(renderAdminConsoleHtml());
+        return res.end(html);
+      }
+      if ((pathname === "/admin/manifest.json" || pathname === "/manifest.json") && req.method === "GET") {
+        const manifestPath = path.join(ownerAdminDir, "manifest.json");
+        if (fs.existsSync(manifestPath)) {
+          res.writeHead(200, {
+            "Content-Type": "application/manifest+json; charset=utf-8",
+            "Cache-Control": "no-cache",
+          });
+          return res.end(fs.readFileSync(manifestPath, "utf8"));
+        }
       }
 
       // Public styled HTML invite landing page (supports WhatsApp-style full links)
@@ -355,7 +371,7 @@ if (require.main === module) {
     .finally(() => {
       server.listen(PORT, HOST, async () => {
         console.log("========================================");
-        console.log(" Dark Chat Server v2.1.0 is running!");
+        console.log(" Digital Chat Server v2.2.0 is running!");
         console.log(` Data dir : ${DATA_DIR}`);
         console.log(` Local    : http://127.0.0.1:${PORT}`);
         for (const ip of getLanAddresses()) {

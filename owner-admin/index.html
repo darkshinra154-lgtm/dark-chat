@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0b141a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="إدارة ديجيتال شات" />
+  <link rel="manifest" href="manifest.json" />
+  <title>تطبيق المالك — ديجيتال شات</title>
+  <style>
+    :root{
+      --bg:#0b141a;--panel:#111b21;--card:#182229;--card-hi:#202c33;--border:#233138;
+      --text:#e9edef;--muted:#8696a0;--primary:#00a884;--primary2:#25d366;
+      --danger:#ea4335;--warn:#f5b749;--okbg:#0b3f36;--info:#38bdf8;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;padding-bottom:env(safe-area-inset-bottom)}
+    .hidden{display:none!important}
+    .center-login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at top,#0e2f2a 0%,#0b141a 62%)}
+    .login-card{width:100%;max-width:420px;background:var(--panel);border:1px solid var(--border);border-radius:26px;padding:30px 26px;box-shadow:0 28px 70px rgba(0,0,0,.5)}
+    .logo{width:62px;height:62px;border-radius:18px;background:linear-gradient(135deg,#00a884,#25d366);color:#06211b;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:28px;margin-bottom:14px;box-shadow:0 10px 24px rgba(0,168,132,.28)}
+    h1,h2,h3{margin:0}
+    p{margin:6px 0;color:var(--muted);line-height:1.55;font-size:14px}
+    input,textarea,select{width:100%;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:14px;padding:12px 14px;font-size:14px;outline:none;font-family:inherit;transition:.15s}
+    input:focus,textarea:focus,select:focus{border-color:var(--primary)}
+    label{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px;font-weight:600}
+    button,.btn{background:var(--primary);color:#06211b;border:0;border-radius:999px;padding:10px 18px;font-weight:800;font-size:13px;cursor:pointer;transition:.15s}
+    button:hover{filter:brightness(1.08)}
+    button:disabled{opacity:.55;cursor:not-allowed}
+    .btn-full{width:100%;padding:14px;font-size:15px;margin-top:18px}
+    .btn-ghost{background:var(--card);color:var(--text);border:1px solid var(--border)}
+    .btn-warn{background:#3b2f0b;color:var(--warn);border:1px solid #594711}
+    .btn-danger{background:#3b1815;color:#ff8a80;border:1px solid #5c2520}
+    .btn-sm{padding:7px 13px;font-size:12px}
+    .err{margin-top:12px;padding:11px 13px;border-radius:12px;background:#3b1815;color:#ff8a80;font-size:13px;line-height:1.45}
+    .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#00a884;color:#06211b;padding:11px 22px;border-radius:999px;font-weight:800;font-size:13px;box-shadow:0 12px 32px rgba(0,0,0,.45);z-index:100;max-width:92vw;text-align:center}
+    header{position:sticky;top:0;z-index:20;background:rgba(17,27,33,.95);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .brand{display:flex;align-items:center;gap:11px}
+    .brand .mini{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#00a884,#25d366);color:#06211b;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px}
+    .wrap{max-width:1200px;margin:0 auto;padding:18px 16px 40px}
+    .tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:10px;margin-bottom:14px;scrollbar-width:none}
+    .tabs::-webkit-scrollbar{display:none}
+    .tab{white-space:nowrap;background:var(--panel);color:var(--muted);border:1px solid var(--border);padding:9px 16px;border-radius:999px;font-weight:700;cursor:pointer;font-size:13px}
+    .tab.active{background:var(--okbg);color:var(--primary2);border-color:#0f6c57}
+    .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+    .kpi{background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:16px;transition:.15s}
+    .kpi:hover{border-color:#2e424c}
+    .kpi .v{font-size:30px;font-weight:900;color:var(--primary2);line-height:1.1}
+    .kpi .k{font-size:12px;color:var(--muted);margin-top:6px;font-weight:600}
+    .panel{background:var(--panel);border:1px solid var(--border);border-radius:20px;padding:18px;margin-bottom:16px}
+    .search-row{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
+    .search-row input{flex:1;min-width:200px}
+    .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+    .chip{background:var(--card);color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer}
+    .chip.active{background:var(--okbg);color:var(--primary2);border-color:#0f6c57}
+    .list{display:flex;flex-direction:column;gap:10px}
+    .row-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+    .row-info{flex:1;min-width:210px}
+    .row-title{font-weight:800;font-size:15px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .row-sub{font-size:12px;color:var(--muted);margin-top:4px;word-break:break-word;line-height:1.45}
+    .actions{display:flex;gap:6px;flex-wrap:wrap}
+    .pill{font-size:11px;padding:3px 9px;border-radius:999px;font-weight:700;display:inline-flex;align-items:center;gap:4px}
+    .pill-ok{background:var(--okbg);color:var(--primary2)}
+    .pill-warn{background:#3b2f0b;color:var(--warn)}
+    .pill-err{background:#3b1815;color:#ff8a80}
+    .pill-info{background:#0b2a3c;color:var(--info)}
+    .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px;z-index:60}
+    .modal{width:100%;max-width:460px;background:var(--panel);border:1px solid var(--border);border-radius:22px;padding:22px}
+    .adv-toggle{margin-top:14px;font-size:12px;color:var(--muted);cursor:pointer;text-align:center;text-decoration:underline}
+    @media(max-width:600px){
+      .row-card{flex-direction:column;align-items:stretch}
+      .actions{justify-content:flex-start}
+    }
+  </style>
+</head>
+<body>
+  <div id="loginView" class="center-login">
+    <form class="login-card" onsubmit="handleLogin(event)">
+      <div class="logo">د</div>
+      <h2>تطبيق مالك ديجيتال شات</h2>
+      <p>لوحة الإدارة الكاملة والمستقلة للتحكم في المستخدمين والمجموعات والقنوات والإعلانات والبلاغات وسجلات التدقيق.</p>
+      <label>بريد المالك الإلكتروني</label>
+      <input id="loginEmail" type="email" required placeholder="owner@example.com" autocomplete="email" />
+      <label>كلمة المرور</label>
+      <input id="loginPass" type="password" required placeholder="••••••••" autocomplete="current-password" />
+      <div id="serverUrlWrap" class="hidden">
+        <label>رابط الخادم</label>
+        <input id="serverUrlInput" type="url" dir="ltr" placeholder="https://composure-hatchet-parasail.ngrok-free.dev" />
+      </div>
+      <div id="loginErr" class="err hidden"></div>
+      <button class="btn-full" type="submit" id="loginBtn">دخول المالك</button>
+      <div class="adv-toggle" onclick="toggleServerInput()">تعديل رابط الخادم (عند التشغيل المحلي)</div>
+    </form>
+  </div>
+
+  <div id="appView" class="hidden">
+    <header>
+      <div class="brand">
+        <div class="mini">د</div>
+        <div>
+          <div style="font-weight:900;font-size:15px">تطبيق مالك ديجيتال شات</div>
+          <div id="ownerEmailLabel" style="font-size:11px;color:var(--muted)"></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn-ghost btn-sm" onclick="refreshAll()">↻ تحديث</button>
+        <button class="btn-danger btn-sm" onclick="logout()">خروج</button>
+      </div>
+    </header>
+
+    <div class="wrap">
+      <div class="tabs">
+        <button class="tab active" data-tab="overview" onclick="switchTab('overview')">📊 نظرة عامة</button>
+        <button class="tab" data-tab="users" onclick="switchTab('users')">👥 المستخدمون</button>
+        <button class="tab" data-tab="groups" onclick="switchTab('groups')">💬 المجموعات</button>
+        <button class="tab" data-tab="channels" onclick="switchTab('channels')">📢 القنوات</button>
+        <button class="tab" data-tab="broadcast" onclick="switchTab('broadcast')">📣 إعلان جماعي</button>
+        <button class="tab" data-tab="reports" onclick="switchTab('reports')">🚩 البلاغات</button>
+        <button class="tab" data-tab="logs" onclick="switchTab('logs')">🧾 السجل</button>
+      </div>
+
+      <section id="tab-overview"></section>
+
+      <section id="tab-users" class="hidden">
+        <div class="panel">
+          <div class="search-row">
+            <input id="userSearch" placeholder="بحث بالاسم أو البريد أو اسم المستخدم..." oninput="renderUsers()" />
+          </div>
+          <div class="chips" id="userFilterChips">
+            <button class="chip active" onclick="setUserFilter('all', this)">الكل</button>
+            <button class="chip" onclick="setUserFilter('active', this)">نشط</button>
+            <button class="chip" onclick="setUserFilter('suspended', this)">معلّق</button>
+            <button class="chip" onclick="setUserFilter('banned', this)">محظور</button>
+          </div>
+          <div id="usersList" class="list"></div>
+        </div>
+      </section>
+
+      <section id="tab-groups" class="hidden">
+        <div class="panel">
+          <div class="search-row">
+            <input id="groupSearch" placeholder="بحث في المجموعات..." oninput="renderGroups()" />
+          </div>
+          <div id="groupsList" class="list"></div>
+        </div>
+      </section>
+
+      <section id="tab-channels" class="hidden">
+        <div class="panel">
+          <div class="search-row">
+            <input id="channelSearch" placeholder="بحث في القنوات..." oninput="renderChannels()" />
+          </div>
+          <div id="channelsList" class="list"></div>
+        </div>
+      </section>
+
+      <section id="tab-broadcast" class="hidden">
+        <div class="panel">
+          <h3>📣 إرسال إعلان رسمي</h3>
+          <p>أرسل رسالة إدارية مباشرة إلى جميع المستخدمين أو انشرها في جميع القنوات أو كليهما معاً.</p>
+          <label>الفئة المستهدفة</label>
+          <select id="bcastTarget">
+            <option value="users">جميع المستخدمين (رسالة مباشرة)</option>
+            <option value="channels">جميع القنوات (منشور جديد)</option>
+            <option value="all">المستخدمون والقنوات معاً</option>
+          </select>
+          <label>نص الرسالة</label>
+          <textarea id="bcastBody" rows="5" placeholder="اكتب الإعلان أو التحديث الرسمي هنا..."></textarea>
+          <button style="margin-top:14px;width:100%;padding:13px" onclick="sendBroadcast()">إرسال الإعلان الآن</button>
+        </div>
+      </section>
+
+      <section id="tab-reports" class="hidden">
+        <div class="panel"><div id="reportsList" class="list"></div></div>
+      </section>
+
+      <section id="tab-logs" class="hidden">
+        <div class="panel"><div id="logsList" class="list"></div></div>
+      </section>
+    </div>
+  </div>
+
+  <div id="msgModal" class="modal-bg hidden" onclick="if(event.target===this)closeMsgModal()">
+    <div class="modal">
+      <h3 id="msgModalTitle">إرسال رسالة للمستخدم</h3>
+      <label>نص الرسالة</label>
+      <textarea id="directMsgText" rows="4" placeholder="اكتب رسالتك المباشرة..."></textarea>
+      <div class="actions" style="margin-top:16px;justify-content:flex-end">
+        <button class="btn-ghost" onclick="closeMsgModal()">إلغاء</button>
+        <button onclick="confirmDirectMsg()">إرسال</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="reportModal" class="modal-bg hidden" onclick="if(event.target===this)closeReportModal()">
+    <div class="modal">
+      <h3 id="reportModalTitle">حسم البلاغ</h3>
+      <label>ملاحظة القرار (اختياري)</label>
+      <textarea id="reportNoteInput" rows="3" placeholder="اكتب سبب القرار أو الإجراء المتخذ..."></textarea>
+      <div class="actions" style="margin-top:16px;justify-content:flex-end">
+        <button class="btn-ghost" onclick="closeReportModal()">إلغاء</button>
+        <button onclick="confirmReportDecision()">تأكيد</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const DEFAULT_REMOTE = 'https://composure-hatchet-parasail.ngrok-free.dev';
+    const isHostedOnServer = location.protocol === 'http:' || location.protocol === 'https:';
+    let baseUrl = localStorage.getItem('dc_owner_base_url') || (isHostedOnServer ? '' : DEFAULT_REMOTE);
+    let token = localStorage.getItem('dc_owner_token') || '';
+    let ownerUser = null;
+    let cache = { overview: null, users: [], groups: [], channels: [], reports: [], logs: [] };
+    let userStatusFilter = 'all';
+    let targetMsgUid = '';
+    let pendingReport = { id: '', status: '' };
+
+    document.getElementById('serverUrlInput').value = baseUrl || location.origin;
+
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const fmtDate = (ms) => ms ? new Date(Number(ms)).toLocaleString('ar-EG') : '—';
+    const cleanBase = () => (baseUrl || '').replace(/\/+$/, '');
+
+    function toggleServerInput() {
+      document.getElementById('serverUrlWrap').classList.toggle('hidden');
+    }
+
+    function toast(text) {
+      const el = document.getElementById('toast');
+      el.textContent = text;
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    async function api(path, opts = {}) {
+      const url = cleanBase() + path;
+      const res = await fetch(url, {
+        ...opts,
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true',
+          ...(token ? { Authorization: 'Bearer ' + token } : {}),
+          ...(opts.headers || {}),
+        }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      return data;
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const errEl = document.getElementById('loginErr');
+      const btn = document.getElementById('loginBtn');
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      try {
+        const customUrl = document.getElementById('serverUrlInput').value.trim();
+        if (!document.getElementById('serverUrlWrap').classList.contains('hidden') && customUrl) {
+          baseUrl = customUrl.replace(/\/+$/, '');
+          localStorage.setItem('dc_owner_base_url', baseUrl);
+        }
+        const email = document.getElementById('loginEmail').value.trim();
+        const password = document.getElementById('loginPass').value;
+        const data = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+        if (!data.user || !data.user.isOwner) {
+          throw new Error('هذا الحساب ليس حساب مالك تطبيق ديجيتال شات.');
+        }
+        token = data.token;
+        ownerUser = data.user;
+        localStorage.setItem('dc_owner_token', token);
+        showApp();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function logout() {
+      if (token) fetch(cleanBase() + '/api/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }).catch(()=>{});
+      token = '';
+      ownerUser = null;
+      localStorage.removeItem('dc_owner_token');
+      document.getElementById('appView').classList.add('hidden');
+      document.getElementById('loginView').classList.remove('hidden');
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+      ['overview','users','groups','channels','broadcast','reports','logs'].forEach(k => {
+        document.getElementById('tab-' + k).classList.toggle('hidden', k !== name);
+      });
+    }
+
+    async function showApp() {
+      document.getElementById('loginView').classList.add('hidden');
+      document.getElementById('appView').classList.remove('hidden');
+      document.getElementById('ownerEmailLabel').textContent = ownerUser?.email || '';
+      await refreshAll();
+    }
+
+    async function refreshAll() {
+      try {
+        const [ov, us, gr, ch, rp, lg] = await Promise.all([
+          api('/api/admin/overview'),
+          api('/api/admin/users'),
+          api('/api/admin/groups'),
+          api('/api/admin/channels'),
+          api('/api/admin/reports'),
+          api('/api/admin/logs'),
+        ]);
+        cache = { overview: ov, users: us.items || [], groups: gr.items || [], channels: ch.items || [], reports: rp.items || [], logs: lg.items || [] };
+        renderOverview(); renderUsers(); renderGroups(); renderChannels(); renderReports(); renderLogs();
+      } catch (err) {
+        if (String(err.message).includes('401') || String(err.message).includes('تسجيل الدخول')) logout();
+        else toast(err.message);
+      }
+    }
+
+    function setUserFilter(f, btn) {
+      userStatusFilter = f;
+      document.querySelectorAll('#userFilterChips .chip').forEach(c => c.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      renderUsers();
+    }
+
+    function renderOverview() {
+      const c = cache.overview?.counts || {};
+      const s = cache.overview?.services || {};
+      const items = [
+        ['إجمالي المستخدمين', c.users],
+        ['حسابات نشطة', c.activeUsers],
+        ['معلّقون / محظورون', (c.suspendedUsers||0)+(c.bannedUsers||0)],
+        ['المجموعات', c.groups],
+        ['محادثات فردية', c.directChats],
+        ['القنوات', c.channels],
+        ['المجتمعات', c.communities],
+        ['إجمالي الرسائل', c.messages],
+        ['بلاغات مفتوحة', c.openReports],
+      ];
+      document.getElementById('tab-overview').innerHTML =
+        '<div class="kpis">' + items.map(([k,v]) => '<div class="kpi"><div class="v">' + Number(v||0) + '</div><div class="k">' + esc(k) + '</div></div>').join('') + '</div>' +
+        '<div class="panel"><h3>حالة خدمات التطبيق</h3><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' +
+        '<span class="pill ' + (s.ai?'pill-ok':'pill-warn') + '">المساعد الذكي: ' + (s.ai?'يعمل':'غير مهيأ') + '</span>' +
+        '<span class="pill ' + (s.email?'pill-ok':'pill-warn') + '">البريد والتحقق: ' + (s.email?'يعمل':'غير مهيأ') + '</span>' +
+        '<span class="pill ' + (s.calls?'pill-ok':'pill-warn') + '">المكالمات: ' + (s.calls?'يعمل':'غير مهيأ') + '</span>' +
+        '<span class="pill pill-info">مدة التشغيل: ' + Number(cache.overview?.uptimeSec||0) + ' ثانية</span>' +
+        '</div></div>';
+    }
+
+    function renderUsers() {
+      const q = (document.getElementById('userSearch').value || '').trim().toLowerCase();
+      const filtered = cache.users.filter(u => {
+        const st = u.accountStatus || 'active';
+        if (userStatusFilter !== 'all' && st !== userStatusFilter) return false;
+        return !q || [u.displayName, u.email, u.username].some(x => String(x||'').toLowerCase().includes(q));
+      });
+      document.getElementById('usersList').innerHTML = filtered.length ? filtered.map(u => {
+        const st = u.accountStatus || 'active';
+        const pill = st === 'active' ? 'pill-ok' : st === 'suspended' ? 'pill-warn' : 'pill-err';
+        const stLabel = st === 'active' ? 'نشط' : st === 'suspended' ? 'معلّق' : 'محظور';
+        const uid = esc(u.userId || u.id);
+        const safeName = esc(u.displayName || u.email).replace(/'/g, '');
+        return '<div class="row-card">' +
+          '<div class="row-info">' +
+          '<div class="row-title">' + esc(u.displayName || 'بدون اسم') + ' <span class="pill ' + pill + '">' + stLabel + '</span>' + (u.isOwner?'<span class="pill pill-info">المالك</span>':'') + '</div>' +
+          '<div class="row-sub">' + esc(u.email) + ' • @' + esc(u.username||'-') + ' • ' + fmtDate(u.updatedAt) + '</div>' +
+          '</div>' +
+          '<div class="actions">' +
+          '<button class="btn-sm" onclick="openMsgModal(\'' + uid + '\',\'' + safeName + '\')">رسالة</button>' +
+          (st!=='active' ? '<button class="btn-ghost btn-sm" onclick="setUserStatus(\'' + uid + '\',\'active\')">تفعيل</button>' : '') +
+          (st!=='suspended' ? '<button class="btn-warn btn-sm" onclick="setUserStatus(\'' + uid + '\',\'suspended\')">تعليق</button>' : '') +
+          (st!=='banned' ? '<button class="btn-danger btn-sm" onclick="setUserStatus(\'' + uid + '\',\'banned\')">حظر</button>' : '') +
+          '<button class="btn-danger btn-sm" onclick="deleteUser(\'' + uid + '\')">حذف</button>' +
+          '</div></div>';
+      }).join('') : '<p>لا يوجد مستخدمون مطابقون.</p>';
+    }
+
+    function renderGroups() {
+      const q = (document.getElementById('groupSearch').value || '').trim().toLowerCase();
+      const filtered = cache.groups.filter(g => !q || [g.title, g.description].some(x => String(x||'').toLowerCase().includes(q)));
+      document.getElementById('groupsList').innerHTML = filtered.length ? filtered.map(g =>
+        '<div class="row-card">' +
+        '<div class="row-info">' +
+        '<div class="row-title">' + esc(g.title) + ' <span class="pill pill-ok">' + Number(g.memberCount||0) + ' أعضاء</span></div>' +
+        '<div class="row-sub">' + esc(g.description || g.lastMessageText || 'بدون وصف') + '</div>' +
+        '</div>' +
+        '<div class="actions">' +
+        '<button class="btn-danger btn-sm" onclick="deleteGroup(\'' + esc(g.id) + '\')">حذف المجموعة</button>' +
+        '</div></div>'
+      ).join('') : '<p>لا توجد مجموعات.</p>';
+    }
+
+    function renderChannels() {
+      const q = (document.getElementById('channelSearch').value || '').trim().toLowerCase();
+      const filtered = cache.channels.filter(c => !q || [c.name, c.category, c.description].some(x => String(x||'').toLowerCase().includes(q)));
+      document.getElementById('channelsList').innerHTML = filtered.length ? filtered.map(ch =>
+        '<div class="row-card">' +
+        '<div class="row-info">' +
+        '<div class="row-title">' + esc(ch.name) + ' ' + (ch.verifiedFlag?'<span class="pill pill-ok">موثقة ✓</span>':'') + ' <span class="pill pill-warn">' + Number(ch.followerCount||0) + ' متابع</span></div>' +
+        '<div class="row-sub">' + esc(ch.category) + ' • ' + esc(ch.description || '') + '</div>' +
+        '</div>' +
+        '<div class="actions">' +
+        '<button class="btn-ghost btn-sm" onclick="toggleVerify(\'' + esc(ch.id) + '\',' + (!ch.verifiedFlag) + ')">' + (ch.verifiedFlag?'إلغاء التوثيق':'توثيق') + '</button>' +
+        '<button class="btn-danger btn-sm" onclick="deleteChannel(\'' + esc(ch.id) + '\')">حذف</button>' +
+        '</div></div>'
+      ).join('') : '<p>لا توجد قنوات.</p>';
+    }
+
+    function renderReports() {
+      document.getElementById('reportsList').innerHTML = cache.reports.length ? cache.reports.map(r =>
+        '<div class="row-card">' +
+        '<div class="row-info">' +
+        '<div class="row-title">' + esc(r.targetLabel || r.targetId) + ' <span class="pill pill-warn">' + esc(r.reviewStatus) + '</span></div>' +
+        '<div class="row-sub">' + esc(r.reason) + ' • ' + esc(r.details || '') + (r.decisionNote ? ' • القرار: ' + esc(r.decisionNote) : '') + '</div>' +
+        '</div>' +
+        '<div class="actions">' +
+        '<button class="btn-sm" onclick="openReportModal(\'' + esc(r.id) + '\',\'resolved\')">اعتماد الحل</button>' +
+        '<button class="btn-ghost btn-sm" onclick="openReportModal(\'' + esc(r.id) + '\',\'dismissed\')">رفض</button>' +
+        '</div></div>'
+      ).join('') : '<p>لا توجد بلاغات.</p>';
+    }
+
+    function renderLogs() {
+      document.getElementById('logsList').innerHTML = cache.logs.length ? cache.logs.map(l =>
+        '<div class="row-card"><div class="row-info">' +
+        '<div class="row-title">' + esc(l.action) + '</div>' +
+        '<div class="row-sub">' + esc(l.actorEmail) + ' • ' + esc(l.note || l.targetId) + ' • ' + fmtDate(l.createdAt) + '</div>' +
+        '</div></div>'
+      ).join('') : '<p>لا توجد عمليات مسجلة.</p>';
+    }
+
+    function openMsgModal(uid, name) {
+      targetMsgUid = uid;
+      document.getElementById('msgModalTitle').textContent = 'رسالة مباشرة إلى: ' + name;
+      document.getElementById('directMsgText').value = '';
+      document.getElementById('msgModal').classList.remove('hidden');
+    }
+    function closeMsgModal() { document.getElementById('msgModal').classList.add('hidden'); }
+    async function confirmDirectMsg() {
+      const body = document.getElementById('directMsgText').value.trim();
+      if (!body) return;
+      try {
+        await api('/api/admin/users/' + encodeURIComponent(targetMsgUid) + '/message', { method: 'POST', body: JSON.stringify({ body }) });
+        closeMsgModal();
+        toast('تم إرسال الرسالة المباشرة');
+        refreshAll();
+      } catch (e) { toast(e.message); }
+    }
+
+    function openReportModal(id, status) {
+      pendingReport = { id, status };
+      document.getElementById('reportModalTitle').textContent = status === 'resolved' ? 'اعتماد حل البلاغ' : 'رفض البلاغ';
+      document.getElementById('reportNoteInput').value = '';
+      document.getElementById('reportModal').classList.remove('hidden');
+    }
+    function closeReportModal() { document.getElementById('reportModal').classList.add('hidden'); }
+    async function confirmReportDecision() {
+      const decisionNote = document.getElementById('reportNoteInput').value.trim();
+      try {
+        await api('/api/admin/reports/' + encodeURIComponent(pendingReport.id), {
+          method: 'PATCH',
+          body: JSON.stringify({ reviewStatus: pendingReport.status, decisionNote })
+        });
+        closeReportModal();
+        toast('تم حفظ قرار البلاغ');
+        refreshAll();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function setUserStatus(uid, accountStatus) {
+      try {
+        await api('/api/admin/users/' + encodeURIComponent(uid) + '/status', { method: 'PATCH', body: JSON.stringify({ accountStatus }) });
+        toast('تم تحديث حالة الحساب');
+        refreshAll();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function deleteUser(uid) {
+      if (!confirm('حذف هذا الحساب نهائياً؟')) return;
+      try {
+        await api('/api/admin/users/' + encodeURIComponent(uid), { method: 'DELETE' });
+        toast('تم حذف المستخدم');
+        refreshAll();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function deleteGroup(id) {
+      if (!confirm('حذف هذه المجموعة ورسائلها نهائياً؟')) return;
+      try {
+        await api('/api/admin/groups/' + encodeURIComponent(id), { method: 'DELETE' });
+        toast('تم حذف المجموعة');
+        refreshAll();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function toggleVerify(id, verifiedFlag) {
+      try {
+        await api('/api/admin/channels/' + encodeURIComponent(id) + '/verify', { method: 'PATCH', body: JSON.stringify({ verifiedFlag }) });
+        toast('تم تحديث توثيق القناة');
+        refreshAll();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function deleteChannel(id) {
+      if (!confirm('حذف هذه القناة ومنشوراتها نهائياً؟')) return;
+      try {
+        await api('/api/admin/channels/' + encodeURIComponent(id), { method: 'DELETE' });
+        toast('تم حذف القناة');
+        refreshAll();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function sendBroadcast() {
+      const target = document.getElementById('bcastTarget').value;
+      const body = document.getElementById('bcastBody').value.trim();
+      if (!body) return toast('اكتب نص الإعلان أولاً');
+      try {
+        const res = await api('/api/admin/broadcast', { method: 'POST', body: JSON.stringify({ target, body }) });
+        document.getElementById('bcastBody').value = '';
+        toast('تم الإرسال (' + (res.deliveredUsers||0) + ' مستخدم، ' + (res.deliveredChannels||0) + ' قناة)');
+        refreshAll();
+      } catch (e) { toast(e.message); }
+    }
+
+    if (token) {
+      api('/api/me').then(d => {
+        if (d.user && d.user.isOwner) { ownerUser = d.user; showApp(); }
+        else logout();
+      }).catch(() => logout());
+    }
+  </script>
+</body>
+</html>

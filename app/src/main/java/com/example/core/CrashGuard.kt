@@ -76,7 +76,7 @@ object CrashGuard {
         }
 
         val title = TextView(activity).apply {
-            text = "Dark Chat — تقرير خطأ التشغيل"
+            text = "ديجيتال شات — تقرير خطأ التشغيل"
             setTextColor(Color.parseColor("#00A884"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             typeface = Typeface.DEFAULT_BOLD
@@ -118,7 +118,7 @@ object CrashGuard {
             text = "نسخ التقرير"
             setOnClickListener {
                 val cb = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cb.setPrimaryClip(ClipData.newPlainText("Dark Chat Crash", trace))
+                cb.setPrimaryClip(ClipData.newPlainText("Digital Chat Crash", trace))
                 Toast.makeText(activity, "تم نسخ تقرير الخطأ", Toast.LENGTH_SHORT).show()
             }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)

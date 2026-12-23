@@ -55,7 +55,7 @@ function mintLiveKitToken({
 }) {
   if (!isLiveKitConfigured()) {
     const err = new Error(
-      "خدمة LiveKit غير مُفعّلة على الخادم بعد. أضف LIVEKIT_URL و LIVEKIT_API_KEY و LIVEKIT_API_SECRET في ملف server/.env ثم أعد تشغيل الخادم."
+      "خدمة المكالمات غير متاحة حالياً. يرجى المحاولة لاحقاً."
     );
     err.status = 503;
     throw err;

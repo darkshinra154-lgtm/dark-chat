@@ -15,7 +15,7 @@ async function addSystemMessage(store, conv, text) {
     id: newId("msg"),
     conversationId: conv.id,
     senderUid: "system",
-    senderName: "Dark Chat",
+    senderName: "Digital Chat",
     memberUids: conv.memberUids || [],
     body: text,
     kind: "system",

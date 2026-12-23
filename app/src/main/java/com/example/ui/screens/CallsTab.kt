@@ -129,7 +129,7 @@ fun CallsTab(
                         if (serverApi != null) {
                             showCallLinksDialog = true
                         } else {
-                            val room = "darkchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
+                            val room = "digitalchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
                             onStartLiveCall(if (isAr) "رابط مكالمة جماعية" else "Group Call Link", "video", room, "")
                         }
                     }
@@ -181,7 +181,7 @@ fun CallsTab(
                             if (serverApi != null) {
                                 showCallLinksDialog = true
                             } else {
-                                val room = "darkchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
+                                val room = "digitalchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
                                 val share = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(

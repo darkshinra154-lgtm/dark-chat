@@ -22,9 +22,9 @@ function buildEventLinkUrl(eventId) {
 
 const DEFAULT_STICKER_PACKS = [
   {
-    id: "pack_darkchat_classic",
-    name: "Dark Chat Classics",
-    author: "Dark Chat",
+    id: "pack_digitalchat_classic",
+    name: "Digital Chat Classics",
+    author: "Digital Chat",
     official: true,
     stickers: [
       { id: "st_hi", emoji: "👋", label: "أهلاً" },
@@ -40,7 +40,7 @@ const DEFAULT_STICKER_PACKS = [
   {
     id: "pack_arabic_vibes",
     name: "تحيات عربية",
-    author: "Dark Chat",
+    author: "Digital Chat",
     official: true,
     stickers: [
       { id: "st_ar_1", emoji: "🌙", label: "مساء الخير" },
@@ -54,12 +54,12 @@ const DEFAULT_STICKER_PACKS = [
 ];
 
 function renderCallGuestHtml({ callLink }) {
-  const safeTitle = escapeHtml(callLink ? callLink.title || "مكالمة Dark Chat" : "رابط المكالمة غير متاح");
+  const safeTitle = escapeHtml(callLink ? callLink.title || "مكالمة ديجيتال شات" : "رابط المكالمة غير متاح");
   const safeCode = escapeHtml(callLink ? callLink.code : "");
   const typeLabel = callLink && callLink.callType === "video" ? "مكالمة فيديو" : "مكالمة صوتية";
   const deepLink = callLink ? `darkchat://call/${encodeURIComponent(callLink.code)}` : "#";
   const statusNote = callLink
-    ? "غرفة انتظار الضيوف جاهزة. افتح الرابط داخل التطبيق للانضمام المباشر عبر LiveKit."
+    ? "غرفة انتظار المكالمة جاهزة. افتح الرابط داخل تطبيق ديجيتال شات للانضمام المباشر."
     : "هذا الرابط منتهي الصلاحية أو غير موجود.";
 
   return `<!DOCTYPE html>
@@ -67,7 +67,7 @@ function renderCallGuestHtml({ callLink }) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${safeTitle} — Dark Chat</title>
+  <title>${safeTitle} — ديجيتال شات</title>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:radial-gradient(circle at top,#0E2F2A 0%,#0B141A 68%); color:#E9EDEF; padding:20px; }
@@ -84,7 +84,7 @@ function renderCallGuestHtml({ callLink }) {
     <div class="badge">${typeLabel}</div>
     <h1>${safeTitle}</h1>
     <p>${statusNote}</p>
-    ${callLink ? `<a class="btn" href="${deepLink}">انضم في Dark Chat</a><div class="code">${safeCode}</div>` : ""}
+    ${callLink ? `<a class="btn" href="${deepLink}">انضم في ديجيتال شات</a><div class="code">${safeCode}</div>` : ""}
   </main>
 </body>
 </html>`;
@@ -92,10 +92,10 @@ function renderCallGuestHtml({ callLink }) {
 
 function renderEventGuestHtml({ event }) {
   if (!event) {
-    return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>حدث غير متاح — Dark Chat</title></head><body style="background:#0B141A;color:#E9EDEF;font-family:system-ui;display:flex;align-items:center;justify-content:center;min-height:100vh"><div style="text-align:center"><h2>الحدث غير موجود أو لا يقبل ضيوفاً</h2></div></body></html>`;
+    return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>حدث غير متاح — ديجيتال شات</title></head><body style="background:#0B141A;color:#E9EDEF;font-family:system-ui;display:flex;align-items:center;justify-content:center;min-height:100vh"><div style="text-align:center"><h2>الحدث غير موجود أو لا يقبل ضيوفاً</h2></div></body></html>`;
   }
   const safeTitle = escapeHtml(event.title);
-  const safeDesc = escapeHtml(event.description || "فعالية عبر Dark Chat");
+  const safeDesc = escapeHtml(event.description || "فعالية عبر ديجيتال شات");
   const safeLoc = escapeHtml(event.location || "عبر الإنترنت");
   const dateStr = new Date(event.startsAt || Date.now()).toLocaleString("ar-EG");
   const goingCount = Object.values(event.rsvps || {}).filter((v) => v === "going").length +
@@ -106,7 +106,7 @@ function renderEventGuestHtml({ event }) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${safeTitle} — Dark Chat Event</title>
+  <title>${safeTitle} — ديجيتال شات</title>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:radial-gradient(circle at top,#0E2F2A 0%,#0B141A 68%); color:#E9EDEF; padding:20px; }
@@ -122,7 +122,7 @@ function renderEventGuestHtml({ event }) {
 </head>
 <body>
   <main class="card">
-    <div class="badge">دعوة فعالية • Dark Chat</div>
+    <div class="badge">دعوة فعالية • ديجيتال شات</div>
     <h1>${safeTitle}</h1>
     <p>${safeDesc}</p>
     <div class="meta">
@@ -333,7 +333,7 @@ async function handleExtraParityRoutes({ store, req, res, pathname, readJson, se
         return {
           id: m.id,
           conversationId: m.conversationId,
-          conversationTitle: conv ? conv.title : "Dark Chat",
+          conversationTitle: conv ? conv.title : "ديجيتال شات",
           senderName: m.senderName || "User",
           preview: (m.viewOnce ? "① " : "") + (m.body || m.kind || "رسالة جديدة").slice(0, 120),
           createdAt: m.createdAt || 0,

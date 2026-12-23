@@ -109,7 +109,7 @@ async function ensurePublicProfile(store, user) {
 async function createUserRecord(store, { email, passwordHash, displayName, emailVerified, isAdmin }) {
   const now = Date.now();
   const uid = newId("usr");
-  const cleanName = cleanString(displayName, 60, email.split("@")[0] || "Dark Chat User");
+  const cleanName = cleanString(displayName, 60, email.split("@")[0] || "Digital Chat User");
   const baseUsername =
     cleanName
       .toLowerCase()
@@ -121,7 +121,7 @@ async function createUserRecord(store, { email, passwordHash, displayName, email
     userId: uid,
     displayName: cleanName,
     username: baseUsername,
-    bio: "Available on Dark Chat",
+    bio: "Available on Digital Chat",
     email,
     photoUrl: "",
     avatarColorHex: safeColorHex("#00A884"),

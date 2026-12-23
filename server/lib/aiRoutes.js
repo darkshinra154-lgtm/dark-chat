@@ -347,7 +347,7 @@ async function handleAiRoutes({ req, res, pathname, readJson, sendJson, authCtx 
       thinkingLevel,
       store: true,
       systemInstruction:
-        "You are Dark Chat AI powered by Gemini 3.5 Flash-Lite via the user's self-hosted server. Reply clearly, helpfully, and concisely in the user's language (Arabic when asked in Arabic, English when asked in English).",
+        "You are Digital Chat AI powered by Gemini 3.5 Flash-Lite via the user's self-hosted server. Reply clearly, helpfully, and concisely in the user's language (Arabic when asked in Arabic, English when asked in English).",
     });
 
     if (!result.text) {
@@ -378,7 +378,7 @@ async function handleAiRoutes({ req, res, pathname, readJson, sendJson, authCtx 
       thinkingLevel: "minimal",
       store: true,
       systemInstruction:
-        "You are on a live voice call inside Dark Chat. Keep answers conversational, very short (1-3 sentences), natural to speak aloud, with no markdown symbols. Match the user's language (Arabic or English).",
+        "You are on a live voice call inside Digital Chat. Keep answers conversational, very short (1-3 sentences), natural to speak aloud, with no markdown symbols. Match the user's language (Arabic or English).",
     });
     const text = result.text.replace(/[*#`_]/g, "").trim();
     sendJson(res, 200, {

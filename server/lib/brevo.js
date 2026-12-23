@@ -15,7 +15,7 @@ function getBrevoSenderEmail() {
 
 function getBrevoSenderName() {
   const raw = String(process.env.BREVO_SENDER_NAME || "").trim();
-  return raw || "ShinraChat";
+  return raw || "Digital Chat";
 }
 
 function getOtpExpiryMinutes() {
