@@ -409,6 +409,59 @@ async function runTests() {
     assert.strictEqual(bcastRes.status, 200);
     assert.ok(bcastRes.data.deliveredUsers >= 1);
 
+    // Owner live chats, messages, group lock, member removal, and channel posts
+    const chatsForbidden = await req("GET", "/api/admin/chats", { token: aliceToken });
+    assert.strictEqual(chatsForbidden.status, 403);
+    const adminChats = await req("GET", "/api/admin/chats", { token: ownerToken });
+    assert.strictEqual(adminChats.status, 200);
+    assert.ok(adminChats.data.items.some((c) => c.id === convId));
+    const liveMsgs = await req("GET", `/api/admin/chats/${convId}/messages`, { token: ownerToken });
+    assert.strictEqual(liveMsgs.status, 200);
+    assert.ok(liveMsgs.data.items.length >= 1);
+    const adminInject = await req("POST", `/api/admin/chats/${convId}/messages`, {
+      token: ownerToken,
+      body: { body: "تنبيه رسمي داخل المجموعة", asSystem: true },
+    });
+    assert.strictEqual(adminInject.status, 201);
+    const injectedId = adminInject.data.item.id;
+    const delInjected = await req("DELETE", `/api/admin/chats/${convId}/messages/${injectedId}`, { token: ownerToken });
+    assert.strictEqual(delInjected.status, 200);
+    const lockGrp = await req("PATCH", `/api/admin/groups/${convId}`, {
+      token: ownerToken,
+      body: { adminOnlyMessages: true },
+    });
+    assert.strictEqual(lockGrp.status, 200);
+    assert.strictEqual(lockGrp.data.item.adminOnlyMessages, true);
+    const rmMember = await req("POST", `/api/admin/groups/${convId}/members/${bobUid}/remove`, {
+      token: ownerToken,
+      body: { banUser: false },
+    });
+    assert.strictEqual(rmMember.status, 200);
+    const ch2Res = await req("POST", "/api/channels", {
+      token: aliceToken,
+      body: { name: "Admin Channel Test", category: "News" },
+    });
+    assert.strictEqual(ch2Res.status, 201);
+    const adminChPost = await req("POST", `/api/admin/channels/${ch2Res.data.item.id}/posts`, {
+      token: ownerToken,
+      body: { body: "منشور من تطبيق المالك", asOfficial: true },
+    });
+    assert.strictEqual(adminChPost.status, 201);
+    const listChPosts = await req("GET", `/api/admin/channels/${ch2Res.data.item.id}/posts`, { token: ownerToken });
+    assert.strictEqual(listChPosts.status, 200);
+    assert.strictEqual(listChPosts.data.items.length, 1);
+    const delChPost = await req("DELETE", `/api/admin/channels/${ch2Res.data.item.id}/posts/${adminChPost.data.item.id}`, { token: ownerToken });
+    assert.strictEqual(delChPost.status, 200);
+
+    // Banning revokes active session immediately
+    const banBob = await req("PATCH", `/api/admin/users/${bobUid}/status`, {
+      token: ownerToken,
+      body: { accountStatus: "banned", reasonNote: "Test ban" },
+    });
+    assert.strictEqual(banBob.status, 200);
+    const bobAfterBan = await req("GET", "/api/me", { token: bobToken });
+    assert.strictEqual(bobAfterBan.status, 401);
+
     const ownerDeleteBob = await req("DELETE", `/api/admin/users/${bobUid}`, { token: ownerToken });
     assert.strictEqual(ownerDeleteBob.status, 200);
 

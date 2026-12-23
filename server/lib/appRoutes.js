@@ -1150,6 +1150,9 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
         updatedAt: Date.now(),
       }));
       if (!updated) return sendJson(res, 404, { error: "المستخدم غير موجود." });
+      if (newStatus === "banned" || newStatus === "suspended") {
+        await store.removeWhere("sessions", (s) => s.userId === targetUid);
+      }
       await store.insert("adminLogs", {
         id: newId("log"),
         actorUid: uid,
@@ -1524,6 +1527,337 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       });
       store.notify("admin", { adminOnly: true });
       return sendJson(res, 200, { ok: true, deliveredUsers, deliveredChannels });
+    }
+
+    // ---- Full Owner Live Chats, Groups & Channels Control ----
+    if (pathname === "/api/admin/chats" && req.method === "GET") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const usersById = new Map(store.all("users").map((u) => [u.userId || u.id, u]));
+      const msgsByConv = new Map();
+      for (const m of store.all("messages")) {
+        msgsByConv.set(m.conversationId, (msgsByConv.get(m.conversationId) || 0) + 1);
+      }
+      const items = [...store.all("conversations")]
+        .map((c) => {
+          const memberUids = Array.isArray(c.memberUids) ? c.memberUids : [];
+          const members = memberUids.map((mUid) => {
+            const u = usersById.get(mUid);
+            return {
+              userId: mUid,
+              displayName: u?.displayName || u?.email || mUid,
+              email: u?.email || "",
+              accountStatus: u?.accountStatus || "active",
+              isAdmin: Array.isArray(c.adminUids) && c.adminUids.includes(mUid),
+            };
+          });
+          return {
+            id: c.id,
+            conversationType: c.conversationType || "direct",
+            title: c.title || (members.length > 0 ? members.map((m) => m.displayName).join(" • ") : "محادثة"),
+            description: c.description || "",
+            memberCount: memberUids.length,
+            members,
+            messageCount: msgsByConv.get(c.id) || 0,
+            lastMessageText: c.lastMessageText || "",
+            lastMessageSenderUid: c.lastMessageSenderUid || "",
+            adminOnlyMessages: Boolean(c.adminOnlyMessages || c.onlyAdminsCanSend),
+            updatedAt: c.updatedAt || c.createdAt || 0,
+            createdAt: c.createdAt || 0,
+          };
+        })
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      return sendJson(res, 200, { items });
+    }
+
+    const adminChatMsgsMatch = pathname.match(/^\/api\/admin\/chats\/([^/]+)\/messages$/);
+    if (adminChatMsgsMatch && req.method === "GET") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const convId = decodeURIComponent(adminChatMsgsMatch[1]);
+      const conv = store.findById("conversations", convId);
+      if (!conv) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
+      const afterTs = Number(req._url.searchParams.get("after") || 0) || 0;
+      const usersById = new Map(store.all("users").map((u) => [u.userId || u.id, u]));
+      const items = store
+        .filter("messages", (m) => m.conversationId === convId && (m.createdAt || 0) > afterTs)
+        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+        .slice(-200)
+        .map((m) => {
+          const sender = usersById.get(m.senderUid);
+          return {
+            ...m,
+            senderEmail: sender?.email || "",
+            senderStatus: sender?.accountStatus || "active",
+            senderName: m.senderName || sender?.displayName || sender?.email || "مستخدم",
+          };
+        });
+      const memberUids = Array.isArray(conv.memberUids) ? conv.memberUids : [];
+      const members = memberUids.map((mUid) => {
+        const u = usersById.get(mUid);
+        return {
+          userId: mUid,
+          displayName: u?.displayName || u?.email || mUid,
+          email: u?.email || "",
+          accountStatus: u?.accountStatus || "active",
+          isAdmin: Array.isArray(conv.adminUids) && conv.adminUids.includes(mUid),
+        };
+      });
+      return sendJson(res, 200, {
+        ok: true,
+        conversation: {
+          id: conv.id,
+          conversationType: conv.conversationType || "direct",
+          title: conv.title || "محادثة",
+          description: conv.description || "",
+          adminOnlyMessages: Boolean(conv.adminOnlyMessages || conv.onlyAdminsCanSend),
+          members,
+        },
+        items,
+      });
+    }
+
+    if (adminChatMsgsMatch && req.method === "POST") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const convId = decodeURIComponent(adminChatMsgsMatch[1]);
+      const conv = store.findById("conversations", convId);
+      if (!conv) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
+      const body = await readJson(req);
+      const text = cleanString(body.body || body.message, 2000, "");
+      if (!text) return sendJson(res, 400, { error: "نص الرسالة مطلوب." });
+      const asSystem = Boolean(body.asSystem);
+      const now = Date.now();
+      const msg = {
+        id: newId("msg"),
+        clientMessageId: newId("admchat"),
+        conversationId: convId,
+        senderUid: asSystem ? "system" : uid,
+        senderName: asSystem ? "إدارة ديجيتال شات" : (authCtx.user.displayName || "مالك التطبيق"),
+        body: text,
+        kind: asSystem ? "system" : "text",
+        readBy: { [uid]: now },
+        reactions: {},
+        createdAt: now,
+        updatedAt: now,
+      };
+      await store.insert("messages", msg);
+      const memberUids = Array.isArray(conv.memberUids) ? conv.memberUids : [];
+      await store.replace("conversations", convId, (prev) => {
+        const nextUnread = { ...(prev.unreadByUid || {}) };
+        for (const mUid of memberUids) {
+          if (mUid !== uid) nextUnread[mUid] = Number(nextUnread[mUid] || 0) + 1;
+        }
+        return {
+          ...prev,
+          lastMessageText: text.slice(0, 120),
+          lastMessageSenderUid: msg.senderUid,
+          lastMessageKind: msg.kind,
+          unreadByUid: nextUnread,
+          updatedAt: now,
+        };
+      });
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: asSystem ? "chat:system_message" : "chat:admin_message",
+        targetType: conv.conversationType || "direct",
+        targetId: convId,
+        note: text.slice(0, 120),
+        createdAt: now,
+      });
+      store.notify("messages", { conversationId: convId, targetUids: memberUids });
+      store.notify("conversations", { targetUids: memberUids });
+      return sendJson(res, 201, { ok: true, item: msg });
+    }
+
+    const adminChatMsgDelete = pathname.match(/^\/api\/admin\/chats\/([^/]+)\/messages\/([^/]+)$/);
+    if (adminChatMsgDelete && req.method === "DELETE") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const convId = decodeURIComponent(adminChatMsgDelete[1]);
+      const msgId = decodeURIComponent(adminChatMsgDelete[2]);
+      const conv = store.findById("conversations", convId);
+      const msg = store.findById("messages", msgId);
+      if (!msg || msg.conversationId !== convId) return sendJson(res, 404, { error: "الرسالة غير موجودة." });
+      await store.removeWhere("messages", (m) => m.id === msgId);
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: "message:deleted",
+        targetType: "message",
+        targetId: msgId,
+        note: `${convId}: ${(msg.body || "").slice(0, 80)}`,
+        createdAt: Date.now(),
+      });
+      const memberUids = Array.isArray(conv?.memberUids) ? conv.memberUids : [];
+      store.notify("messages", { conversationId: convId, targetUids: memberUids });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    const adminChatDelete = pathname.match(/^\/api\/admin\/chats\/([^/]+)$/);
+    if (adminChatDelete && req.method === "DELETE") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const convId = decodeURIComponent(adminChatDelete[1]);
+      const conv = store.findById("conversations", convId);
+      if (!conv) return sendJson(res, 404, { error: "المحادثة غير موجودة." });
+      const memberUids = Array.isArray(conv.memberUids) ? conv.memberUids : [];
+      await store.removeWhere("messages", (m) => m.conversationId === convId);
+      await store.removeWhere("conversations", (c) => c.id === convId);
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: "chat:deleted",
+        targetType: conv.conversationType || "direct",
+        targetId: convId,
+        note: conv.title || "",
+        createdAt: Date.now(),
+      });
+      store.notify("conversations", { targetUids: memberUids });
+      store.notify("admin", { adminOnly: true });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    const grpPatch = pathname.match(/^\/api\/admin\/groups\/([^/]+)$/);
+    if (grpPatch && req.method === "PATCH") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const grpId = decodeURIComponent(grpPatch[1]);
+      const body = await readJson(req);
+      const updated = await store.replace("conversations", grpId, (prev) => ({
+        ...prev,
+        title: body.title !== undefined ? cleanString(body.title, 80, prev.title) : prev.title,
+        description: body.description !== undefined ? cleanString(body.description, 400, prev.description) : prev.description,
+        adminOnlyMessages: body.adminOnlyMessages !== undefined ? Boolean(body.adminOnlyMessages) : Boolean(prev.adminOnlyMessages),
+        onlyAdminsCanSend: body.adminOnlyMessages !== undefined ? Boolean(body.adminOnlyMessages) : Boolean(prev.onlyAdminsCanSend),
+        updatedAt: Date.now(),
+      }));
+      if (!updated) return sendJson(res, 404, { error: "المجموعة غير موجودة." });
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: "group:updated",
+        targetType: "group",
+        targetId: grpId,
+        note: `${updated.title} (locked=${Boolean(updated.adminOnlyMessages)})`,
+        createdAt: Date.now(),
+      });
+      store.notify("conversations", { targetUids: Array.isArray(updated.memberUids) ? updated.memberUids : [] });
+      return sendJson(res, 200, { ok: true, item: updated });
+    }
+
+    const grpRemoveMember = pathname.match(/^\/api\/admin\/groups\/([^/]+)\/members\/([^/]+)\/remove$/);
+    if (grpRemoveMember && req.method === "POST") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const grpId = decodeURIComponent(grpRemoveMember[1]);
+      const memberUid = decodeURIComponent(grpRemoveMember[2]);
+      const body = await readJson(req);
+      const conv = store.findById("conversations", grpId);
+      if (!conv) return sendJson(res, 404, { error: "المجموعة غير موجودة." });
+      const banUser = Boolean(body.banUser);
+      const targetUser = store.findById("users", memberUid);
+      if (targetUser && isUserOwner(targetUser)) {
+        return sendJson(res, 403, { error: "لا يمكن إزالة مالك التطبيق." });
+      }
+      const nextMembers = (Array.isArray(conv.memberUids) ? conv.memberUids : []).filter((m) => m !== memberUid);
+      const nextAdmins = (Array.isArray(conv.adminUids) ? conv.adminUids : []).filter((m) => m !== memberUid);
+      const updated = await store.replace("conversations", grpId, (prev) => ({
+        ...prev,
+        memberUids: nextMembers,
+        adminUids: nextAdmins,
+        updatedAt: Date.now(),
+      }));
+      if (banUser && targetUser) {
+        await store.replace("users", memberUid, (prev) => ({
+          ...prev,
+          accountStatus: "banned",
+          updatedAt: Date.now(),
+        }));
+        await store.removeWhere("sessions", (s) => s.userId === memberUid);
+      }
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: banUser ? "group:member_removed_and_banned" : "group:member_removed",
+        targetType: "group",
+        targetId: grpId,
+        note: memberUid,
+        createdAt: Date.now(),
+      });
+      store.notify("conversations", { targetUids: [...nextMembers, memberUid] });
+      store.notify("admin", { adminOnly: true });
+      return sendJson(res, 200, { ok: true, item: updated });
+    }
+
+    const chPostsMatch = pathname.match(/^\/api\/admin\/channels\/([^/]+)\/posts$/);
+    if (chPostsMatch && req.method === "GET") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const chId = decodeURIComponent(chPostsMatch[1]);
+      const ch = store.findById("channels", chId);
+      if (!ch) return sendJson(res, 404, { error: "القناة غير موجودة." });
+      const items = store
+        .filter("channelPosts", (p) => p.channelId === chId)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      return sendJson(res, 200, { ok: true, channel: ch, items });
+    }
+
+    if (chPostsMatch && req.method === "POST") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const chId = decodeURIComponent(chPostsMatch[1]);
+      const ch = store.findById("channels", chId);
+      if (!ch) return sendJson(res, 404, { error: "القناة غير موجودة." });
+      const body = await readJson(req);
+      const text = cleanString(body.body || body.message, 3000, "");
+      if (!text) return sendJson(res, 400, { error: "نص المنشور مطلوب." });
+      const now = Date.now();
+      const post = {
+        id: newId("post"),
+        channelId: chId,
+        authorUid: uid,
+        authorName: body.asOfficial ? "إدارة ديجيتال شات" : (authCtx.user.displayName || "مالك التطبيق"),
+        body: text,
+        pinnedFlag: Boolean(body.pinnedFlag),
+        reactionCount: 0,
+        reactedBy: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      await store.insert("channelPosts", post);
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: "channel:post_created",
+        targetType: "channel",
+        targetId: chId,
+        note: text.slice(0, 100),
+        createdAt: now,
+      });
+      store.notify("channelPosts", { channelId: chId });
+      store.notify("channels");
+      return sendJson(res, 201, { ok: true, item: post });
+    }
+
+    const chPostDelete = pathname.match(/^\/api\/admin\/channels\/([^/]+)\/posts\/([^/]+)$/);
+    if (chPostDelete && req.method === "DELETE") {
+      if (!isUserOwner(authCtx.user)) return sendJson(res, 403, { error: "هذه العملية متاحة لمالك التطبيق فقط." });
+      const chId = decodeURIComponent(chPostDelete[1]);
+      const postId = decodeURIComponent(chPostDelete[2]);
+      const post = store.findById("channelPosts", postId);
+      if (!post || post.channelId !== chId) return sendJson(res, 404, { error: "المنشور غير موجود." });
+      await store.removeWhere("channelPosts", (p) => p.id === postId);
+      await store.insert("adminLogs", {
+        id: newId("log"),
+        actorUid: uid,
+        actorEmail: authCtx.user.email,
+        action: "channel:post_deleted",
+        targetType: "channelPost",
+        targetId: postId,
+        note: chId,
+        createdAt: Date.now(),
+      });
+      store.notify("channelPosts", { channelId: chId });
+      return sendJson(res, 200, { ok: true });
     }
   }
 
