@@ -449,14 +449,15 @@ async function runTests() {
     const delChPost = await req("DELETE", `/api/admin/channels/${ch2Res.data.item.id}/posts/${adminChPost.data.item.id}`, { token: ownerToken });
     assert.strictEqual(delChPost.status, 200);
 
-    // Banning revokes active session immediately
+    // Banning returns structured 403 ACCOUNT_BANNED immediately
     const banBob = await req("PATCH", `/api/admin/users/${bobUid}/status`, {
       token: ownerToken,
       body: { accountStatus: "banned", reasonNote: "Test ban" },
     });
     assert.strictEqual(banBob.status, 200);
     const bobAfterBan = await req("GET", "/api/me", { token: bobToken });
-    assert.strictEqual(bobAfterBan.status, 401);
+    assert.strictEqual(bobAfterBan.status, 403);
+    assert.strictEqual(bobAfterBan.data.code, "ACCOUNT_BANNED");
 
     const ownerDeleteBob = await req("DELETE", `/api/admin/users/${bobUid}`, { token: ownerToken });
     assert.strictEqual(ownerDeleteBob.status, 200);
@@ -507,6 +508,39 @@ async function runTests() {
     assert.strictEqual(archFlag.data.item.archivedFlag, true);
     assert.strictEqual(archFlag.data.item.keepArchived, true);
 
+    // 7n. Ban/suspend returns structured 403 ACCOUNT_BANNED / ACCOUNT_SUSPENDED + appeal creates admin report
+    const charlieReg = await req("POST", "/api/auth/register", {
+      body: { email: "charlie@example.com", password: "password123", displayName: "Charlie" },
+    });
+    assert.strictEqual(charlieReg.status, 201);
+    const charlieUid = charlieReg.data.user.userId;
+    const charlieToken = charlieReg.data.token;
+
+    const banStatusRes = await req("PATCH", `/api/admin/users/${charlieUid}/status`, {
+      token: ownerToken,
+      body: { accountStatus: "banned", reasonNote: "Spam test" },
+    });
+    assert.strictEqual(banStatusRes.status, 200);
+
+    const charlieMe = await req("GET", "/api/me", { token: charlieToken });
+    assert.strictEqual(charlieMe.status, 403);
+    assert.strictEqual(charlieMe.data.code, "ACCOUNT_BANNED");
+    assert.strictEqual(charlieMe.data.banReason, "Spam test");
+
+    const charlieLogin = await req("POST", "/api/auth/login", {
+      body: { email: "charlie@example.com", password: "password123" },
+    });
+    assert.strictEqual(charlieLogin.status, 403);
+    assert.strictEqual(charlieLogin.data.code, "ACCOUNT_BANNED");
+
+    const appealRes = await req("POST", "/api/auth/ban-appeal", {
+      body: { email: "charlie@example.com", reason: "Please review my account, I followed all rules." },
+    });
+    assert.strictEqual(appealRes.status, 201);
+    const reportsRes = await req("GET", "/api/admin/reports", { token: ownerToken });
+    assert.ok(reportsRes.data.items.some((r) => r.targetType === "appeal" && r.targetId === charlieUid));
+    await req("DELETE", `/api/admin/users/${charlieUid}`, { token: ownerToken });
+
     // 8. Logout revokes session token
     const logoutRes = await req("POST", "/api/auth/logout", { token: aliceToken });
     assert.strictEqual(logoutRes.status, 200);
@@ -517,7 +551,7 @@ async function runTests() {
     assert.ok(fs.existsSync(path.join(tmpDir, "users.json")));
     assert.ok(fs.existsSync(path.join(tmpDir, "messages.json")));
     const persistedUsers = JSON.parse(fs.readFileSync(path.join(tmpDir, "users.json"), "utf8"));
-    assert.strictEqual(persistedUsers.length, 2); // Alice + Owner (Bob deleted by Owner)
+    assert.strictEqual(persistedUsers.length, 2); // Alice + Owner (Bob & Charlie deleted by Owner)
     assert.ok(!("passwordHash" in (reg.data.user || {})));
 
     console.log("ALL DARK CHAT SERVER TESTS PASSED ✅");

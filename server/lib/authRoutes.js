@@ -25,7 +25,7 @@ function getOwnerEmail() {
 }
 
 function isUserOwner(user) {
-  if (!user || user.accountStatus === "banned") return false;
+  if (!user || user.accountStatus === "banned" || user.accountStatus === "suspended") return false;
   const ownerEmail = getOwnerEmail();
   if (!ownerEmail) return false;
   return normalizeEmail(user.email) === ownerEmail;
@@ -37,9 +37,22 @@ function hasAnyAdmin(store) {
 }
 
 function isUserAdmin(user) {
-  if (!user || user.accountStatus === "banned") return false;
+  if (!user || user.accountStatus === "banned" || user.accountStatus === "suspended") return false;
   if (isUserOwner(user)) return true;
   return process.env.ALLOW_CO_ADMINS === "true" && user.isAdmin === true;
+}
+
+function restrictionPayload(user) {
+  const isBanned = user && user.accountStatus === "banned";
+  const reason = cleanString(user && user.banReason, 300, "");
+  return {
+    code: isBanned ? "ACCOUNT_BANNED" : "ACCOUNT_SUSPENDED",
+    accountStatus: isBanned ? "banned" : "suspended",
+    banReason: reason,
+    error: isBanned
+      ? "تم حظر هذا الحساب من استخدام ديجيتال شات."
+      : "تم تجميد هذا الحساب مؤقتاً.",
+  };
 }
 
 async function createSession(store, userId, deviceName = "Android Device") {
@@ -81,7 +94,10 @@ async function authenticateRequest(store, req) {
   }
 
   const user = store.findById("users", session.userId);
-  if (!user || user.accountStatus === "banned") return null;
+  if (!user) return null;
+  if (user.accountStatus === "banned" || user.accountStatus === "suspended") {
+    return { restricted: true, user, session };
+  }
 
   return { user, session, tokenHash };
 }
@@ -244,8 +260,8 @@ async function handleAuthRoutes({ store, req, res, pathname, readJson, sendJson,
     }
     const ok = await verifyPassword(password, user.passwordHash);
     if (!ok) return sendJson(res, 401, { error: "بيانات الدخول غير صحيحة." });
-    if (user.accountStatus === "banned") {
-      return sendJson(res, 403, { error: "تم حظر هذا الحساب." });
+    if (user.accountStatus === "banned" || user.accountStatus === "suspended") {
+      return sendJson(res, 403, restrictionPayload(user));
     }
 
     const token = await createSession(store, user.userId, deviceName);
@@ -335,8 +351,8 @@ async function handleAuthRoutes({ store, req, res, pathname, readJson, sendJson,
       }));
     }
 
-    if (user.accountStatus === "banned") {
-      return sendJson(res, 403, { error: "تم حظر هذا الحساب." });
+    if (user.accountStatus === "banned" || user.accountStatus === "suspended") {
+      return sendJson(res, 403, restrictionPayload(user));
     }
 
     const token = await createSession(store, user.userId, deviceName);
@@ -410,6 +426,42 @@ async function handleAuthRoutes({ store, req, res, pathname, readJson, sendJson,
     return sendJson(res, 200, { ok: true });
   }
 
+  if (pathname === "/api/auth/ban-appeal" && req.method === "POST") {
+    if (!otpLimiter(ip)) return sendJson(res, 429, { error: "لقد أرسلت طلباً مؤخراً، يرجى الانتظار قليلاً." });
+    const body = await readJson(req);
+    const email = normalizeEmail(body.email);
+    const reason = cleanString(body.reason, 600, "");
+    if (!isValidEmail(email)) return sendJson(res, 400, { error: "يرجى إدخال بريد إلكتروني صحيح." });
+    if (reason.length < 5) return sendJson(res, 400, { error: "يرجى كتابة توضيح مختصر لطلب المراجعة." });
+
+    const user = store.findOne("users", (u) => u.email === email);
+    const report = {
+      id: newId("rpt"),
+      reporterUid: user ? user.userId : "restricted",
+      reporterName: user ? `${user.displayName} (${user.email})` : email,
+      targetType: "appeal",
+      targetId: user ? user.userId : "",
+      targetLabel: user ? user.email : email,
+      reason:
+        user && user.accountStatus === "suspended"
+          ? "طلب مراجعة تجميد الحساب"
+          : "طلب مراجعة حظر الحساب",
+      details: reason,
+      attachedSnippet: cleanString(user && user.banReason, 300, ""),
+      reviewStatus: "open",
+      decisionNote: "",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    await store.insert("reports", report);
+    store.notify("admin", { adminOnly: true });
+    return sendJson(res, 201, {
+      ok: true,
+      message: "تم استلام طلب المراجعة بنجاح. سنراجع حسابك في أقرب وقت.",
+      reportId: report.id,
+    });
+  }
+
   if (pathname === "/api/me" && req.method === "GET") {
     if (!authCtx) return sendJson(res, 401, { error: "يجب تسجيل الدخول أولاً." });
     return sendJson(res, 200, {
@@ -423,6 +475,7 @@ async function handleAuthRoutes({ store, req, res, pathname, readJson, sendJson,
 module.exports = {
   handleAuthRoutes,
   authenticateRequest,
+  restrictionPayload,
   seedEnvAdminIfConfigured,
   hasAnyAdmin,
   isUserAdmin,

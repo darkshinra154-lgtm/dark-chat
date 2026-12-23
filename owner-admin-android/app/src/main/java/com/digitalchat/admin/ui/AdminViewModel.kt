@@ -16,6 +16,8 @@ import com.digitalchat.admin.data.AdminReport
 import com.digitalchat.admin.data.AdminUser
 import com.digitalchat.admin.data.LiveChatSnapshot
 import com.digitalchat.admin.data.OwnerSession
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 
 data class AdminUiState(
     val initializing: Boolean = true,
@@ -64,18 +67,25 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
     private var liveChatPollJob: Job? = null
 
+    private val safeHandler = CoroutineExceptionHandler { _, throwable ->
+        if (throwable !is CancellationException) {
+            _state.update { it.copy(refreshing = false, authLoading = false, initializing = false) }
+            _toast.tryEmit("حدث خطأ غير متوقع، حاول مجدداً.")
+        }
+    }
+
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             prefs.darkModeFlow.collect { dark ->
                 _state.update { it.copy(darkMode = dark) }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             prefs.serverUrlFlow.collect { url ->
                 _state.update { it.copy(serverUrl = url) }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             prefs.sessionFlow.collect { sess ->
                 val prevToken = _state.value.session?.token
                 _state.update { it.copy(initializing = false, session = sess) }
@@ -198,29 +208,56 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAll() {
         val sess = _state.value.session ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _state.update { it.copy(refreshing = true) }
             try {
-                val overviewD = async { api.fetchOverview(sess) }
-                val usersD = async { api.fetchUsers(sess) }
-                val chatsD = async { api.fetchChats(sess) }
-                val groupsD = async { api.fetchGroups(sess) }
-                val channelsD = async { api.fetchChannels(sess) }
-                val reportsD = async { api.fetchReports(sess) }
-                val logsD = async { api.fetchLogs(sess) }
-
-                _state.update {
-                    it.copy(
-                        refreshing = false,
-                        overview = overviewD.await(),
-                        users = usersD.await(),
-                        chats = chatsD.await(),
-                        groups = groupsD.await(),
-                        channels = channelsD.await(),
-                        reports = reportsD.await(),
-                        logs = logsD.await(),
+                val results = supervisorScope {
+                    val overviewD = async { runCatching { api.fetchOverview(sess) } }
+                    val usersD = async { runCatching { api.fetchUsers(sess) } }
+                    val chatsD = async { runCatching { api.fetchChats(sess) } }
+                    val groupsD = async { runCatching { api.fetchGroups(sess) } }
+                    val channelsD = async { runCatching { api.fetchChannels(sess) } }
+                    val reportsD = async { runCatching { api.fetchReports(sess) } }
+                    val logsD = async { runCatching { api.fetchLogs(sess) } }
+                    listOf(
+                        overviewD.await(),
+                        usersD.await(),
+                        chatsD.await(),
+                        groupsD.await(),
+                        channelsD.await(),
+                        reportsD.await(),
+                        logsD.await(),
                     )
                 }
+
+                val firstError = results.firstNotNullOfOrNull { it.exceptionOrNull() }
+                if (firstError is AdminApiException && firstError.statusCode == 401) {
+                    _state.update { it.copy(refreshing = false) }
+                    handleError(firstError)
+                    return@launch
+                }
+
+                @Suppress("UNCHECKED_CAST")
+                _state.update { prev ->
+                    prev.copy(
+                        refreshing = false,
+                        overview = (results[0].getOrNull() as? AdminOverview) ?: prev.overview,
+                        users = (results[1].getOrNull() as? List<AdminUser>) ?: prev.users,
+                        chats = (results[2].getOrNull() as? List<AdminChat>) ?: prev.chats,
+                        groups = (results[3].getOrNull() as? List<AdminGroup>) ?: prev.groups,
+                        channels = (results[4].getOrNull() as? List<AdminChannel>) ?: prev.channels,
+                        reports = (results[5].getOrNull() as? List<AdminReport>) ?: prev.reports,
+                        logs = (results[6].getOrNull() as? List<AdminLogItem>) ?: prev.logs,
+                    )
+                }
+                if (firstError != null && results.all { it.isFailure }) {
+                    _toast.tryEmit(
+                        (firstError as? Exception)?.message
+                            ?: "تعذر التحديث الآن، تحقق من الاتصال."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(refreshing = false) }
                 handleError(e)

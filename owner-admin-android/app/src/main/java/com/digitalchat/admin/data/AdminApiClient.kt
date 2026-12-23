@@ -55,20 +55,36 @@ class AdminApiClient {
             "DELETE" -> if (reqBody != null) reqBuilder.delete(reqBody) else reqBuilder.delete()
         }
 
-        client.newCall(reqBuilder.build()).execute().use { res ->
-            val rawText = res.body?.string().orEmpty()
-            val json = runCatching {
-                if (rawText.isBlank()) JSONObject() else JSONObject(rawText)
-            }.getOrElse {
-                throw AdminApiException(res.code, "استجابة غير صالحة من الخادم (${res.code}).")
-            }
-            if (!res.isSuccessful) {
-                val errMsg = json.optString("error").ifBlank {
-                    "فشل الطلب من الخادم (${res.code})."
+        try {
+            client.newCall(reqBuilder.build()).execute().use { res ->
+                val rawText = res.body?.string().orEmpty()
+                val json = runCatching {
+                    if (rawText.isBlank()) JSONObject() else JSONObject(rawText)
+                }.getOrElse {
+                    throw AdminApiException(res.code, "تعذر قراءة رد الخادم، تحقق من رابط الخادم وحاول مجدداً.")
                 }
-                throw AdminApiException(res.code, errMsg)
+                if (!res.isSuccessful) {
+                    val errMsg = json.optString("error").ifBlank {
+                        when (res.code) {
+                            401 -> "انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً."
+                            403 -> "ليس لديك صلاحية تنفيذ هذا الإجراء."
+                            404 -> "الخادم لا يستجيب على هذا المسار، تحقق من تحديث الخادم."
+                            in 500..599 -> "الخادم مشغول حالياً، حاول بعد لحظات."
+                            else -> "تعذر إتمام الطلب الآن."
+                        }
+                    }
+                    throw AdminApiException(res.code, errMsg)
+                }
+                json
             }
-            json
+        } catch (e: AdminApiException) {
+            throw e
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: IllegalArgumentException) {
+            throw AdminApiException(0, "رابط الخادم غير صالح، تأكد من كتابته بشكل صحيح.")
+        } catch (_: Exception) {
+            throw AdminApiException(0, "تعذر الاتصال بالخادم، تحقق من اتصالك بالإنترنت.")
         }
     }
 

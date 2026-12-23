@@ -62,6 +62,7 @@ fun ReportsAndLogsScreen(
     logs: List<AdminLogItem>,
     onResolveReport: (reportId: String, status: String, note: String) -> Unit,
     onBanUser: (userId: String, reason: String) -> Unit,
+    onRestoreUser: (userId: String) -> Unit = {},
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -166,6 +167,15 @@ fun ReportsAndLogsScreen(
                         else -> "مفتوح"
                     }
 
+                    val targetTypeLabel = when (rpt.targetType) {
+                        "appeal" -> "طلب مراجعة حساب"
+                        "user" -> "مستخدم"
+                        "group" -> "مجموعة"
+                        "channel" -> "قناة"
+                        "message" -> "رسالة"
+                        else -> rpt.targetType
+                    }
+
                     Card(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -182,7 +192,7 @@ fun ReportsAndLogsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "${rpt.targetType}: ${rpt.targetLabel.ifBlank { rpt.targetId }}",
+                                    text = "$targetTypeLabel: ${rpt.targetLabel.ifBlank { rpt.targetId }}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f),
@@ -232,7 +242,18 @@ fun ReportsAndLogsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End,
                             ) {
-                                if (rpt.targetType == "user" && rpt.targetId.isNotBlank()) {
+                                if (rpt.targetType == "appeal" && rpt.targetId.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onRestoreUser(rpt.targetId)
+                                            onResolveReport(rpt.id, "resolved", "تمت مراجعة الطلب وإعادة تفعيل الحساب.")
+                                        },
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldPrimary),
+                                    ) {
+                                        Text("تفعيل الحساب")
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                } else if (rpt.targetType == "user" && rpt.targetId.isNotBlank()) {
                                     OutlinedButton(
                                         onClick = { onBanUser(rpt.targetId, "بناءً على بلاغ: ${rpt.reason}") },
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),

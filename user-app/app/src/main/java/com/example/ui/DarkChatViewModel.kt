@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.LiveKitTokenResponse
 import com.example.core.extractApiRootError
+import com.example.core.friendlyUserErrorMessage
 import com.example.data.AdminLog
 import com.example.data.AuthProfileRepository
 import com.example.data.BlockedUser
@@ -139,7 +140,10 @@ class DarkChatViewModel(
     init {
         viewModelScope.launch {
             profileRepo.ensureUserProfileExists()
-                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Profile sync failed") }
+                .onFailure { err ->
+                    val msg = friendlyUserErrorMessage(err, true)
+                    if (msg.isNotBlank()) _toastMessage.tryEmit(msg)
+                }
             _isAdmin.value = profileRepo.checkIsAdmin()
         }
         // Lightweight polling for active incoming call signals and typing indicators
@@ -177,7 +181,7 @@ class DarkChatViewModel(
         .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
         .catch { error ->
             val root = extractApiRootError(error) ?: throw error
-            emit(UiState.Error(root.localizedMessage ?: "Failed to load profile"))
+            emit(UiState.Error(friendlyUserErrorMessage(root, true)))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
@@ -233,7 +237,7 @@ class DarkChatViewModel(
                 }
                 .catch { error ->
                     val root = extractApiRootError(error) ?: throw error
-                    emit(UiState.Error(root.localizedMessage ?: "Failed to load chats"))
+                    emit(UiState.Error(friendlyUserErrorMessage(root, true)))
                 }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
@@ -253,7 +257,7 @@ class DarkChatViewModel(
                         }
                         .catch { error ->
                             val root = extractApiRootError(error) ?: throw error
-                            emit(UiState.Error(root.localizedMessage ?: "Failed to load messages"))
+                            emit(UiState.Error(friendlyUserErrorMessage(root, true)))
                         }
                 }
             }
@@ -750,19 +754,32 @@ class DarkChatViewModel(
 
     fun startLiveKitCall(peerName: String, callType: String, roomName: String = "", peerUid: String = "") {
         val cleanType = if (callType == "video") "video" else "voice"
-        val cleanPeer = peerName.trim().ifBlank { "Live Call" }
+        val cleanPeer = peerName.trim().ifBlank { "مكالمة" }
+        val resolvedRoom = roomName.ifBlank { "dc-${System.currentTimeMillis().toString(36)}" }
         _activeCall.value = ActiveCallState(
             peerName = cleanPeer,
             callType = cleanType,
-            roomName = roomName.ifBlank { "shinra-${System.currentTimeMillis().toString(36)}" },
+            roomName = resolvedRoom,
             isConnecting = true,
             isLiveKitReady = false
         )
         viewModelScope.launch {
+            // Also notify the peer immediately via call signaling so they receive the ringing overlay
+            if (peerUid.isNotBlank()) {
+                runCatching {
+                    groupMediaRepo.sendCallSignal(
+                        action = "start",
+                        peerUid = peerUid,
+                        peerName = cleanPeer,
+                        callType = cleanType,
+                        roomName = resolvedRoom
+                    )
+                }
+            }
             val result: Result<LiveKitTokenResponse> = communityRepo.requestLiveKitToken(
                 peerName = cleanPeer,
                 callType = cleanType,
-                roomName = roomName,
+                roomName = resolvedRoom,
                 peerUid = peerUid,
                 logCall = true
             )
@@ -777,15 +794,19 @@ class DarkChatViewModel(
                     isLiveKitReady = true
                 )
             }.onFailure { err ->
-                // Fallback: still record call log and show clear LiveKit config note
                 communityRepo.logCallAttempt(cleanPeer, cleanType)
+                val friendly = friendlyUserErrorMessage(err, true)
                 _activeCall.value = ActiveCallState(
                     peerName = cleanPeer,
                     callType = cleanType,
-                    roomName = roomName.ifBlank { "shinra-local" },
+                    roomName = resolvedRoom,
                     isConnecting = false,
                     isLiveKitReady = false,
-                    statusNote = err.localizedMessage ?: "Call unavailable"
+                    statusNote = if (friendly.contains("LiveKit", true) || friendly.isBlank()) {
+                        "جارٍ رنين الطرف الآخر — خدمة الصوت المباشر قيد التجهيز حالياً."
+                    } else {
+                        friendly
+                    }
                 )
             }
         }

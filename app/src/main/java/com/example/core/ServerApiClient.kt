@@ -155,10 +155,27 @@ class ServerApiClient(
     private val _streamConnected = MutableStateFlow(false)
     val streamConnected: StateFlow<Boolean> = _streamConnected.asStateFlow()
 
+    private val _restriction = MutableStateFlow<AccountRestriction?>(null)
+    val restriction: StateFlow<AccountRestriction?> = _restriction.asStateFlow()
+
     val currentUserId: String get() = _session.value.userId
     val currentEmail: String get() = _session.value.email
     val isAdmin: Boolean get() = _session.value.isAdmin
     val isOwner: Boolean get() = _session.value.isOwner
+
+    fun triggerRestriction(email: String, status: String, reason: String) {
+        _restriction.value = AccountRestriction(
+            email = email.ifBlank { _session.value.email },
+            status = if (status == "suspended") "suspended" else "banned",
+            reason = reason
+        )
+        _session.value = AuthSession()
+        stopEventStream()
+    }
+
+    fun clearRestriction() {
+        _restriction.value = null
+    }
 
     fun updateBaseUrl(rawUrl: String): String {
         val clean = normalizeServerUrl(rawUrl)
@@ -203,12 +220,24 @@ class ServerApiClient(
                     sseClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) {
                             _streamConnected.value = false
+                            if (resp.code == 403) {
+                                val rawErr = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
+                                val errJson = runCatching { JSONObject(rawErr) }.getOrNull()
+                                val errCode = errJson?.optString("code").orEmpty()
+                                if (errCode == "ACCOUNT_BANNED" || errCode == "ACCOUNT_SUSPENDED") {
+                                    triggerRestriction(
+                                        email = _session.value.email,
+                                        status = if (errCode == "ACCOUNT_SUSPENDED") "suspended" else "banned",
+                                        reason = errJson?.optString("banReason").orEmpty()
+                                    )
+                                    return@use
+                                }
+                            }
                             if (resp.code == 401) {
-                                // Token expired or revoked server-side
                                 delay(backoffMs)
                                 return@use
                             }
-                            throw ServerApiException(resp.code, "SSE HTTP ${resp.code}")
+                            throw ServerApiException(resp.code, friendlyHttpMessage(resp.code))
                         }
                         _streamConnected.value = true
                         backoffMs = 1500L
@@ -274,7 +303,7 @@ class ServerApiClient(
                     return@withContext ServerHealth(
                         ok = false,
                         latencyMs = latency,
-                        errorMessage = "HTTP ${resp.code}"
+                        errorMessage = friendlyHttpMessage(resp.code)
                     )
                 }
                 val json = JSONObject(raw)
@@ -297,13 +326,24 @@ class ServerApiClient(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             ServerHealth(
                 ok = false,
                 latencyMs = System.currentTimeMillis() - started,
-                errorMessage = e.localizedMessage ?: "Connection failed"
+                errorMessage = friendlyHttpMessage(0)
             )
         }
+    }
+
+    suspend fun submitBanAppeal(email: String, reason: String): Result<String> = runCatching {
+        val resp = postJson(
+            "/api/auth/ban-appeal",
+            JSONObject()
+                .put("email", email.trim())
+                .put("reason", reason.trim()),
+            requireAuth = false
+        )
+        resp.optString("message", "تم استلام طلب المراجعة بنجاح.")
     }
 
     suspend fun getJson(path: String, requireAuth: Boolean = true): JSONObject =
@@ -355,7 +395,11 @@ class ServerApiClient(
                 val raw = resp.body?.string().orEmpty()
                 val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
                 if (!resp.isSuccessful) {
-                    throw ServerApiException(resp.code, json.optString("error").ifBlank { "Upload HTTP ${resp.code}" })
+                    val code = json.optString("code")
+                    if (code == "ACCOUNT_BANNED" || code == "ACCOUNT_SUSPENDED") {
+                        triggerRestriction(_session.value.email, if (code == "ACCOUNT_SUSPENDED") "suspended" else "banned", json.optString("banReason"))
+                    }
+                    throw ServerApiException(resp.code, friendlyHttpMessage(resp.code, json.optString("error")), code, json.optString("banReason"))
                 }
                 json
             }
@@ -363,14 +407,14 @@ class ServerApiClient(
             throw e
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            throw ServerApiException(0, e.localizedMessage ?: "Media upload failed")
+        } catch (_: Exception) {
+            throw ServerApiException(0, friendlyHttpMessage(0))
         }
     }
 
     suspend fun downloadMediaBytes(mediaId: String): Pair<ByteArray, String> = withContext(Dispatchers.IO) {
         val token = _session.value.token
-        if (token.isBlank()) throw ServerApiException(401, "يجب تسجيل الدخول أولاً.")
+        if (token.isBlank()) throw ServerApiException(401, "يرجى تسجيل الدخول أولاً.")
         val req = Request.Builder()
             .url("${_baseUrl.value}/api/media/${encodeSegment(mediaId)}")
             .header("Authorization", "Bearer $token")
@@ -381,9 +425,12 @@ class ServerApiClient(
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     val raw = resp.body?.string().orEmpty()
-                    val msg = runCatching { JSONObject(raw).optString("error") }.getOrDefault("")
-                        .ifBlank { "Media HTTP ${resp.code}" }
-                    throw ServerApiException(resp.code, msg)
+                    val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+                    val code = json.optString("code")
+                    if (code == "ACCOUNT_BANNED" || code == "ACCOUNT_SUSPENDED") {
+                        triggerRestriction(_session.value.email, if (code == "ACCOUNT_SUSPENDED") "suspended" else "banned", json.optString("banReason"))
+                    }
+                    throw ServerApiException(resp.code, friendlyHttpMessage(resp.code, json.optString("error")), code, json.optString("banReason"))
                 }
                 val contentType = resp.header("Content-Type", "application/octet-stream").orEmpty()
                 val bytes = resp.body?.bytes() ?: ByteArray(0)
@@ -393,8 +440,8 @@ class ServerApiClient(
             throw e
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            throw ServerApiException(0, e.localizedMessage ?: "Media download failed")
+        } catch (_: Exception) {
+            throw ServerApiException(0, friendlyHttpMessage(0))
         }
     }
 
@@ -433,8 +480,19 @@ class ServerApiClient(
                 } else JSONObject()
 
                 if (!resp.isSuccessful) {
-                    val msg = json.optString("error").ifBlank { "HTTP ${resp.code}" }
-                    throw ServerApiException(resp.code, msg)
+                    val code = json.optString("code")
+                    val banReason = json.optString("banReason")
+                    val rawMsg = json.optString("error")
+                    if (code == "ACCOUNT_BANNED" || code == "ACCOUNT_SUSPENDED") {
+                        val targetEmail = body?.optString("email").orEmpty().ifBlank { _session.value.email }
+                        triggerRestriction(
+                            email = targetEmail,
+                            status = if (code == "ACCOUNT_SUSPENDED") "suspended" else "banned",
+                            reason = banReason
+                        )
+                    }
+                    val msg = friendlyHttpMessage(resp.code, rawMsg)
+                    throw ServerApiException(resp.code, msg, code, banReason)
                 }
                 json
             }
@@ -442,11 +500,8 @@ class ServerApiClient(
             throw e
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            throw ServerApiException(
-                0,
-                "تعذر الاتصال بالخادم (${_baseUrl.value}). تأكد أن خادم Node.js يعمل على Termux أو الشبكة."
-            )
+        } catch (_: Exception) {
+            throw ServerApiException(0, friendlyHttpMessage(0))
         }
     }
 }

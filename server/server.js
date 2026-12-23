@@ -12,6 +12,7 @@ const { isBrevoConfigured, getBrevoSenderEmail, getBrevoSenderName } = require("
 const { isLiveKitConfigured, getLiveKitUrl } = require("./lib/livekit");
 const {
   authenticateRequest,
+  restrictionPayload,
   handleAuthRoutes,
   seedEnvAdminIfConfigured,
   hasAnyAdmin,
@@ -237,7 +238,18 @@ function createDarkChatServer(dataDir = DATA_DIR) {
         });
       }
 
-      const authCtx = await authenticateRequest(store, req);
+      const rawAuthCtx = await authenticateRequest(store, req);
+      const authBypassRestriction =
+        pathname === "/api/health" ||
+        pathname === "/api/auth/logout" ||
+        pathname === "/api/auth/ban-appeal" ||
+        pathname === "/api/auth/login" ||
+        pathname === "/api/auth/register" ||
+        pathname.startsWith("/api/auth/otp/");
+      if (rawAuthCtx && rawAuthCtx.restricted && pathname.startsWith("/api/") && !authBypassRestriction) {
+        return sendJson(res, 403, restrictionPayload(rawAuthCtx.user));
+      }
+      const authCtx = rawAuthCtx && rawAuthCtx.restricted ? null : rawAuthCtx;
 
       // Real-time Server-Sent Events stream
       if (pathname === "/api/events" && req.method === "GET") {

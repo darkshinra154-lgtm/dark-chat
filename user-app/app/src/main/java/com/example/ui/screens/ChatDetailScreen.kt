@@ -152,9 +152,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
@@ -173,6 +175,7 @@ import com.example.ui.PendingOutboxItem
 import com.example.ui.components.ErrorRetryPanel
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.LoadingStatePanel
+import com.example.ui.components.StickerArtwork
 import com.example.ui.components.VoiceMessageBubble
 import com.example.ui.components.VoiceRecorderBar
 import com.example.ui.components.WhatsAppBubbleShape
@@ -978,17 +981,18 @@ fun ChatDetailScreen(
                                                         Icon(
                                                             imageVector = Icons.Outlined.Lock,
                                                             contentDescription = null,
-                                                            tint = extras.warning,
+                                                            tint = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier.size(13.dp)
                                                         )
                                                         Text(
                                                             text = if (isAr) {
-                                                                "الرسائل محمية عبر الخادم (Bearer). التشفير التام E2EE غير مدمج حالياً."
+                                                                "الرسائل والمكالمات محمية داخل ديجيتال شات."
                                                             } else {
-                                                                "Messages protected by server Bearer auth. Signal E2EE not bundled yet."
+                                                                "Messages and calls are protected in Digital Chat."
                                                             },
                                                             style = MaterialTheme.typography.labelSmall,
-                                                            color = extras.warning
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            textAlign = TextAlign.Center
                                                         )
                                                     }
                                                 }
@@ -1007,9 +1011,31 @@ fun ChatDetailScreen(
                                                 yesterdayLabel = strings.yesterdayLabel
                                             )
                                         }
-                                        val isFirstInGroup = prevMsg == null || newDay || prevMsg.senderUid != msg.senderUid
+                                        val isSystemEvent = msg.kind == "system" || msg.senderUid == "system"
+                                        val isPrevSystem = prevMsg != null && (prevMsg.kind == "system" || prevMsg.senderUid == "system")
+                                        if (isSystemEvent) {
+                                            SystemEventPill(text = msg.body)
+                                            return@itemsIndexed
+                                        }
+                                        val isFirstInGroup = prevMsg == null || newDay || isPrevSystem || prevMsg.senderUid != msg.senderUid
                                         if (!newDay && isFirstInGroup && idx > 0) {
                                             Spacer(Modifier.height(6.dp))
+                                        }
+                                        if (msg.kind == "sticker" && !msg.deletedForAll) {
+                                            FramelessStickerItem(
+                                                message = msg,
+                                                isMine = msg.senderUid == currentUserId,
+                                                isGroup = conversation.conversationType != "direct",
+                                                showSenderName = isFirstInGroup,
+                                                currentUserId = currentUserId,
+                                                onDoubleTapReact = { onReact(msg, "❤️") },
+                                                onTapReactionPill = {
+                                                    val myEmoji = msg.reactions[currentUserId]
+                                                    if (myEmoji != null) onReact(msg, myEmoji) else selectedMessage = msg
+                                                },
+                                                onLongClick = { selectedMessage = msg }
+                                            )
+                                            return@itemsIndexed
                                         }
                                         MessageBubbleItem(
                                             message = msg,
@@ -2303,6 +2329,154 @@ private fun DateSeparatorPill(date: Date, todayLabel: String, yesterdayLabel: St
 }
 
 private fun dayKey(date: Date): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(date)
+
+/**
+ * Centered WhatsApp-style group/channel event notification pill
+ * (e.g. promoted to admin, member joined/left, invite link rotated).
+ */
+@Composable
+private fun SystemEventPill(text: String) {
+    val clean = text.trim()
+    if (clean.isEmpty()) return
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+            shadowElevation = 0.5.dp,
+            modifier = Modifier.widthIn(max = 316.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = clean,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Frameless borderless WhatsApp-style visual sticker message with pop-in art,
+ * compact translucent timestamp/read-tick pill, and reaction support.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FramelessStickerItem(
+    message: ChatMessage,
+    isMine: Boolean,
+    isGroup: Boolean,
+    showSenderName: Boolean,
+    currentUserId: String,
+    onDoubleTapReact: () -> Unit,
+    onTapReactionPill: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val extras = DarkChatThemeDefaults.colors
+    val haptic = LocalHapticFeedback.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp, horizontal = 8.dp),
+        horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
+    ) {
+        if (isGroup && !isMine && showSenderName) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
+                modifier = Modifier.padding(bottom = 3.dp, start = 6.dp, end = 6.dp)
+            ) {
+                Text(
+                    text = message.senderName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(24.dp))
+                .combinedClickable(
+                    onClick = {},
+                    onDoubleClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDoubleTapReact()
+                    },
+                    onLongClick = onLongClick
+                )
+        ) {
+            StickerArtwork(
+                payload = message.body,
+                size = 152.dp,
+                emojiSize = 68.sp,
+                animateEntrance = true
+            )
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.Black.copy(alpha = 0.45f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 4.dp, end = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = formatTimestamp(message.createdAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.92f)
+                    )
+                    if (isMine) {
+                        val isReadByOther = message.readBy.keys.any { it != currentUserId }
+                        Icon(
+                            imageVector = Icons.Rounded.DoneAll,
+                            contentDescription = message.deliveryState,
+                            tint = if (isReadByOther) extras.readTickBlue else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (message.reactions.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .padding(top = 2.dp, start = 8.dp, end = 8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onTapReactionPill)
+            ) {
+                Text(
+                    text = message.reactions.values.groupingBy { it }.eachCount()
+                        .entries.joinToString(" ") { "${it.key}${if (it.value > 1) it.value else ""}" },
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                )
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

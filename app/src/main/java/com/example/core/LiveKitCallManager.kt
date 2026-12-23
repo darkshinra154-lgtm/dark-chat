@@ -85,7 +85,7 @@ class LiveKitCallManager(private val context: Context) {
         if (url.isBlank() || token.isBlank()) {
             _state.value = _state.value.copy(
                 connectionState = LiveKitConnectionState.FAILED,
-                errorMessage = "Missing LiveKit URL or token."
+                errorMessage = "تعذّر بدء الاتصال حالياً، يرجى المحاولة بعد قليل."
             )
             return
         }
@@ -144,7 +144,7 @@ class LiveKitCallManager(private val context: Context) {
                     is RoomEvent.FailedToConnect -> {
                         _state.value = _state.value.copy(
                             connectionState = LiveKitConnectionState.FAILED,
-                            errorMessage = event.error.localizedMessage ?: "Connection failed"
+                            errorMessage = "تعذّر توصيل المكالمة، تحقق من اتصالك بالإنترنت."
                         )
                     }
                     is RoomEvent.TrackSubscribed,
@@ -183,7 +183,7 @@ class LiveKitCallManager(private val context: Context) {
                 Log.e(TAG, "LiveKit connect failed", e)
                 _state.value = _state.value.copy(
                     connectionState = LiveKitConnectionState.FAILED,
-                    errorMessage = e.localizedMessage ?: "Could not connect to LiveKit room."
+                    errorMessage = "تعذّر توصيل المكالمة، تحقق من الإنترنت وأذونات الصوت."
                 )
             }
         }

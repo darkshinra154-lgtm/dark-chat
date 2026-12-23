@@ -77,22 +77,28 @@ private data class AdminTab(
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        AdminCrashGuard.install(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val lastCrash = AdminCrashGuard.consumeLastCrash(this)
         setContent {
-            AdminRootApp()
+            AdminRootApp(lastCrashTrace = lastCrash)
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AdminRootApp(vm: AdminViewModel = viewModel()) {
+private fun AdminRootApp(
+    lastCrashTrace: String? = null,
+    vm: AdminViewModel = viewModel()
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showBroadcast by remember { mutableStateOf(false) }
     var showGlobalSearch by remember { mutableStateOf(false) }
+    var crashNotice by remember { mutableStateOf(lastCrashTrace) }
 
     LaunchedEffect(Unit) {
         vm.toast.collect { msg ->
@@ -112,6 +118,24 @@ private fun AdminRootApp(vm: AdminViewModel = viewModel()) {
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         DigitalChatAdminTheme(darkTheme = state.darkMode) {
+            if (!crashNotice.isNullOrBlank()) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { crashNotice = null },
+                    title = { Text("تم استعادة التطبيق بأمان") },
+                    text = {
+                        Text(
+                            text = "واجه التطبيق مشكلة سابقة وتم إغلاقه، أعدنا تشغيله بأمان الآن.\n\n${crashNotice.orEmpty().take(320)}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = { crashNotice = null }) {
+                            Text("حسناً")
+                        }
+                    },
+                )
+            }
+            val activeChannel = state.activeChannelPostsChannel
             when {
                 state.initializing -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -149,9 +173,9 @@ private fun AdminRootApp(vm: AdminViewModel = viewModel()) {
                         onBanUser = { uid, reason -> vm.updateUserStatus(uid, "banned", reason) },
                     )
                 }
-                state.activeChannelPostsChannel != null -> {
+                activeChannel != null -> {
                     ChannelPostsViewerScreen(
-                        channel = state.activeChannelPostsChannel!!,
+                        channel = activeChannel,
                         posts = state.channelPosts,
                         loading = state.channelPostsLoading,
                         onBack = vm::closeChannelPosts,
@@ -283,6 +307,7 @@ private fun AdminRootApp(vm: AdminViewModel = viewModel()) {
                                             logs = state.logs,
                                             onResolveReport = vm::resolveReport,
                                             onBanUser = { uid, reason -> vm.updateUserStatus(uid, "banned", reason) },
+                                            onRestoreUser = { uid -> vm.updateUserStatus(uid, "active", "قبول طلب المراجعة") },
                                         )
                                     }
                                     if (state.refreshing) {

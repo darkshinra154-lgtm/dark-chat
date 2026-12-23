@@ -1144,15 +1144,15 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       const newStatus = ["active", "suspended", "banned"].includes(body.accountStatus)
         ? body.accountStatus
         : "active";
+      const reasonNote = cleanString(body.reasonNote, 300, "");
       const updated = await store.replace("users", targetUid, (prev) => ({
         ...prev,
         accountStatus: newStatus,
+        banReason: newStatus === "active" ? "" : reasonNote,
+        statusUpdatedAt: Date.now(),
         updatedAt: Date.now(),
       }));
       if (!updated) return sendJson(res, 404, { error: "المستخدم غير موجود." });
-      if (newStatus === "banned" || newStatus === "suspended") {
-        await store.removeWhere("sessions", (s) => s.userId === targetUid);
-      }
       await store.insert("adminLogs", {
         id: newId("log"),
         actorUid: uid,
@@ -1160,11 +1160,18 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
         action: `user:${newStatus}`,
         targetType: "user",
         targetId: targetUid,
-        note: cleanString(body.reasonNote, 300, ""),
+        note: reasonNote,
         createdAt: Date.now(),
       });
       store.notify("admin", { adminOnly: true });
       store.notify("profile", { targetUids: [targetUid] });
+      store.notify("account_status", { targetUids: [targetUid] });
+      if (newStatus === "banned" || newStatus === "suspended") {
+        // Keep session briefly marked? No — remove after notifying SSE clients so active devices instantly re-check or get 403 on next request
+        setTimeout(() => {
+          store.removeWhere("sessions", (s) => s.userId === targetUid).catch(() => {});
+        }, 400).unref();
+      }
       return sendJson(res, 200, { item: toSafeUser(updated) });
     }
 

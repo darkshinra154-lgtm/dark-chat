@@ -197,9 +197,9 @@ fun WhatsAppSectionGap(height: Dp = 8.dp) {
 class WhatsAppBubbleShape(
     private val isMine: Boolean,
     private val showTail: Boolean,
-    private val cornerRadius: Dp = 16.dp,
+    private val cornerRadius: Dp = 18.dp,
     private val tailWidth: Dp = 8.dp,
-    private val tailHeight: Dp = 12.dp
+    private val tailHeight: Dp = 11.dp
 ) : Shape {
     override fun createOutline(
         size: Size,

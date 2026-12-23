@@ -145,6 +145,7 @@ import com.example.ui.components.QuickCreateType
 import com.example.ui.components.SubmitReportDialog
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.i18n.stringsFor
+import com.example.ui.screens.AccountRestrictedScreen
 import com.example.ui.screens.ActiveCallOverlay
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CallsTab
@@ -294,11 +295,19 @@ private fun DarkChatAppRoot(
     val serverUrl by api.baseUrl.collectAsStateWithLifecycle()
     val session by api.session.collectAsStateWithLifecycle()
     val streamConnected by api.streamConnected.collectAsStateWithLifecycle()
+    val restriction by api.restriction.collectAsStateWithLifecycle()
     val appLockPinHash by prefs.appLockPinHash.collectAsStateWithLifecycle(initialValue = "")
     val lockedChatIds by prefs.lockedChatIds.collectAsStateWithLifecycle(initialValue = emptySet())
 
     var bootstrapped by remember { mutableStateOf(false) }
     var appUnlocked by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(restriction) {
+        if (restriction != null) {
+            prefs.clearSession()
+            appUnlocked = false
+        }
+    }
 
     DisposableEffect(api) {
         onDispose { api.stopEventStream() }
@@ -330,6 +339,24 @@ private fun DarkChatAppRoot(
                 !bootstrapped -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
+                    }
+                }
+                restriction != null -> {
+                    val activeRestriction = restriction
+                    if (activeRestriction != null) {
+                        AccountRestrictedScreen(
+                            restriction = activeRestriction,
+                            api = api,
+                            isAr = language.isRtl,
+                            onSignOutAndSwitch = {
+                                scope.launch {
+                                    api.clearSession()
+                                    prefs.clearSession()
+                                    api.clearRestriction()
+                                    appUnlocked = false
+                                }
+                            }
+                        )
                     }
                 }
                 session.isAuthenticated && appLockPinHash.isNotBlank() && !appUnlocked -> {

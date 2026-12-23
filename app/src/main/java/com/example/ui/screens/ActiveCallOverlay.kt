@@ -205,14 +205,15 @@ fun ActiveCallOverlay(
         }
         lkState.connectionState == LiveKitConnectionState.FAILED ->
             if (isAr) "تعذّر الاتصال بالمكالمة" else "Connection failed"
-        !call.isLiveKitReady -> if (isAr) "المكالمة غير متاحة حالياً" else "Call unavailable right now"
+        !call.isLiveKitReady -> if (isAr) "جارٍ الرنين..." else "Ringing..."
         else -> if (isAr) "رنين... • $timerText" else "Ringing... • $timerText"
     }
 
-    val statusColor = when (lkState.connectionState) {
-        LiveKitConnectionState.CONNECTED -> Color(0xFF21C063)
-        LiveKitConnectionState.RECONNECTING -> Color(0xFFF5B749)
-        LiveKitConnectionState.FAILED -> Color(0xFFEA4335)
+    val statusColor = when {
+        lkState.connectionState == LiveKitConnectionState.CONNECTED -> Color(0xFF21C063)
+        lkState.connectionState == LiveKitConnectionState.RECONNECTING -> Color(0xFFF5B749)
+        lkState.connectionState == LiveKitConnectionState.FAILED -> Color(0xFFEA4335)
+        !call.isLiveKitReady && !call.isConnecting -> Color(0xFF21C063)
         else -> Color(0xFF9EB0BA)
     }
 

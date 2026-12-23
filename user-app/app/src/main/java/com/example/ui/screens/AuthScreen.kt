@@ -442,7 +442,9 @@ fun AuthScreen(
                                                 }
                                                 isLoading = false
                                                 result.onSuccess { session -> onAuthSuccess(session) }
-                                                    .onFailure { err -> errorMsg = err.localizedMessage }
+                                                    .onFailure { err ->
+                                                        errorMsg = com.example.core.friendlyUserErrorMessage(err, isAr)
+                                                    }
                                             }
                                         },
                                         enabled = !isLoading && email.isNotBlank() && password.length >= 6,
@@ -571,7 +573,7 @@ fun AuthScreen(
                                                             }
                                                             .onFailure { err ->
                                                                 isLoading = false
-                                                                errorMsg = err.localizedMessage
+                                                                errorMsg = com.example.core.friendlyUserErrorMessage(err, isAr)
                                                             }
                                                     } else {
                                                         authRepo.verifyOtpAndLogin(email, otpCode, displayName)
@@ -581,7 +583,7 @@ fun AuthScreen(
                                                             }
                                                             .onFailure { err ->
                                                                 isLoading = false
-                                                                errorMsg = err.localizedMessage
+                                                                errorMsg = com.example.core.friendlyUserErrorMessage(err, isAr)
                                                             }
                                                     }
                                                 }
@@ -613,7 +615,7 @@ fun AuthScreen(
                                                         }
                                                         .onFailure { err ->
                                                             isLoading = false
-                                                            errorMsg = err.localizedMessage
+                                                            errorMsg = com.example.core.friendlyUserErrorMessage(err, isAr)
                                                         }
                                                 }
                                             },

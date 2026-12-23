@@ -41,7 +41,7 @@ class AuthProfileRepository(private val api: ServerApiClient) {
 
     fun observeMyProfile(): Flow<UserProfile?> = flow {
         val triggers = merge(
-            api.events.filter { it.topic == "profile" || it.topic == "refresh_all" }
+            api.events.filter { it.topic == "profile" || it.topic == "account_status" || it.topic == "refresh_all" }
         ).onStart { emit(com.example.core.ServerEvent("initial")) }
 
         triggers.collect {
