@@ -1,5 +1,6 @@
 package com.digitalchat.admin.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,9 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
@@ -28,12 +29,14 @@ import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.ReportProblem
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,6 +66,7 @@ fun OverviewScreen(
     onOpenBroadcast: () -> Unit,
     onNavigateTab: (Int) -> Unit,
 ) {
+    val context = LocalContext.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -73,14 +78,13 @@ fun OverviewScreen(
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column {
                         Text(
                             text = "لوحة تحكم المالك",
                             style = MaterialTheme.typography.titleLarge,
@@ -95,7 +99,7 @@ fun OverviewScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = "مدة تشغيل الخادم: ${formatUptime(overview.uptimeSec)}",
                             style = MaterialTheme.typography.labelMedium,
@@ -103,13 +107,45 @@ fun OverviewScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    Button(
-                        onClick = onOpenBroadcast,
-                        shape = RoundedCornerShape(14.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("إعلان عام")
+                        Button(
+                            onClick = onOpenBroadcast,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("إعلان عام")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val reportText = buildString {
+                                    appendLine("تقرير إدارة ديجيتال شات")
+                                    appendLine("المالك: $ownerEmail")
+                                    appendLine("المستخدمون: ${overview.totalUsers} (نشط: ${overview.activeUsers} • مجمّد: ${overview.suspendedUsers} • محظور: ${overview.bannedUsers})")
+                                    appendLine("المحادثات الخاصة: ${overview.directChats} | المجموعات: ${overview.groups}")
+                                    appendLine("القنوات: ${overview.channels} | المجتمعات: ${overview.communities}")
+                                    appendLine("إجمالي الرسائل: ${overview.messages}")
+                                    appendLine("البلاغات المفتوحة: ${overview.openReports}")
+                                    appendLine("مدة تشغيل الخادم: ${formatUptime(overview.uptimeSec)}")
+                                }
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "تقرير ديجيتال شات")
+                                    putExtra(Intent.EXTRA_TEXT, reportText)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, "مشاركة التقرير"))
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("تصدير التقرير")
+                        }
                     }
                 }
             }
@@ -181,7 +217,7 @@ fun OverviewScreen(
                         title = "المجتمعات",
                         value = overview.communities.toString(),
                         subtitle = "${overview.directChats} خاص",
-                        icon = Icons.Rounded.Chat,
+                        icon = Icons.AutoMirrored.Rounded.Chat,
                         accent = EmeraldPrimary,
                         modifier = Modifier.weight(1f),
                         onClick = { onNavigateTab(3) },

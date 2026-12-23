@@ -1,5 +1,9 @@
 package com.digitalchat.admin.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,9 +26,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Card
@@ -50,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,32 +81,59 @@ fun CommunitiesAdminScreen(
     onOpenChannelPosts: (AdminChannel) -> Unit,
     onDeleteChannel: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
     var editGroupTarget by remember { mutableStateOf<AdminGroup?>(null) }
     var deleteGroupTarget by remember { mutableStateOf<AdminGroup?>(null) }
     var deleteChannelTarget by remember { mutableStateOf<AdminChannel?>(null) }
+
+    val filteredGroups = remember(groups, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) groups else groups.filter {
+            it.title.lowercase().contains(q) || it.description.lowercase().contains(q) || it.inviteCode.lowercase().contains(q)
+        }
+    }
+    val filteredChannels = remember(channels, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) channels else channels.filter {
+            it.name.lowercase().contains(q) || it.description.lowercase().contains(q) || it.category.lowercase().contains(q)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = selectedTab) {
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("المجموعات (${groups.size})") },
+                text = { Text("المجموعات (${filteredGroups.size})") },
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("القنوات (${channels.size})") },
+                text = { Text("القنوات (${filteredChannels.size})") },
             )
         }
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text(if (selectedTab == 0) "ابحث في المجموعات أو كود الدعوة..." else "ابحث في القنوات أو التصنيف...") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        )
 
         if (selectedTab == 0) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(groups, key = { it.id }) { g ->
+                items(filteredGroups, key = { it.id }) { g ->
                     Card(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -151,6 +185,15 @@ fun CommunitiesAdminScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End,
                             ) {
+                                if (g.inviteCode.isNotBlank()) {
+                                    IconButton(onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("invite", g.inviteCode))
+                                        Toast.makeText(context, "تم نسخ كود الدعوة: ${g.inviteCode}", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "نسخ كود الدعوة")
+                                    }
+                                }
                                 IconButton(onClick = { onOpenGroupLive(g.id) }) {
                                     Icon(
                                         Icons.Rounded.Visibility,
@@ -176,10 +219,10 @@ fun CommunitiesAdminScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(channels, key = { it.id }) { ch ->
+                items(filteredChannels, key = { it.id }) { ch ->
                     Card(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),

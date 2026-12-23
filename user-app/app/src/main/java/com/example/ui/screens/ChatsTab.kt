@@ -247,6 +247,33 @@ fun ChatsTab(
                     modifier = Modifier.testTag("filter_chip_${filter.name.lowercase()}")
                 )
             }
+            if (countUnread > 0) {
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        unlockedData.filter { it.unreadCount > 0 && !it.archivedFlag }.forEach(onMarkRead)
+                        Toast.makeText(
+                            context,
+                            if (strings.filterAll == "الكل") "تم تعليم جميع المحادثات كمقروءة" else "All chats marked as read",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    leadingIcon = { Icon(Icons.Outlined.DoneAll, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    label = {
+                        Text(
+                            if (strings.filterAll == "الكل") "قراءة الكل" else "Read all",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    border = null,
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier.testTag("chats_mark_all_read_chip")
+                )
+            }
             FilterChip(
                 selected = false,
                 onClick = onOpenJoinInvite,

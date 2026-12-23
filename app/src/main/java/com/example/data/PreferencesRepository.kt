@@ -45,6 +45,7 @@ class PreferencesRepository(private val context: Context) {
         val GROUP_NOTIF_ENABLED = booleanPreferencesKey("group_notif_enabled")
         val CALL_NOTIF_ENABLED = booleanPreferencesKey("call_notif_enabled")
         val NOTIF_VIBRATE = booleanPreferencesKey("notif_vibrate")
+        val QUICK_REPLIES_JSON = stringPreferencesKey("quick_replies_json")
     }
 
     val themeMode: Flow<ThemeMode> = context.darkChatDataStore.data.map { prefs ->
@@ -267,6 +268,31 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setLastSyncTs(ts: Long) {
         context.darkChatDataStore.edit { prefs ->
             prefs[Keys.LAST_SYNC_TS] = ts.toString()
+        }
+    }
+
+    val quickReplies: Flow<List<String>> = context.darkChatDataStore.data.map { prefs ->
+        val raw = prefs[Keys.QUICK_REPLIES_JSON].orEmpty()
+        if (raw.isBlank()) {
+            emptyList()
+        } else {
+            runCatching {
+                val arr = org.json.JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i).trim()
+                        if (s.isNotEmpty()) add(s)
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    suspend fun saveQuickReplies(items: List<String>) {
+        val arr = org.json.JSONArray()
+        items.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(20).forEach { arr.put(it) }
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.QUICK_REPLIES_JSON] = arr.toString()
         }
     }
 }

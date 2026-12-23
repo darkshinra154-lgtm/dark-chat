@@ -19,7 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Lock
@@ -159,7 +159,7 @@ fun ChatsMonitorScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = if (isGroup) Icons.Rounded.Group else Icons.Rounded.Chat,
+                                    imageVector = if (isGroup) Icons.Rounded.Group else Icons.AutoMirrored.Rounded.Chat,
                                     contentDescription = null,
                                     tint = accent,
                                 )

@@ -626,6 +626,23 @@ fun SettingsTab(
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(strings.displayNameLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text(strings.usernameLabel) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text(strings.bioLabel) }, maxLines = 3, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                    val quickBios = if (isRtl) {
+                        listOf("متاح", "مشغول", "في العمل", "في الاجتماع", "في الدراسة", "متاح للمكالمات")
+                    } else {
+                        listOf("Available", "Busy", "At work", "In a meeting", "Studying", "Calls only")
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickBios.forEach { preset ->
+                            FilterChip(
+                                selected = bio == preset,
+                                onClick = { bio = preset },
+                                label = { Text(preset, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
                     Text(strings.avatarColorLabel, style = MaterialTheme.typography.labelMedium)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AvatarColors.forEach { hex ->

@@ -56,6 +56,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CameraAlt
@@ -265,6 +266,7 @@ fun ChatDetailScreen(
     var showLocationDialog by remember { mutableStateOf(false) }
     var showGroupInfoScreen by remember { mutableStateOf(false) }
     var showEventsSheet by remember { mutableStateOf(false) }
+    var showQuickReplies by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchMatchPos by remember(searchQuery, showSearchBar) { mutableIntStateOf(0) }
@@ -1367,6 +1369,16 @@ fun ChatDetailScreen(
                                         )
                                     }
                                     IconButton(
+                                        onClick = { showQuickReplies = true },
+                                        modifier = Modifier.testTag("chat_quick_replies_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Bolt,
+                                            contentDescription = if (isAr) "الردود السريعة" else "Quick replies",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
                                         onClick = { showAttachSheet = true },
                                         modifier = Modifier.testTag("chat_attach_button")
                                     ) {
@@ -1902,6 +1914,20 @@ fun ChatDetailScreen(
             onRsvp = onRsvpEvent,
             onDelete = onDeleteEvent,
             onDismiss = { showEventsSheet = false }
+        )
+    }
+
+    if (showQuickReplies) {
+        QuickRepliesSheet(
+            isAr = isAr,
+            onInsert = { snippet ->
+                composerText = if (composerText.isBlank()) snippet else "$composerText $snippet"
+            },
+            onSendNow = { snippet ->
+                onSendMessage(snippet, "text", replyingTo?.id, replyingTo?.body?.take(120))
+                replyingTo = null
+            },
+            onDismiss = { showQuickReplies = false }
         )
     }
 

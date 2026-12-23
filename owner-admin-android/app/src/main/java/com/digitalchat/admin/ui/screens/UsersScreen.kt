@@ -18,10 +18,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
@@ -220,7 +220,7 @@ fun UsersScreen(
                         ) {
                             IconButton(onClick = { msgTarget = user }) {
                                 Icon(
-                                    Icons.Rounded.Message,
+                                    Icons.AutoMirrored.Rounded.Message,
                                     contentDescription = "مراسلة المستخدم",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )

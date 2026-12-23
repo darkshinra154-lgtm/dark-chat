@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -205,6 +207,35 @@ fun LiveChatViewerScreen(
                             onClick = { asSystem = true },
                             label = { Text("إشعار إدارة رسمي") },
                         )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val templates = listOf(
+                            "⚠️ تنبيه: يرجى الالتزام بقواعد المجموعة",
+                            "🔒 سيتم إغلاق المحادثة مؤقتاً للمراجعة",
+                            "✅ تمت مراجعة البلاغ من قِبل الإدارة",
+                        )
+                        templates.forEach { tpl ->
+                            Surface(
+                                color = GoldAccent.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(12.dp),
+                                onClick = {
+                                    draft = tpl
+                                    asSystem = true
+                                },
+                            ) {
+                                Text(
+                                    text = tpl,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = GoldAccent,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
