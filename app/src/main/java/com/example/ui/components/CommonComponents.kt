@@ -33,10 +33,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -61,7 +63,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-fun parseHexColor(hex: String?, fallback: Color = Color(0xFF1DAA61)): Color {
+fun parseHexColor(hex: String?, fallback: Color = Color(0xFF059669)): Color {
     if (hex.isNullOrBlank()) return fallback
     return try {
         Color(android.graphics.Color.parseColor(hex))
@@ -81,8 +83,8 @@ fun formatTimestamp(ts: AppTimestamp?): String {
 }
 
 /**
- * Official WhatsApp-style avatar: rich solid color circle (or squircle for Communities)
- * with crisp white bold initials, optional status ring gap, online dot, or '+' badge.
+ * Next-gen Digital Chat avatar with soft diagonal gradient depth, subtle inner highlight,
+ * optional luminous status ring, crisp presence dot, or '+' badge.
  */
 @Composable
 fun InitialsAvatar(
@@ -96,7 +98,9 @@ fun InitialsAvatar(
     showAddBadge: Boolean = false
 ) {
     val bgColor = parseHexColor(colorHex)
-    val shape: Shape = if (isSquircle) RoundedCornerShape(size * 0.28f) else CircleShape
+    val highlight = lerp(bgColor, Color.White, 0.24f)
+    val deep = lerp(bgColor, Color.Black, 0.22f)
+    val shape: Shape = if (isSquircle) RoundedCornerShape(size * 0.31f) else CircleShape
     val initials = name.trim()
         .split(Regex("\\s+"))
         .filter { it.isNotEmpty() }
@@ -113,42 +117,44 @@ fun InitialsAvatar(
                     if (ringColor != null) {
                         Modifier
                             .clip(shape)
-                            .border(2.5.dp, ringColor, shape)
-                            .padding(3.5.dp)
+                            .border(2.2.dp, ringColor, shape)
+                            .padding(3.2.dp)
                             .clip(shape)
                     } else {
-                        Modifier.clip(shape)
+                        Modifier
+                            .clip(shape)
+                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), shape)
                     }
                 )
-                .background(bgColor),
+                .background(Brush.linearGradient(listOf(highlight, bgColor, deep))),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = initials,
                 color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = (size.value * 0.36f).sp,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.35f).sp,
                 maxLines = 1
             )
         }
         if (onlineDot && !showAddBadge) {
             Box(
                 modifier = Modifier
-                    .size((size * 0.26f).coerceIn(10.dp, 14.dp))
+                    .size((size * 0.27f).coerceIn(10.dp, 14.dp))
                     .align(Alignment.BottomEnd)
                     .clip(CircleShape)
                     .background(DarkChatThemeDefaults.colors.onlineDot)
-                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
             )
         }
         if (showAddBadge) {
             Box(
                 modifier = Modifier
-                    .size((size * 0.38f).coerceIn(18.dp, 24.dp))
+                    .size((size * 0.39f).coerceIn(18.dp, 24.dp))
                     .align(Alignment.BottomEnd)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
-                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -163,7 +169,7 @@ fun InitialsAvatar(
 }
 
 /**
- * Subtle official WhatsApp hairline divider aligned with row text.
+ * Refined hairline divider aligned with row text.
  */
 @Composable
 fun WhatsAppHairlineDivider(
@@ -172,16 +178,16 @@ fun WhatsAppHairlineDivider(
 ) {
     HorizontalDivider(
         modifier = modifier.padding(start = startIndent),
-        thickness = 0.5.dp,
+        thickness = 0.6.dp,
         color = DarkChatThemeDefaults.colors.divider
     )
 }
 
 /**
- * Tonal flat section separator band used in official WhatsApp Communities & Settings.
+ * Subtle tonal spacer band separating grouped sections.
  */
 @Composable
-fun WhatsAppSectionGap(height: Dp = 8.dp) {
+fun WhatsAppSectionGap(height: Dp = 10.dp) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -191,15 +197,15 @@ fun WhatsAppSectionGap(height: Dp = 8.dp) {
 }
 
 /**
- * Modern WhatsApp 2026 speech bubble shape with a smooth curved bezier tail on the
- * first message of a consecutive sender group (respecting RTL and LTR layout directions).
+ * Sleek modern speech bubble shape with smooth bezier tail and refined organic radius
+ * (fully RTL & LTR aware).
  */
 class WhatsAppBubbleShape(
     private val isMine: Boolean,
     private val showTail: Boolean,
-    private val cornerRadius: Dp = 18.dp,
+    private val cornerRadius: Dp = 20.dp,
     private val tailWidth: Dp = 8.dp,
-    private val tailHeight: Dp = 11.dp
+    private val tailHeight: Dp = 12.dp
 ) : Shape {
     override fun createOutline(
         size: Size,
@@ -209,7 +215,7 @@ class WhatsAppBubbleShape(
         val r = with(density) { cornerRadius.toPx() }.coerceAtMost(minOf(size.width, size.height) / 2f)
         val innerR = with(density) { 8.dp.toPx() }.coerceAtMost(r)
         val tw = if (showTail) with(density) { tailWidth.toPx() } else 0f
-        val th = with(density) { tailHeight.toPx() }.coerceAtMost(size.height * 0.45f)
+        val th = with(density) { tailHeight.toPx() }.coerceAtMost(size.height * 0.44f)
         val isRtl = layoutDirection == LayoutDirection.Rtl
         val tailOnRight = if (isRtl) !isMine else isMine
 
@@ -232,18 +238,14 @@ class WhatsAppBubbleShape(
         if (tailOnRight) {
             val bodyRight = size.width - tw
             path.moveTo(r, 0f)
-            // Top edge curving cleanly out into the tail tip
             path.lineTo(bodyRight - r * 0.1f, 0f)
-            path.lineTo(size.width - tw * 0.18f, 0f)
-            path.quadraticTo(size.width + tw * 0.06f, 0f, size.width - tw * 0.22f, th * 0.28f)
-            path.quadraticTo(bodyRight + tw * 0.12f, th * 0.65f, bodyRight, th)
-            // Right edge
+            path.lineTo(size.width - tw * 0.14f, 0f)
+            path.quadraticTo(size.width + tw * 0.06f, 0f, size.width - tw * 0.2f, th * 0.28f)
+            path.quadraticTo(bodyRight + tw * 0.1f, th * 0.65f, bodyRight, th)
             path.lineTo(bodyRight, size.height - r)
             path.quadraticTo(bodyRight, size.height, bodyRight - r, size.height)
-            // Bottom edge
             path.lineTo(r, size.height)
             path.quadraticTo(0f, size.height, 0f, size.height - r)
-            // Left edge
             path.lineTo(0f, r)
             path.quadraticTo(0f, 0f, r, 0f)
             path.close()
@@ -251,16 +253,13 @@ class WhatsAppBubbleShape(
             val bodyLeft = tw
             path.moveTo(size.width - r, 0f)
             path.lineTo(bodyLeft + r * 0.1f, 0f)
-            path.lineTo(tw * 0.18f, 0f)
-            path.quadraticTo(-tw * 0.06f, 0f, tw * 0.22f, th * 0.28f)
-            path.quadraticTo(bodyLeft - tw * 0.12f, th * 0.65f, bodyLeft, th)
-            // Left edge
+            path.lineTo(tw * 0.14f, 0f)
+            path.quadraticTo(-tw * 0.06f, 0f, tw * 0.2f, th * 0.28f)
+            path.quadraticTo(bodyLeft - tw * 0.1f, th * 0.65f, bodyLeft, th)
             path.lineTo(bodyLeft, size.height - r)
             path.quadraticTo(bodyLeft, size.height, bodyLeft + r, size.height)
-            // Bottom edge
             path.lineTo(size.width - r, size.height)
             path.quadraticTo(size.width, size.height, size.width, size.height - r)
-            // Right edge
             path.lineTo(size.width, r)
             path.quadraticTo(size.width, 0f, size.width - r, 0f)
             path.close()
@@ -277,7 +276,20 @@ fun LoadingStatePanel(modifier: Modifier = Modifier) {
             .padding(48.dp),
         contentAlignment = Alignment.Center
     ) {
-        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(0.8.dp, DarkChatThemeDefaults.colors.glassStroke),
+            modifier = Modifier.size(56.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
     }
 }
 
@@ -292,25 +304,33 @@ fun ErrorRetryPanel(
         modifier = modifier
             .fillMaxWidth()
             .padding(16.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.28f))
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(
-                imageVector = Icons.Outlined.ErrorOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(32.dp)
-            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
+                modifier = Modifier.size(52.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
             Text(
-                text = "${strings.errorPrefix} $message",
+                text = message,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
+                color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
             Button(
@@ -334,29 +354,52 @@ fun EmptyStateCard(
     drawableRes: Int? = null,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.8.dp, DarkChatThemeDefaults.colors.glassStroke),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 40.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 20.dp, vertical = 28.dp)
     ) {
-        if (drawableRes != null) {
-            Image(
-                painter = painterResource(id = drawableRes),
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(148.dp)
-                    .clip(RoundedCornerShape(28.dp))
-            )
-        } else if (icon != null) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                modifier = Modifier.size(72.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 30.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (drawableRes != null) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+                ) {
+                    Image(
+                        painter = painterResource(id = drawableRes),
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(136.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                    )
+                }
+            } else if (icon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                )
+                            )
+                        )
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
@@ -365,26 +408,26 @@ fun EmptyStateCard(
                     )
                 }
             }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
     }
 }
 
 /**
- * Renders lightweight WhatsApp-style inline formatting:
+ * Renders lightweight inline formatting:
  * *bold*, _italic_, ~strikethrough~, `monospace`.
  */
 fun formatMessageText(raw: String, monoBg: Color): AnnotatedString {

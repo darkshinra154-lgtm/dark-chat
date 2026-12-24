@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,6 +70,7 @@ import com.example.ui.components.LoadingStatePanel
 import com.example.ui.components.WhatsAppHairlineDivider
 import com.example.ui.components.WhatsAppSectionGap
 import com.example.ui.i18n.LocalStrings
+import com.example.ui.theme.DarkChatThemeDefaults
 import com.example.ui.theme.JetBrainsMonoFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,6 +86,7 @@ fun CommunitiesTab(
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
+    val extras = DarkChatThemeDefaults.colors
     var selectedCommunity by remember { mutableStateOf<Community?>(null) }
 
     LazyColumn(
@@ -200,12 +203,18 @@ fun CommunitiesTab(
                     }
                 } else {
                     items(communitiesState.data, key = { it.id }) { community ->
-                        Column(
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(0.8.dp, extras.glassStroke),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
                                 .clickable { selectedCommunity = community }
                                 .testTag("community_card_${community.id}")
+                        ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             // Community Header Row
                             Row(
@@ -326,7 +335,7 @@ fun CommunitiesTab(
                                 )
                             }
                         }
-                        WhatsAppSectionGap()
+                        }
                     }
                 }
             }

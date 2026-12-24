@@ -1008,26 +1008,6 @@ private fun AuthenticatedAppShell(
                 },
                 onSendMessage = { body, kind, replyId, replyPreview ->
                     vm.sendMessage(activeConversation, body, kind, replyId, replyPreview)
-                    val trimmed = body.trim()
-                    val aiQuery = when {
-                        trimmed.startsWith("@ai ", ignoreCase = true) -> trimmed.substring(4).trim()
-                        trimmed.startsWith("@gemini ", ignoreCase = true) -> trimmed.substring(8).trim()
-                        else -> ""
-                    }
-                    if (aiEnabled && kind == "text" && aiQuery.isNotBlank()) {
-                        shellScope.launch {
-                            val recent = (activeMessagesState as? UiState.Success)?.data.orEmpty()
-                                .takeLast(6)
-                                .joinToString("\n") { "${it.senderName}: ${it.body.take(120)}" }
-                            geminiRepo.generateText(aiQuery, contextSnippet = recent)
-                                .onSuccess { reply ->
-                                    vm.sendMessage(activeConversation, "✨ Gemini AI:\n$reply", "text")
-                                }
-                                .onFailure { err ->
-                                    snackbarHostState.showSnackbar(err.localizedMessage ?: "Gemini AI failed")
-                                }
-                        }
-                    }
                 },
                 onForwardMessage = { targetConv, body ->
                     vm.sendMessage(targetConv, body, "text", forwarded = true)
@@ -1121,7 +1101,7 @@ private fun AuthenticatedAppShell(
                 api = api,
                 isAr = isAr,
                 onPickSticker = { payload ->
-                    vm.sendMessage(activeConversation, payload, "text")
+                    vm.sendMessage(activeConversation, payload, "sticker")
                 },
                 onDismiss = { showStickersDialog = false }
             )
@@ -1158,16 +1138,34 @@ private fun AuthenticatedAppShell(
                 Column {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = MaterialTheme.colorScheme.background
                         ),
                         title = {
-                            Text(
-                                text = tabTitle,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (currentTab == HomeTab.CHATS) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = tabTitle,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (currentTab == HomeTab.CHATS) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onBackground
+                                )
+                                if (currentTab == HomeTab.CHATS && !streamConnected) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Text(
+                                            text = if (isAr) "جارٍ الاتصال..." else "Connecting...",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
                         },
                     actions = {
                         when (currentTab) {
@@ -1437,13 +1435,13 @@ private fun AuthenticatedAppShell(
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-                            shadowElevation = 10.dp,
+                            shape = RoundedCornerShape(30.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.97f),
+                            shadowElevation = 14.dp,
                             tonalElevation = 4.dp,
                             border = androidx.compose.foundation.BorderStroke(
                                 1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                extras.glassStroke
                             ),
                             modifier = Modifier.fillMaxWidth()
                         ) {

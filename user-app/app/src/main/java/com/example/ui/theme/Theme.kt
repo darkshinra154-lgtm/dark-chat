@@ -39,7 +39,9 @@ data class DarkChatColors(
     val divider: Color,
     val sectionGap: Color,
     val searchPill: Color,
-    val viewedRing: Color
+    val viewedRing: Color,
+    val glassStroke: Color,
+    val auroraAccent: Color
 )
 
 val LocalDarkChatColors = staticCompositionLocalOf {
@@ -49,62 +51,64 @@ val LocalDarkChatColors = staticCompositionLocalOf {
         onSentBubble = ObsidianTextPrimary,
         onReceivedBubble = ObsidianTextPrimary,
         onlineDot = SignalEmeraldBright,
-        unreadBadge = SignalEmeraldBright,
-        onUnreadBadge = Color(0xFF0B1014),
+        unreadBadge = SignalEmerald,
+        onUnreadBadge = Color(0xFF04140D),
         warning = SignalAmber,
         verifiedBadge = SignalEmeraldBright,
         readTickBlue = ReadReceiptBlue,
         chatCanvasTop = ChatWallpaperDark,
-        chatCanvasBottom = ChatWallpaperDark,
+        chatCanvasBottom = ChatWallpaperBottomDark,
         wallpaperDoodle = ChatWallpaperDoodleDark,
         topBarContainer = ObsidianSurface,
         divider = ObsidianDivider,
         sectionGap = ObsidianSectionGap,
         searchPill = ObsidianSurfaceHigh,
-        viewedRing = Color(0xFF667781)
+        viewedRing = Color(0xFF4F6472),
+        glassStroke = Color.White.copy(alpha = 0.08f),
+        auroraAccent = SignalVioletAccent
     )
 }
 
-private val WhatsAppDarkColorScheme = darkColorScheme(
+private val DigitalChatDarkColorScheme = darkColorScheme(
     primary = SignalEmerald,
-    onPrimary = Color(0xFF0B1014),
+    onPrimary = Color(0xFF04160E),
     primaryContainer = SignalEmeraldContainer,
     onPrimaryContainer = SignalEmeraldOnContainer,
     secondary = SignalTealSecondary,
-    onSecondary = Color(0xFF04242A),
-    secondaryContainer = Color(0xFF1A3A47),
-    onSecondaryContainer = Color(0xFFBDE8FA),
-    tertiary = SignalAmber,
-    onTertiary = Color(0xFF2B1C00),
+    onSecondary = Color(0xFF031F2D),
+    secondaryContainer = Color(0xFF0D3145),
+    onSecondaryContainer = Color(0xFFBAE6FD),
+    tertiary = SignalVioletAccent,
+    onTertiary = Color.White,
     background = ObsidianBg,
     onBackground = ObsidianTextPrimary,
     surface = ObsidianSurface,
     onSurface = ObsidianTextPrimary,
     surfaceVariant = ObsidianSurfaceHigh,
     onSurfaceVariant = ObsidianTextSecondary,
-    surfaceContainerLowest = Color(0xFF070B0E),
+    surfaceContainerLowest = Color(0xFF040709),
     surfaceContainerLow = ObsidianSurface,
     surfaceContainer = ObsidianSurfaceHigh,
     surfaceContainerHigh = ObsidianSurfaceHighest,
-    surfaceContainerHighest = Color(0xFF2A3942),
+    surfaceContainerHighest = Color(0xFF233540),
     outline = ObsidianOutline,
     outlineVariant = ObsidianDivider,
     error = SignalCoralDanger,
     onError = Color.White,
     errorContainer = SignalCoralContainer,
-    onErrorContainer = Color(0xFFFFD6DA)
+    onErrorContainer = Color(0xFFFFCFD8)
 )
 
-private val WhatsAppLightColorScheme = lightColorScheme(
+private val DigitalChatLightColorScheme = lightColorScheme(
     primary = ForestEmerald,
     onPrimary = Color.White,
     primaryContainer = ForestEmeraldContainer,
     onPrimaryContainer = ForestEmeraldOnContainer,
-    secondary = Color(0xFF027EB5),
+    secondary = Color(0xFF0284C7),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD5F0FC),
-    onSecondaryContainer = Color(0xFF042E40),
-    tertiary = Color(0xFFB4690E),
+    secondaryContainer = Color(0xFFE0F2FE),
+    onSecondaryContainer = Color(0xFF0C4A6E),
+    tertiary = Color(0xFF7C3AED),
     onTertiary = Color.White,
     background = AlabasterBg,
     onBackground = AlabasterTextPrimary,
@@ -113,23 +117,23 @@ private val WhatsAppLightColorScheme = lightColorScheme(
     surfaceVariant = AlabasterSurfaceHigh,
     onSurfaceVariant = AlabasterTextSecondary,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF7F8FA),
+    surfaceContainerLow = Color(0xFFF3F7F5),
     surfaceContainer = AlabasterSurfaceHigh,
     surfaceContainerHigh = AlabasterSurfaceHighest,
-    surfaceContainerHighest = Color(0xFFD9DEE1),
+    surfaceContainerHighest = Color(0xFFD2DFDB),
     outline = AlabasterOutline,
     outlineVariant = AlabasterDivider,
-    error = Color(0xFFD93025),
+    error = Color(0xFFE11D48),
     onError = Color.White,
-    errorContainer = Color(0xFFFFDDE1),
-    onErrorContainer = Color(0xFF410009)
+    errorContainer = Color(0xFFFFE4E6),
+    onErrorContainer = Color(0xFF4C0519)
 )
 
 val DarkChatShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(30.dp)
 )
 
 enum class ThemeMode { DARK, LIGHT, SYSTEM }
@@ -272,21 +276,21 @@ fun DarkChatTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val colorScheme = if (isDark) WhatsAppDarkColorScheme else WhatsAppLightColorScheme
+    val colorScheme = if (isDark) DigitalChatDarkColorScheme else DigitalChatLightColorScheme
 
     val (canvasTop, canvasBottom, doodle) = when (wallpaperStyle) {
-        ChatWallpaperStyle.DEFAULT -> if (isDark) Triple(ChatWallpaperDark, Color(0xFF0E151A), ChatWallpaperDoodleDark)
-            else Triple(ChatWallpaperLight, ChatWallpaperLight, ChatWallpaperDoodleLight)
-        ChatWallpaperStyle.EMERALD -> if (isDark) Triple(Color(0xFF082722), Color(0xFF061A17), Color(0xFF144D43).copy(alpha = 0.25f))
-            else Triple(Color(0xFFD7EFE8), Color(0xFFC2E5DA), Color(0xFF00A884).copy(alpha = 0.14f))
-        ChatWallpaperStyle.MIDNIGHT -> if (isDark) Triple(Color(0xFF0B1020), Color(0xFF070B16), Color(0xFF283A73).copy(alpha = 0.22f))
-            else Triple(Color(0xFFDDE3F7), Color(0xFFCBD4F2), Color(0xFF3E52A8).copy(alpha = 0.13f))
-        ChatWallpaperStyle.OCEAN -> if (isDark) Triple(Color(0xFF071E2A), Color(0xFF04141D), Color(0xFF155E75).copy(alpha = 0.24f))
-            else Triple(Color(0xFFD6EEF5), Color(0xFFC0E4EF), Color(0xFF0284C7).copy(alpha = 0.14f))
-        ChatWallpaperStyle.WARM -> if (isDark) Triple(Color(0xFF211712), Color(0xFF170F0C), Color(0xFF8C5331).copy(alpha = 0.22f))
-            else Triple(Color(0xFFF5ECE3), Color(0xFFECDFD1), Color(0xFFB4690E).copy(alpha = 0.13f))
+        ChatWallpaperStyle.DEFAULT -> if (isDark) Triple(ChatWallpaperDark, ChatWallpaperBottomDark, ChatWallpaperDoodleDark)
+            else Triple(ChatWallpaperLight, ChatWallpaperBottomLight, ChatWallpaperDoodleLight)
+        ChatWallpaperStyle.EMERALD -> if (isDark) Triple(Color(0xFF06251F), Color(0xFF041714), Color(0xFF18D67E).copy(alpha = 0.14f))
+            else Triple(Color(0xFFD5F2E6), Color(0xFFBEE7D6), Color(0xFF059669).copy(alpha = 0.14f))
+        ChatWallpaperStyle.MIDNIGHT -> if (isDark) Triple(Color(0xFF090E1E), Color(0xFF050814), Color(0xFF6366F1).copy(alpha = 0.16f))
+            else Triple(Color(0xFFE0E7FF), Color(0xFFCBD5FC), Color(0xFF4F46E5).copy(alpha = 0.12f))
+        ChatWallpaperStyle.OCEAN -> if (isDark) Triple(Color(0xFF051C28), Color(0xFF031119), Color(0xFF38BDF8).copy(alpha = 0.15f))
+            else Triple(Color(0xFFE0F2FE), Color(0xFFC5E8FA), Color(0xFF0284C7).copy(alpha = 0.13f))
+        ChatWallpaperStyle.WARM -> if (isDark) Triple(Color(0xFF1E1410), Color(0xFF140D0A), Color(0xFFF59E0B).copy(alpha = 0.14f))
+            else Triple(Color(0xFFFBF3E8), Color(0xFFF1E3D0), Color(0xFFD97706).copy(alpha = 0.13f))
         ChatWallpaperStyle.MINIMAL -> if (isDark) Triple(ObsidianBg, ObsidianBg, Color.Transparent)
-            else Triple(Color(0xFFF2F4F5), Color(0xFFF2F4F5), Color.Transparent)
+            else Triple(AlabasterBg, AlabasterBg, Color.Transparent)
     }
 
     val extras = if (isDark) {
@@ -296,19 +300,21 @@ fun DarkChatTheme(
             onSentBubble = ObsidianTextPrimary,
             onReceivedBubble = ObsidianTextPrimary,
             onlineDot = SignalEmeraldBright,
-            unreadBadge = SignalEmeraldBright,
-            onUnreadBadge = Color(0xFF0B1014),
+            unreadBadge = SignalEmerald,
+            onUnreadBadge = Color(0xFF04140D),
             warning = SignalAmber,
             verifiedBadge = SignalEmeraldBright,
             readTickBlue = ReadReceiptBlue,
             chatCanvasTop = canvasTop,
             chatCanvasBottom = canvasBottom,
             wallpaperDoodle = doodle,
-            topBarContainer = ObsidianSurface,
+            topBarContainer = ObsidianBg,
             divider = ObsidianDivider,
             sectionGap = ObsidianSectionGap,
             searchPill = ObsidianSurfaceHigh,
-            viewedRing = Color(0xFF667781)
+            viewedRing = Color(0xFF4F6472),
+            glassStroke = Color.White.copy(alpha = 0.08f),
+            auroraAccent = SignalVioletAccent
         )
     } else {
         DarkChatColors(
@@ -319,17 +325,19 @@ fun DarkChatTheme(
             onlineDot = ForestEmerald,
             unreadBadge = ForestEmerald,
             onUnreadBadge = Color.White,
-            warning = Color(0xFFB4690E),
+            warning = Color(0xFFD97706),
             verifiedBadge = ForestEmerald,
-            readTickBlue = ReadReceiptBlue,
+            readTickBlue = Color(0xFF0284C7),
             chatCanvasTop = canvasTop,
             chatCanvasBottom = canvasBottom,
             wallpaperDoodle = doodle,
-            topBarContainer = AlabasterSurface,
+            topBarContainer = AlabasterBg,
             divider = AlabasterDivider,
             sectionGap = AlabasterSectionGap,
-            searchPill = AlabasterSurfaceHigh,
-            viewedRing = Color(0xFFADB8BF)
+            searchPill = Color.White,
+            viewedRing = Color(0xFF9EB0AC),
+            glassStroke = Color(0xFF0D1B1E).copy(alpha = 0.07f),
+            auroraAccent = Color(0xFF7C3AED)
         )
     }
     val context = LocalContext.current

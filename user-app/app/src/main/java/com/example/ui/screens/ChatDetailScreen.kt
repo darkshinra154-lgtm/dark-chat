@@ -139,6 +139,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -742,7 +743,11 @@ fun ChatDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(extras.chatCanvasTop)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(extras.chatCanvasTop, extras.chatCanvasBottom)
+                    )
+                )
         ) {
             // Subtle WhatsApp-style vector doodle wallpaper
             WhatsAppWallpaperPattern(color = extras.wallpaperDoodle)
@@ -842,7 +847,7 @@ fun ChatDetailScreen(
                                                     onJoinVoiceChatRoom(vc.roomName)
                                                 }
                                                 .onFailure { err ->
-                                                    Toast.makeText(context, err.localizedMessage ?: "Failed", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, com.example.core.friendlyUserErrorMessage(err, isAr), Toast.LENGTH_SHORT).show()
                                                 }
                                             voiceChatBusy = false
                                         }
@@ -1264,7 +1269,58 @@ fun ChatDetailScreen(
                     }
                 }
 
-                // WhatsApp-authentic floating pill composer OR live VoiceRecorderBar
+                // Live @mention suggestion strip when typing '@'
+                val showMentionSuggestions = canPost && !isRecordingVoice && editingMessage == null &&
+                    composerText.substringAfterLast(' ', composerText).startsWith("@")
+                AnimatedVisibility(visible = showMentionSuggestions) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val suggestions = buildList {
+                            add(Triple("@ai", if (isAr) "مساعد الذكاء الاصطناعي" else "AI Assistant", true))
+                            if (isAr) add(Triple("@ذكاء", "مساعد ذكي بالعربية", true))
+                            if (conversation.conversationType != "direct") {
+                                add(Triple("@all", if (isAr) "تنبيه جميع الأعضاء" else "Mention everyone", false))
+                            }
+                        }
+                        suggestions.forEach { (handle, desc, isAi) ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(
+                                    0.9.dp,
+                                    if (isAi) extras.auroraAccent.copy(alpha = 0.55f) else extras.glassStroke
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        val prefix = composerText.substringBeforeLast('@', "")
+                                        composerText = "$prefix$handle "
+                                    }
+                                    .testTag("mention_suggestion_${handle.removePrefix("@")}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (isAi) {
+                                        Icon(Icons.Outlined.AutoAwesome, null, tint = extras.auroraAccent, modifier = Modifier.size(14.dp))
+                                    }
+                                    Text(handle, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (isAi) extras.auroraAccent else MaterialTheme.colorScheme.primary)
+                                    Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Floating frosted pill composer OR live VoiceRecorderBar
                 if (!canPost) {
                     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -1298,10 +1354,11 @@ fun ChatDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(24.dp),
-                            tonalElevation = 2.dp,
-                            shadowElevation = 1.dp,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f),
+                            shape = RoundedCornerShape(28.dp),
+                            border = BorderStroke(0.8.dp, extras.glassStroke),
+                            tonalElevation = 3.dp,
+                            shadowElevation = 2.dp,
                             modifier = Modifier.weight(1f)
                         ) {
                             Column {
@@ -2590,20 +2647,23 @@ private fun MessageBubbleItem(
                 ),
             horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
         ) {
-            val isGeminiMessage = !message.deletedForAll && message.body.trimStart().startsWith("✨ Gemini AI:")
+            val isGeminiMessage = !message.deletedForAll && (
+                message.senderUid == "ai" ||
+                    message.body.trimStart().startsWith("✨ Gemini AI:")
+                )
             val bubbleBorder = when {
                 isGeminiMessage -> BorderStroke(
                     1.2.dp,
-                    androidx.compose.ui.graphics.Brush.linearGradient(
-                        listOf(Color(0xFF00D4AA), Color(0xFF4F8CFF), Color(0xFF9B5CFF))
+                    Brush.linearGradient(
+                        listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, extras.auroraAccent)
                     )
                 )
-                isMine -> BorderStroke(0.5.dp, Color.White.copy(alpha = 0.06f))
-                else -> BorderStroke(0.5.dp, Color.White.copy(alpha = 0.05f))
+                isMine -> BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f))
+                else -> BorderStroke(0.6.dp, extras.glassStroke)
             }
             Surface(
                 color = if (isGeminiMessage) MaterialTheme.colorScheme.surfaceContainerHigh else bubbleColor,
-                shadowElevation = if (isGeminiMessage) 2.dp else 1.dp,
+                shadowElevation = if (isGeminiMessage) 3.dp else 1.2.dp,
                 border = bubbleBorder,
                 shape = WhatsAppBubbleShape(isMine = isMine, showTail = showTail),
                 modifier = Modifier

@@ -214,12 +214,19 @@ fun AuthScreen(
                 modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_darkchat_icon_1797699721375),
-                    contentDescription = strings.appName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(76.dp).clip(RoundedCornerShape(22.dp))
-                )
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                    shadowElevation = 8.dp
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_darkchat_icon_1797699721375),
+                        contentDescription = strings.appName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(78.dp).clip(RoundedCornerShape(26.dp))
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 Text(
                     text = strings.appName,
@@ -282,6 +289,7 @@ fun AuthScreen(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -355,8 +363,10 @@ fun AuthScreen(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                    shadowElevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     AnimatedContent(

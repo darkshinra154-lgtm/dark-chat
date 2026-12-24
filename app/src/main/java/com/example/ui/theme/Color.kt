@@ -2,72 +2,75 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Official WhatsApp Android (2024/2025 Material 3) Dark Palette
-val ObsidianBg = Color(0xFF0B1014)
-val ObsidianSurface = Color(0xFF12181C)
-val ObsidianSurfaceHigh = Color(0xFF1E2A30)
-val ObsidianSurfaceHighest = Color(0xFF233037)
-val ObsidianOutline = Color(0xFF2A3942)
-val ObsidianDivider = Color(0xFF1F272B)
-val ObsidianSectionGap = Color(0xFF070B0E)
-val ObsidianTextPrimary = Color(0xFFE9EDEF)
-val ObsidianTextSecondary = Color(0xFF8D9AA3)
+// Digital Chat Next-Gen Dark Palette — Obsidian Slate + Luminous Mint-Emerald + Aurora Teal
+val ObsidianBg = Color(0xFF070B0E)
+val ObsidianSurface = Color(0xFF0D1419)
+val ObsidianSurfaceHigh = Color(0xFF142028)
+val ObsidianSurfaceHighest = Color(0xFF1B2B35)
+val ObsidianOutline = Color(0xFF283B47)
+val ObsidianDivider = Color(0xFF18242C)
+val ObsidianSectionGap = Color(0xFF040709)
+val ObsidianTextPrimary = Color(0xFFF0F6F9)
+val ObsidianTextSecondary = Color(0xFF8CA0AE)
 
-val SignalEmerald = Color(0xFF21C063)
-val SignalEmeraldBright = Color(0xFF21C063)
-val SignalEmeraldDark = Color(0xFF1DAA61)
-val SignalEmeraldContainer = Color(0xFF103529)
-val SignalEmeraldOnContainer = Color(0xFF21C063)
-val SignalTealSecondary = Color(0xFF53BDEB) // Iconic WhatsApp read-receipt blue
-val SignalAmber = Color(0xFFF5B749)
-val SignalCoralDanger = Color(0xFFEA4335)
-val SignalCoralContainer = Color(0xFF471C22)
+val SignalEmerald = Color(0xFF18D67E)
+val SignalEmeraldBright = Color(0xFF2BE893)
+val SignalEmeraldDark = Color(0xFF0FB86A)
+val SignalEmeraldContainer = Color(0xFF0C3626)
+val SignalEmeraldOnContainer = Color(0xFF5CF0AE)
+val SignalTealSecondary = Color(0xFF38BDF8) // Crisp aurora cyan for links/read ticks
+val SignalVioletAccent = Color(0xFF8B5CF6)  // Smart AI accent glow
+val SignalAmber = Color(0xFFFBBF24)
+val SignalCoralDanger = Color(0xFFF43F5E)
+val SignalCoralContainer = Color(0xFF431320)
 
-val SentBubbleDark = Color(0xFF114D39)
-val ReceivedBubbleDark = Color(0xFF1C2A32)
-val ChatWallpaperDark = Color(0xFF0A0F13)
-val ChatWallpaperDoodleDark = Color(0xFF202D35)
+val SentBubbleDark = Color(0xFF0E4A36)
+val ReceivedBubbleDark = Color(0xFF142028)
+val ChatWallpaperDark = Color(0xFF060A0D)
+val ChatWallpaperBottomDark = Color(0xFF0B1419)
+val ChatWallpaperDoodleDark = Color(0xFF1D313B)
 
-// Official WhatsApp Android (2024/2025 Material 3) Light Palette
-val AlabasterBg = Color(0xFFFFFFFF)
+// Digital Chat Next-Gen Light Palette — Pearl Alabaster + Crisp Sage + Deep Jade
+val AlabasterBg = Color(0xFFF6F8F7)
 val AlabasterSurface = Color(0xFFFFFFFF)
-val AlabasterSurfaceHigh = Color(0xFFF6F5F3)
-val AlabasterSurfaceHighest = Color(0xFFE9EDEF)
-val AlabasterOutline = Color(0xFFD1D7DB)
-val AlabasterDivider = Color(0xFFE9EDEF)
-val AlabasterSectionGap = Color(0xFFF4F5F6)
-val AlabasterTextPrimary = Color(0xFF111B21)
-val AlabasterTextSecondary = Color(0xFF667781)
+val AlabasterSurfaceHigh = Color(0xFFEDF2F0)
+val AlabasterSurfaceHighest = Color(0xFFE0E8E5)
+val AlabasterOutline = Color(0xFFC7D3CF)
+val AlabasterDivider = Color(0xFFE4ECE9)
+val AlabasterSectionGap = Color(0xFFEEF3F1)
+val AlabasterTextPrimary = Color(0xFF0D1B1E)
+val AlabasterTextSecondary = Color(0xFF52666B)
 
-val ForestEmerald = Color(0xFF1DAA61)
-val ForestEmeraldContainer = Color(0xFFD8FDD2)
-val ForestEmeraldOnContainer = Color(0xFF0A5233)
+val ForestEmerald = Color(0xFF059669)
+val ForestEmeraldContainer = Color(0xFFD1FAE5)
+val ForestEmeraldOnContainer = Color(0xFF064E3B)
 
-val SentBubbleLight = Color(0xFFD9FDD3)
+val SentBubbleLight = Color(0xFFD1FADF)
 val ReceivedBubbleLight = Color(0xFFFFFFFF)
-val ChatWallpaperLight = Color(0xFFEFEAE2)
-val ChatWallpaperDoodleLight = Color(0xFFD6CEC2)
+val ChatWallpaperLight = Color(0xFFEAEFE9)
+val ChatWallpaperBottomLight = Color(0xFFE0EAE5)
+val ChatWallpaperDoodleLight = Color(0xFFBCCEC7)
 
-val ReadReceiptBlue = Color(0xFF53BDEB)
+val ReadReceiptBlue = Color(0xFF38BDF8)
 
-// Curated Solid Avatar Palette (Official WhatsApp tones)
+// Curated Rich Gradient Avatar Palette
 val AvatarColors = listOf(
-    "#1DAA61",
-    "#008069",
-    "#128C7E",
+    "#059669",
+    "#0D9488",
     "#0284C7",
-    "#6366F1",
-    "#A855F7",
+    "#4F46E5",
+    "#7C3AED",
+    "#DB2777",
     "#E11D48",
     "#D97706"
 )
 
 // Status Card Preset Backgrounds
 val StatusBgPresets = listOf(
-    "#134D37",
-    "#008069",
-    "#1B2B4B",
-    "#3B1F47",
-    "#5B2333",
-    "#2C2517"
+    "#0B3D2E",
+    "#0C4A6E",
+    "#312E81",
+    "#4C1D95",
+    "#701A3C",
+    "#3F2A14"
 )

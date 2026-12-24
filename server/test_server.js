@@ -541,6 +541,30 @@ async function runTests() {
     assert.ok(reportsRes.data.items.some((r) => r.targetType === "appeal" && r.targetId === charlieUid));
     await req("DELETE", `/api/admin/users/${charlieUid}`, { token: ownerToken });
 
+    // 7o. @ai mention extraction + server-side group auto-reply (even without GEMINI_API_KEY, responds gracefully)
+    const { extractAiMentionQuery } = require("./lib/aiRoutes");
+    assert.strictEqual(extractAiMentionQuery("@ai ما هي عاصمة مصر؟"), "ما هي عاصمة مصر؟");
+    assert.strictEqual(extractAiMentionQuery("يا شباب اسألوا @ai عن الموعد"), "يا شباب اسألوا عن الموعد");
+    assert.strictEqual(extractAiMentionQuery("@ذكاء"), "");
+    assert.strictEqual(extractAiMentionQuery("email@gmail.com"), null);
+    assert.strictEqual(extractAiMentionQuery("hello @airline"), null);
+
+    const mentionRes = await req("POST", `/api/conversations/${convId}/messages`, {
+      token: aliceToken,
+      body: { body: "يا شباب @ai ساعدنا نختار اسم جروب", kind: "text" },
+    });
+    assert.strictEqual(mentionRes.status, 201);
+    let aiReplied = false;
+    for (let attempt = 0; attempt < 15; attempt++) {
+      await new Promise((r) => setTimeout(r, 80));
+      const mList = await req("GET", `/api/conversations/${convId}/messages`, { token: aliceToken });
+      if (mList.data.items && mList.data.items.some((m) => m.senderUid === "ai" && m.body.includes("Gemini AI"))) {
+        aiReplied = true;
+        break;
+      }
+    }
+    assert.strictEqual(aiReplied, true, "Expected server-side AI reply in conversation after @ai mention");
+
     // 8. Logout revokes session token
     const logoutRes = await req("POST", "/api/auth/logout", { token: aliceToken });
     assert.strictEqual(logoutRes.status, 200);

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -119,8 +120,9 @@ fun CallsTab(
         // Modern elevated "Create call link" hero card
         item(key = "create_call_link") {
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(0.8.dp, extras.glassStroke),
                 tonalElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -302,6 +304,14 @@ fun CallsTab(
                             log.statusLabel.contains("reject", ignoreCase = true) ||
                             log.statusLabel.contains("فائت", ignoreCase = true)
                         val isIncoming = log.direction.equals("incoming", ignoreCase = true)
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(0.6.dp, extras.glassStroke),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 3.dp)
+                        ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -309,7 +319,7 @@ fun CallsTab(
                                     onClick = { onStartLiveCall(log.peerName, log.callType, "", log.peerUid) },
                                     onLongClick = { selectedLogForActions = log }
                                 )
-                                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                                .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             InitialsAvatar(
@@ -356,7 +366,7 @@ fun CallsTab(
                                 )
                             }
                         }
-                        WhatsAppHairlineDivider(startIndent = 79.dp)
+                        }
                     }
                 }
             }

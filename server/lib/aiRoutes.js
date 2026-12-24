@@ -1,9 +1,10 @@
 "use strict";
 
-const { cleanString } = require("./security");
+const { cleanString, newId } = require("./security");
 
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 const DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_FALLBACK_MODEL = "gemini-2.5-flash";
 const DEFAULT_IMAGE_MODEL = "gemini-nano-banana-2.1";
 const ALLOWED_THINKING_LEVELS = new Set(["minimal", "low", "medium", "high"]);
 
@@ -34,6 +35,10 @@ function getTextModel() {
   return String(process.env.GEMINI_TEXT_MODEL || DEFAULT_TEXT_MODEL).trim() || DEFAULT_TEXT_MODEL;
 }
 
+function getFallbackTextModel() {
+  return String(process.env.GEMINI_FALLBACK_MODEL || DEFAULT_FALLBACK_MODEL).trim() || DEFAULT_FALLBACK_MODEL;
+}
+
 function getImageModel() {
   return String(process.env.GEMINI_IMAGE_MODEL || DEFAULT_IMAGE_MODEL).trim() || DEFAULT_IMAGE_MODEL;
 }
@@ -41,6 +46,19 @@ function getImageModel() {
 function useInteractionsApi() {
   const flag = String(process.env.GEMINI_USE_INTERACTIONS || "true").trim().toLowerCase();
   return flag !== "false" && flag !== "0" && flag !== "no";
+}
+
+const AI_MENTION_RE = /(?:^|[\s,،.:;!?()\[\]{}"'«»])@(ai|gemini|ذكاء|جيميني|مساعد)(?=$|[\s,،.:;!?()\[\]{}"'«»])/iu;
+
+function extractAiMentionQuery(rawText) {
+  const text = String(rawText || "").trim();
+  if (!text) return null;
+  if (!AI_MENTION_RE.test(text)) return null;
+  const cleaned = text
+    .replace(/(?:^|(?<=[\s,،.:;!?()\[\]{}"'«»]))@(?:ai|gemini|ذكاء|جيميني|مساعد)(?=$|[\s,،.:;!?()\[\]{}"'«»])/giu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned;
 }
 
 function normalizeThinkingLevel(raw) {
@@ -253,20 +271,31 @@ async function runTextTask({
         ]
       : fullText;
 
-    const data = await callGeminiInteraction({
-      model,
-      input,
-      systemInstruction,
-      previousInteractionId,
-      thinkingLevel,
-      store,
-    });
-    return {
-      text: extractTextFromInteraction(data),
-      interactionId: typeof data.id === "string" ? data.id : "",
-      model,
-      apiMode: "interactions-v1beta",
-    };
+    try {
+      const data = await callGeminiInteraction({
+        model,
+        input,
+        systemInstruction,
+        previousInteractionId,
+        thinkingLevel,
+        store,
+      });
+      const text = extractTextFromInteraction(data);
+      if (text) {
+        return {
+          text,
+          interactionId: typeof data.id === "string" ? data.id : "",
+          model,
+          apiMode: "interactions-v1beta",
+        };
+      }
+    } catch (err) {
+      const status = Number(err && err.status);
+      if (status === 401 || status === 403 || status === 503) {
+        throw err;
+      }
+      // Fall through to generateContent fallback model when interactions endpoint or preview model is unavailable
+    }
   }
 
   const parts = [];
@@ -274,17 +303,174 @@ async function runTextTask({
     parts.push({ inlineData: { mimeType: imageMime, data: imageBase64 } });
   }
   parts.push({ text: fullText || "Analyze this image clearly and concisely." });
-  const data = await callGeminiGenerateContent({
-    model,
-    contents: [{ role: "user", parts }],
-    systemInstruction,
-  });
-  return {
-    text: extractTextFromCandidates(data),
-    interactionId: "",
-    model,
-    apiMode: "generateContent-v1beta",
+  const primaryGcModel = useInteractionsApi() ? getFallbackTextModel() : model;
+  try {
+    const data = await callGeminiGenerateContent({
+      model: primaryGcModel,
+      contents: [{ role: "user", parts }],
+      systemInstruction,
+    });
+    return {
+      text: extractTextFromCandidates(data),
+      interactionId: "",
+      model: primaryGcModel,
+      apiMode: "generateContent-v1beta",
+    };
+  } catch (err) {
+    const fallbackModel = getFallbackTextModel();
+    const status = Number(err && err.status);
+    if (primaryGcModel !== fallbackModel && status !== 401 && status !== 403 && status !== 503) {
+      const data = await callGeminiGenerateContent({
+        model: fallbackModel,
+        contents: [{ role: "user", parts }],
+        systemInstruction,
+      });
+      return {
+        text: extractTextFromCandidates(data),
+        interactionId: "",
+        model: fallbackModel,
+        apiMode: "generateContent-fallback-v1beta",
+      };
+    }
+    throw err;
+  }
+}
+
+async function handleGroupAiMentionIfNeeded({ store, convId, triggerMsg }) {
+  if (!store || !convId || !triggerMsg) return false;
+  if (triggerMsg.kind !== "text") return false;
+  if (triggerMsg.senderUid === "ai" || triggerMsg.senderUid === "system") return false;
+
+  const query = extractAiMentionQuery(triggerMsg.body);
+  if (query === null) return false;
+
+  const conv = store.findById("conversations", convId);
+  if (!conv) return false;
+
+  if (!checkRateLimit(`mention:${triggerMsg.senderUid || "anon"}`)) {
+    return false;
+  }
+
+  const isArabic = /[\u0600-\u06FF]/.test(triggerMsg.body || "");
+  const recentMessages = store
+    .filter(
+      "messages",
+      (m) =>
+        m.conversationId === convId &&
+        !m.deletedForAll &&
+        m.id !== triggerMsg.id &&
+        m.senderUid !== "system" &&
+        m.kind === "text" &&
+        m.body
+    )
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+    .slice(-8);
+
+  const contextSnippet = recentMessages
+    .map((m) => `${m.senderName || "User"}: ${String(m.body || "").slice(0, 180)}`)
+    .join("\n");
+
+  const prompt =
+    query ||
+    (isArabic
+      ? "تمت الإشارة إليك في هذه المحادثة. أجب باختصار وبشكل مفيد بناءً على سياق الرسائل الأخيرة، أو رحّب واسأل كيف يمكنك المساعدة إذا لم يكن هناك سؤال محدد."
+      : "You were mentioned in this conversation. Reply helpfully and concisely based on the recent messages, or greet and ask how you can help.");
+
+  let replyText = "";
+  try {
+    const result = await runTextTask({
+      prompt,
+      contextSnippet,
+      thinkingLevel: "minimal",
+      store: false,
+      systemInstruction:
+        conv.conversationType === "direct"
+          ? "You are Digital Chat AI assisting inside a private chat. Reply clearly, naturally, and concisely in the user's language (Arabic when asked in Arabic, English when asked in English)."
+          : "You are Digital Chat AI assisting inside a group chat. Reply clearly, naturally, and concisely in the user's language (Arabic when asked in Arabic, English when asked in English).",
+    });
+    replyText = (result && result.text ? String(result.text).trim() : "") ||
+      (isArabic
+        ? "لم أتمكن من صياغة رد الآن، جرّب إعادة صياغة سؤالك بعد قليل."
+        : "I couldn't generate a reply right now. Please try rephrasing your question.");
+  } catch (err) {
+    const status = Number(err && err.status);
+    if (!isGeminiConfigured() || status === 503) {
+      replyText = isArabic
+        ? "⚠️ ميزة المساعد الذكي قيد التفعيل حالياً. يرجى تفعيل الخدمة من إعدادات الخادم ثم المحاولة مجدداً."
+        : "⚠️ AI assistant is not enabled yet. Please configure the server key and try again.";
+    } else if (status === 429) {
+      replyText = isArabic
+        ? "⏳ وصل المساعد الذكي لحد الطلبات المؤقت. حاول مجدداً بعد دقيقة."
+        : "⏳ AI assistant is temporarily busy. Please try again in a minute.";
+    } else {
+      replyText = isArabic
+        ? "⚠️ تعذّر على المساعد الذكي الرد في هذه اللحظة، حاول مرة أخرى بعد قليل."
+        : "⚠️ AI assistant couldn't reply right now. Please try again shortly.";
+    }
+  }
+
+  const latestConv = store.findById("conversations", convId);
+  if (!latestConv) return false;
+
+  const now = Date.now();
+  const formattedBody = `✨ Gemini AI:\n${replyText}`.slice(0, 4000);
+  const aiMsg = {
+    id: newId("msg"),
+    clientMessageId: `ai_reply_${triggerMsg.id}`,
+    conversationId: convId,
+    senderUid: "ai",
+    senderName: "Gemini AI",
+    memberUids: latestConv.memberUids,
+    body: formattedBody,
+    kind: "text",
+    mediaUri: "",
+    mediaId: "",
+    mediaMime: "",
+    mediaName: "",
+    mediaSize: 0,
+    voiceDurationMs: 0,
+    viewOnce: false,
+    viewOnceOpenedBy: {},
+    forwarded: false,
+    replyToMessageId: triggerMsg.id,
+    replyToPreview: String(triggerMsg.body || "").slice(0, 140),
+    deliveryState: "delivered",
+    readBy: { ai: now },
+    starredBy: [],
+    keptBy: [],
+    editedFlag: false,
+    deletedForAll: false,
+    pinnedFlag: false,
+    expiresAtMillis: 0,
+    reactions: {},
+    pollQuestion: "",
+    pollOptions: [],
+    pollAllowMultiple: false,
+    pollAnonymous: false,
+    pollExpiresAt: 0,
+    pollVoterMap: {},
+    createdAt: now,
+    updatedAt: now,
   };
+
+  await store.insert("messages", aiMsg);
+  await store.replace("conversations", convId, (prev) => {
+    const nextUnread = { ...(prev.unreadByUid || {}) };
+    for (const mUid of prev.memberUids || []) {
+      nextUnread[mUid] = Number(nextUnread[mUid] || 0) + 1;
+    }
+    return {
+      ...prev,
+      lastMessageText: formattedBody.slice(0, 120),
+      lastMessageSenderUid: "ai",
+      lastMessageKind: "text",
+      unreadByUid: nextUnread,
+      updatedAt: now,
+    };
+  });
+  store.notify("messages", { conversationId: convId, targetUids: latestConv.memberUids });
+  store.notify("conversations", { targetUids: latestConv.memberUids });
+  return true;
 }
 
 async function handleAiRoutes({ req, res, pathname, readJson, sendJson, authCtx }) {
@@ -516,7 +702,10 @@ async function handleAiRoutes({ req, res, pathname, readJson, sendJson, authCtx 
 
 module.exports = {
   handleAiRoutes,
+  handleGroupAiMentionIfNeeded,
+  extractAiMentionQuery,
   isGeminiConfigured,
   getTextModel,
+  getFallbackTextModel,
   getImageModel,
 };

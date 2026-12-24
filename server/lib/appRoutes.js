@@ -5,6 +5,7 @@ const { sendInviteEmail } = require("./brevo");
 const { mintLiveKitToken, sanitizeRoomName } = require("./livekit");
 const { ensurePublicProfile, isUserAdmin, isUserOwner } = require("./authRoutes");
 const { buildInviteUrl, extractInviteCode } = require("./inviteLinks");
+const { handleGroupAiMentionIfNeeded } = require("./aiRoutes");
 
 function computeUnreadForViewer(conv, viewerUid) {
   if (!conv) return 0;
@@ -419,7 +420,7 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
       }
     }
 
-    const kind = ["text", "poll", "image", "video", "audio", "voice", "document", "location", "contact", "system"].includes(body.kind)
+    const kind = ["text", "poll", "image", "video", "audio", "voice", "document", "location", "contact", "sticker", "system"].includes(body.kind)
       ? body.kind
       : "text";
     const textBody = cleanString(kind === "poll" ? body.pollQuestion : body.body, 4000, "");
@@ -529,6 +530,13 @@ async function handleAppRoutes({ store, req, res, pathname, readJson, sendJson, 
     });
     store.notify("messages", { conversationId: convId, targetUids: conv.memberUids });
     store.notify("conversations", { targetUids: conv.memberUids });
+    if (msg.kind === "text" && msg.body) {
+      setImmediate(() => {
+        handleGroupAiMentionIfNeeded({ store, convId, triggerMsg: msg }).catch((err) => {
+          console.error("[AI mention] Failed:", err && err.message ? err.message : err);
+        });
+      });
+    }
     return sendJson(res, 201, { item: sanitizeMessageForViewer(msg, uid) });
   }
 

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -143,14 +145,16 @@ fun ChatsTab(
     val extras = DarkChatThemeDefaults.colors
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Sleek 44dp WhatsApp pill search bar (single search icon + server explore trigger)
+        // Next-gen frosted pill search bar
         Surface(
-            shape = RoundedCornerShape(999.dp),
+            shape = RoundedCornerShape(22.dp),
             color = extras.searchPill,
+            border = BorderStroke(0.8.dp, extras.glassStroke),
+            shadowElevation = 1.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                .height(44.dp)
+                .height(48.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -320,72 +324,106 @@ fun ChatsTab(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 104.dp)
                 ) {
-                    // Locked Chats Folder Row
+                    // Locked Chats Folder Card Row
                     if (countLocked > 0 && searchQuery.isBlank()) {
                         item(key = "locked_chats_banner") {
-                            Row(
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(0.6.dp, extras.glassStroke),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
                                     .clickable { onOpenLockedFolder() }
-                                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                                    .testTag("locked_chats_folder_row"),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .testTag("locked_chats_folder_row")
                             ) {
-                                Icon(
-                                    Icons.Outlined.Lock,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(Modifier.width(20.dp))
-                                Text(
-                                    text = if (strings.filterAll == "الكل") "المحادثات المقفلة" else "Locked Chats",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = countLocked.toString(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Outlined.Lock,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(14.dp))
+                                    Text(
+                                        text = if (strings.filterAll == "الكل") "المحادثات المقفلة" else "Locked Chats",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                                        Text(
+                                            text = countLocked.toString(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // Authentic WhatsApp Archived banner row
+                    // Archived Folder Card Row
                     if (countArchived > 0 && searchQuery.isBlank()) {
                         item(key = "archived_banner") {
-                            Row(
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(0.6.dp, extras.glassStroke),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
                                     .clickable {
                                         activeFilter = if (activeFilter == ChatFilter.ARCHIVED) ChatFilter.ALL else ChatFilter.ARCHIVED
                                     }
-                                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    Icons.Outlined.Archive,
-                                    contentDescription = null,
-                                    tint = if (activeFilter == ChatFilter.ARCHIVED) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(Modifier.width(20.dp))
-                                Text(
-                                    text = if (activeFilter == ChatFilter.ARCHIVED) "${strings.filterArchived} (← ${strings.filterAll})" else strings.filterArchived,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = countArchived.toString(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (activeFilter == ChatFilter.ARCHIVED) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Outlined.Archive,
+                                                contentDescription = null,
+                                                tint = if (activeFilter == ChatFilter.ARCHIVED) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(14.dp))
+                                    Text(
+                                        text = if (activeFilter == ChatFilter.ARCHIVED) "${strings.filterArchived} (← ${strings.filterAll})" else strings.filterArchived,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = countArchived.toString(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
@@ -653,12 +691,19 @@ private fun ConversationRow(
     val rowContext = LocalContext.current
     val rowStrings = LocalStrings.current
     val sentByMe = conversation.lastMessageSenderUid == currentUserId && conversation.lastMessageText.isNotBlank()
+    val isAiLast = conversation.lastMessageSenderUid == "ai" || conversation.lastMessageText.trimStart().startsWith("✨ Gemini AI:")
+    val isSystemLast = conversation.lastMessageSenderUid == "system" || conversation.lastMessageKind == "system"
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .background(
+                color = if (conversation.pinnedFlag) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent,
+                shape = RoundedCornerShape(18.dp)
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
             .testTag("conversation_row_${conversation.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -672,7 +717,7 @@ private fun ConversationRow(
                 colorHex = conversation.avatarColorHex,
                 size = 54.dp,
                 onlineDot = isPeerOnline,
-                ringColor = if (hasUnviewedStatus) Color(0xFF25D366) else null
+                ringColor = if (hasUnviewedStatus) extras.onlineDot else null
             )
         }
         Spacer(Modifier.width(13.dp))
@@ -695,7 +740,7 @@ private fun ConversationRow(
                     Text(
                         text = conversation.title,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -704,7 +749,7 @@ private fun ConversationRow(
                     text = formatTimestamp(conversation.updatedAt),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (conversation.unreadCount > 0) extras.unreadBadge else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (conversation.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal
+                    fontWeight = if (conversation.unreadCount > 0) FontWeight.Bold else FontWeight.Normal
                 )
             }
             Spacer(Modifier.height(3.dp))
@@ -717,12 +762,20 @@ private fun ConversationRow(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (sentByMe) {
+                    if (sentByMe && !isSystemLast) {
                         Icon(
                             imageVector = Icons.Rounded.DoneAll,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = extras.readTickBlue.copy(alpha = 0.78f),
                             modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    } else if (isAiLast) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = extras.auroraAccent,
+                            modifier = Modifier.size(15.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                     }
@@ -755,10 +808,20 @@ private fun ConversationRow(
                             overflow = TextOverflow.Ellipsis
                         )
                     } else {
+                        val previewText = when {
+                            conversation.lastMessageKind == "sticker" -> if (rowStrings.filterAll == "الكل") "ملصق" else "Sticker"
+                            isAiLast -> conversation.lastMessageText.removePrefix("✨ Gemini AI:").trim()
+                            else -> conversation.lastMessageText.ifBlank { conversation.description.ifBlank { appName } }
+                        }
                         Text(
-                            text = conversation.lastMessageText.ifBlank { conversation.description.ifBlank { appName } },
+                            text = previewText,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = when {
+                                isAiLast -> extras.auroraAccent
+                                isSystemLast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            fontWeight = if (conversation.unreadCount > 0) FontWeight.Medium else FontWeight.Normal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

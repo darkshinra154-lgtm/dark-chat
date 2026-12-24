@@ -222,7 +222,7 @@ class LiveKitCallManager(private val context: Context) {
             runCatching { r.localParticipant.setMicrophoneEnabled(target) }
                 .onFailure { err ->
                     Log.w(TAG, "toggleMicrophone failed: ${err.message}")
-                    _state.value = _state.value.copy(errorMessage = err.localizedMessage)
+                    _state.value = _state.value.copy(errorMessage = friendlyUserErrorMessage(err, true))
                 }
             syncParticipants(r)
         }
@@ -245,7 +245,7 @@ class LiveKitCallManager(private val context: Context) {
             runCatching { r.localParticipant.setCameraEnabled(target) }
                 .onFailure { err ->
                     Log.w(TAG, "toggleCamera failed: ${err.message}")
-                    _state.value = _state.value.copy(errorMessage = err.localizedMessage)
+                    _state.value = _state.value.copy(errorMessage = friendlyUserErrorMessage(err, true))
                 }
             syncParticipants(r)
         }

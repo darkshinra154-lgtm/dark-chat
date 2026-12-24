@@ -1049,7 +1049,7 @@ class DarkChatViewModel(
     fun togglePinChannelPost(channelId: String, postId: String, pinned: Boolean) {
         viewModelScope.launch {
             groupMediaRepo.togglePinChannelPost(channelId, postId, pinned)
-                .onFailure { _toastMessage.tryEmit(it.localizedMessage ?: "Pin failed") }
+                .onFailure { _toastMessage.tryEmit(com.example.core.friendlyUserErrorMessage(it, true)) }
         }
     }
 
