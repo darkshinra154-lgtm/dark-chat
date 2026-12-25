@@ -117,13 +117,13 @@ fun InitialsAvatar(
                     if (ringColor != null) {
                         Modifier
                             .clip(shape)
-                            .border(2.2.dp, ringColor, shape)
-                            .padding(3.2.dp)
+                            .border(2.dp, ringColor, shape)
+                            .padding(3.dp)
                             .clip(shape)
                     } else {
                         Modifier
                             .clip(shape)
-                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), shape)
+                            .border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
                     }
                 )
                 .background(Brush.linearGradient(listOf(highlight, bgColor, deep))),
@@ -132,7 +132,7 @@ fun InitialsAvatar(
             Text(
                 text = initials,
                 color = Color.White,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = (size.value * 0.35f).sp,
                 maxLines = 1
             )
@@ -140,17 +140,17 @@ fun InitialsAvatar(
         if (onlineDot && !showAddBadge) {
             Box(
                 modifier = Modifier
-                    .size((size * 0.27f).coerceIn(10.dp, 14.dp))
+                    .size((size * 0.26f).coerceIn(10.dp, 13.dp))
                     .align(Alignment.BottomEnd)
                     .clip(CircleShape)
                     .background(DarkChatThemeDefaults.colors.onlineDot)
-                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+                    .border(1.8.dp, MaterialTheme.colorScheme.background, CircleShape)
             )
         }
         if (showAddBadge) {
             Box(
                 modifier = Modifier
-                    .size((size * 0.39f).coerceIn(18.dp, 24.dp))
+                    .size((size * 0.38f).coerceIn(18.dp, 22.dp))
                     .align(Alignment.BottomEnd)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
@@ -187,7 +187,7 @@ fun WhatsAppHairlineDivider(
  * Subtle tonal spacer band separating grouped sections.
  */
 @Composable
-fun WhatsAppSectionGap(height: Dp = 10.dp) {
+fun WhatsAppSectionGap(height: Dp = 8.dp) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -197,15 +197,15 @@ fun WhatsAppSectionGap(height: Dp = 10.dp) {
 }
 
 /**
- * Sleek modern speech bubble shape with smooth bezier tail and refined organic radius
- * (fully RTL & LTR aware).
+ * Authentic modern WhatsApp speech bubble shape with crisp rounded corners
+ * and smooth bezier tail (fully RTL & LTR aware).
  */
 class WhatsAppBubbleShape(
     private val isMine: Boolean,
     private val showTail: Boolean,
-    private val cornerRadius: Dp = 20.dp,
-    private val tailWidth: Dp = 8.dp,
-    private val tailHeight: Dp = 12.dp
+    private val cornerRadius: Dp = 15.dp,
+    private val tailWidth: Dp = 7.dp,
+    private val tailHeight: Dp = 10.dp
 ) : Shape {
     override fun createOutline(
         size: Size,
@@ -213,7 +213,7 @@ class WhatsAppBubbleShape(
         density: Density
     ): Outline {
         val r = with(density) { cornerRadius.toPx() }.coerceAtMost(minOf(size.width, size.height) / 2f)
-        val innerR = with(density) { 8.dp.toPx() }.coerceAtMost(r)
+        val innerR = with(density) { 5.dp.toPx() }.coerceAtMost(r)
         val tw = if (showTail) with(density) { tailWidth.toPx() } else 0f
         val th = with(density) { tailHeight.toPx() }.coerceAtMost(size.height * 0.44f)
         val isRtl = layoutDirection == LayoutDirection.Rtl

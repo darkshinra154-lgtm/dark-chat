@@ -77,8 +77,8 @@ fun OverviewScreen(
         // Executive welcome banner
         item {
             Card(
-                shape = RoundedCornerShape(26.dp),
-                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f)),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
                 Column(
@@ -87,7 +87,7 @@ fun OverviewScreen(
                         .background(
                             Brush.linearGradient(
                                 listOf(
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                                     MaterialTheme.colorScheme.surfaceContainerLow
                                 )
                             )
@@ -99,7 +99,7 @@ fun OverviewScreen(
                         Text(
                             text = "لوحة تحكم المالك",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         Spacer(Modifier.height(2.dp))
@@ -124,7 +124,7 @@ fun OverviewScreen(
                     ) {
                         Button(
                             onClick = onOpenBroadcast,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(999.dp),
                             modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))

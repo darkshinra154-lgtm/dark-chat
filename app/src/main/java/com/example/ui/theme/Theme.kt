@@ -59,12 +59,12 @@ val LocalDarkChatColors = staticCompositionLocalOf {
         chatCanvasTop = ChatWallpaperDark,
         chatCanvasBottom = ChatWallpaperBottomDark,
         wallpaperDoodle = ChatWallpaperDoodleDark,
-        topBarContainer = ObsidianSurface,
+        topBarContainer = ObsidianBg,
         divider = ObsidianDivider,
         sectionGap = ObsidianSectionGap,
         searchPill = ObsidianSurfaceHigh,
-        viewedRing = Color(0xFF4F6472),
-        glassStroke = Color.White.copy(alpha = 0.08f),
+        viewedRing = Color(0xFF5A6A73),
+        glassStroke = Color.White.copy(alpha = 0.06f),
         auroraAccent = SignalVioletAccent
     )
 }
@@ -76,8 +76,8 @@ private val DigitalChatDarkColorScheme = darkColorScheme(
     onPrimaryContainer = SignalEmeraldOnContainer,
     secondary = SignalTealSecondary,
     onSecondary = Color(0xFF031F2D),
-    secondaryContainer = Color(0xFF0D3145),
-    onSecondaryContainer = Color(0xFFBAE6FD),
+    secondaryContainer = Color(0xFF103142),
+    onSecondaryContainer = Color(0xFFC2ECFD),
     tertiary = SignalVioletAccent,
     onTertiary = Color.White,
     background = ObsidianBg,
@@ -86,17 +86,17 @@ private val DigitalChatDarkColorScheme = darkColorScheme(
     onSurface = ObsidianTextPrimary,
     surfaceVariant = ObsidianSurfaceHigh,
     onSurfaceVariant = ObsidianTextSecondary,
-    surfaceContainerLowest = Color(0xFF040709),
-    surfaceContainerLow = ObsidianSurface,
+    surfaceContainerLowest = Color(0xFF070E12),
+    surfaceContainerLow = Color(0xFF111B21),
     surfaceContainer = ObsidianSurfaceHigh,
     surfaceContainerHigh = ObsidianSurfaceHighest,
-    surfaceContainerHighest = Color(0xFF233540),
+    surfaceContainerHighest = Color(0xFF2A3942),
     outline = ObsidianOutline,
     outlineVariant = ObsidianDivider,
     error = SignalCoralDanger,
     onError = Color.White,
     errorContainer = SignalCoralContainer,
-    onErrorContainer = Color(0xFFFFCFD8)
+    onErrorContainer = Color(0xFFFFD6D2)
 )
 
 private val DigitalChatLightColorScheme = lightColorScheme(
@@ -104,11 +104,11 @@ private val DigitalChatLightColorScheme = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = ForestEmeraldContainer,
     onPrimaryContainer = ForestEmeraldOnContainer,
-    secondary = Color(0xFF0284C7),
+    secondary = Color(0xFF027EB5),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE0F2FE),
-    onSecondaryContainer = Color(0xFF0C4A6E),
-    tertiary = Color(0xFF7C3AED),
+    secondaryContainer = Color(0xFFE0F4FD),
+    onSecondaryContainer = Color(0xFF09425F),
+    tertiary = Color(0xFF6B4EFF),
     onTertiary = Color.White,
     background = AlabasterBg,
     onBackground = AlabasterTextPrimary,
@@ -117,16 +117,16 @@ private val DigitalChatLightColorScheme = lightColorScheme(
     surfaceVariant = AlabasterSurfaceHigh,
     onSurfaceVariant = AlabasterTextSecondary,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF3F7F5),
+    surfaceContainerLow = Color(0xFFF7F8FA),
     surfaceContainer = AlabasterSurfaceHigh,
     surfaceContainerHigh = AlabasterSurfaceHighest,
-    surfaceContainerHighest = Color(0xFFD2DFDB),
+    surfaceContainerHighest = Color(0xFFD9E0E5),
     outline = AlabasterOutline,
     outlineVariant = AlabasterDivider,
-    error = Color(0xFFE11D48),
+    error = Color(0xFFDC2626),
     onError = Color.White,
-    errorContainer = Color(0xFFFFE4E6),
-    onErrorContainer = Color(0xFF4C0519)
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF7F1D1D)
 )
 
 val DarkChatShapes = Shapes(

@@ -72,6 +72,23 @@ android {
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
+  ignoreList.addAll(
+    listOf(
+      "ADMIN_.*",
+      "ALLOWED_ORIGINS",
+      "BREVO_.*",
+      "DATA_DIR",
+      "GEMINI_.*",
+      "HOST",
+      "LIVEKIT_.*",
+      "LOCAL_HOST",
+      "NGROK_.*",
+      "OTP_.*",
+      "OWNER_EMAIL",
+      "PUBLIC_BASE_URL",
+      "SESSION_PEPPER",
+    )
+  )
 }
 
 // Some unused dependencies are commented out below instead of being removed.

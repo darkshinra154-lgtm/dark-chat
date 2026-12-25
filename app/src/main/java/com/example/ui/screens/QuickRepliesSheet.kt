@@ -118,14 +118,14 @@ fun QuickRepliesSheet(
                     onValueChange = { newReply = it },
                     placeholder = { Text(if (isAr) "أضف رداً سريعاً جديداً..." else "Add a new quick reply...") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("quick_reply_input"),
                 )
                 Button(
                     enabled = newReply.isNotBlank(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(999.dp),
                     onClick = {
                         val cleaned = newReply.trim()
                         val updated = (listOf(cleaned) + replies).distinct().take(20)
@@ -133,7 +133,7 @@ fun QuickRepliesSheet(
                         scope.launch { repo.saveQuickReplies(updated) }
                     },
                     modifier = Modifier
-                        .height(52.dp)
+                        .height(48.dp)
                         .testTag("quick_reply_add_button"),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -152,7 +152,7 @@ fun QuickRepliesSheet(
             ) {
                 itemsIndexed(replies) { idx, snippet ->
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()

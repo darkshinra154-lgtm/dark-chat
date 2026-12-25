@@ -75,6 +75,10 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.PushPin
@@ -90,7 +94,9 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -100,6 +106,7 @@ import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -165,6 +172,7 @@ import com.example.core.SecurityUtils
 import com.example.data.ChatDraftStore
 import com.example.data.ChatEvent
 import com.example.data.ChatMessage
+import com.example.data.ChatThemePreset
 import com.example.data.Conversation
 import com.example.data.GroupMemberInfo
 import com.example.data.JoinRequest
@@ -172,10 +180,15 @@ import com.example.data.PublicProfile
 import com.example.data.TypingEntry
 import com.example.data.UiState
 import com.example.data.VoiceChatState
+import com.example.data.ChatNotificationPref
 import com.example.ui.PendingOutboxItem
+import com.example.ui.components.ChatExportDialog
+import com.example.ui.components.ChatNotificationsDialog
+import com.example.ui.components.ChatThemePickerDialog
 import com.example.ui.components.ErrorRetryPanel
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.LoadingStatePanel
+import com.example.ui.components.SharedMediaGalleryDialog
 import com.example.ui.components.StickerArtwork
 import com.example.ui.components.VoiceMessageBubble
 import com.example.ui.components.VoiceRecorderBar
@@ -183,6 +196,8 @@ import com.example.ui.components.WhatsAppBubbleShape
 import com.example.ui.components.WhatsAppHairlineDivider
 import com.example.ui.components.formatMessageText
 import com.example.ui.components.formatTimestamp
+import com.example.ui.components.parseHexColor
+import androidx.compose.ui.graphics.luminance
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.DarkChatThemeDefaults
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -248,7 +263,11 @@ fun ChatDetailScreen(
     onJoinVoiceChatRoom: (String) -> Unit = { onStartVoiceCall() },
     onSummarizeChat: suspend () -> Result<String> = { Result.failure(Exception("Unavailable")) },
     onOpenStickers: (() -> Unit)? = null,
-    enterIsSend: Boolean = false
+    enterIsSend: Boolean = false,
+    chatThemeKey: String = "classic",
+    onChangeChatTheme: (String) -> Unit = {},
+    chatNotificationPref: ChatNotificationPref = ChatNotificationPref(conversation.id),
+    onSaveChatNotificationPref: (ChatNotificationPref) -> Unit = {}
 ) {
     BackHandler { onBack() }
 
@@ -279,7 +298,21 @@ fun ChatDetailScreen(
     var showGroupInfoScreen by remember { mutableStateOf(false) }
     var showEventsSheet by remember { mutableStateOf(false) }
     var showQuickReplies by remember { mutableStateOf(false) }
+    var showChatThemeDialog by remember { mutableStateOf(false) }
+    var showMediaGalleryDialog by remember { mutableStateOf(false) }
+    var showNotificationsDialog by remember { mutableStateOf(false) }
+    var showExportChatDialog by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
+    val activeChatTheme = remember(chatThemeKey) { ChatThemePreset.byKey(chatThemeKey) }
+    val isDarkChatTheme = MaterialTheme.colorScheme.background.luminance() < 0.45f
+    val customSentBubble = remember(activeChatTheme, isDarkChatTheme) {
+        if (activeChatTheme.key == "classic") null
+        else parseHexColor(if (isDarkChatTheme) activeChatTheme.sentDarkHex else activeChatTheme.sentLightHex)
+    }
+    val customCanvasColor = remember(activeChatTheme, isDarkChatTheme) {
+        if (activeChatTheme.key == "classic") null
+        else parseHexColor(if (isDarkChatTheme) activeChatTheme.canvasDarkHex else activeChatTheme.canvasLightHex)
+    }
     var searchQuery by remember { mutableStateOf("") }
     var searchMatchPos by remember(searchQuery, showSearchBar) { mutableIntStateOf(0) }
     var showEmojiBar by remember { mutableStateOf(false) }
@@ -511,6 +544,14 @@ fun ChatDetailScreen(
                                         Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
                                         Text("${conversation.disappearingHours}h", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                     }
+                                    if (conversation.mutedFlag || chatNotificationPref.isMutedNow()) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.NotificationsOff,
+                                            contentDescription = if (isAr) "الإشعارات مكتومة" else "Muted",
+                                            modifier = Modifier.size(12.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -623,14 +664,43 @@ fun ChatDetailScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(if (isAr) "نسخ سجل الدردشة" else "Export / Copy chat") },
-                                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+                                    text = { Text(if (isAr) "تصدير المحادثة" else "Export chat") },
+                                    leadingIcon = { Icon(Icons.Outlined.Description, null) },
+                                    modifier = Modifier.testTag("chat_export_menu_item"),
                                     onClick = {
-                                        val exportText = allMessages.filter { !it.deletedForAll }
-                                            .joinToString("\n") { "[${formatTimestamp(it.createdAt)}] ${it.senderName}: ${it.body.ifBlank { it.pollQuestion }}" }
-                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cb.setPrimaryClip(ClipData.newPlainText(conversation.title, exportText))
-                                        Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
+                                        showExportChatDialog = true
+                                        showOverflowMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "إشعارات المحادثة والكتم" else "Notifications & mute") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (chatNotificationPref.isMutedNow()) Icons.Outlined.NotificationsOff else Icons.Outlined.NotificationsActive,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("chat_notifications_menu_item"),
+                                    onClick = {
+                                        showNotificationsDialog = true
+                                        showOverflowMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "الوسائط والروابط والمستندات" else "Media, links & docs") },
+                                    leadingIcon = { Icon(Icons.Outlined.PermMedia, null) },
+                                    modifier = Modifier.testTag("chat_media_gallery_menu_item"),
+                                    onClick = {
+                                        showMediaGalleryDialog = true
+                                        showOverflowMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "سمة المحادثة" else "Chat theme") },
+                                    leadingIcon = { Icon(Icons.Outlined.Palette, null, tint = MaterialTheme.colorScheme.primary) },
+                                    modifier = Modifier.testTag("chat_theme_menu_item"),
+                                    onClick = {
+                                        showChatThemeDialog = true
                                         showOverflowMenu = false
                                     }
                                 )
@@ -744,9 +814,11 @@ fun ChatDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .background(
-                    Brush.verticalGradient(
-                        colors = listOf(extras.chatCanvasTop, extras.chatCanvasBottom)
-                    )
+                    if (customCanvasColor != null) {
+                        Brush.verticalGradient(colors = listOf(customCanvasColor, customCanvasColor.copy(alpha = 0.94f)))
+                    } else {
+                        Brush.verticalGradient(colors = listOf(extras.chatCanvasTop, extras.chatCanvasBottom))
+                    }
                 )
         ) {
             // Subtle WhatsApp-style vector doodle wallpaper
@@ -1052,6 +1124,7 @@ fun ChatDetailScreen(
                                             isKept = currentUserId in msg.keptBy,
                                             isHighlighted = msg.id == highlightedMessageId,
                                             currentUserId = currentUserId,
+                                            sentBubbleOverride = customSentBubble,
                                             onVotePoll = { optIdx -> onVotePoll(msg, optIdx) },
                                             onOpenMedia = { viewingMediaMessage = msg },
                                             onDownloadMedia = onDownloadMedia,
@@ -1354,11 +1427,10 @@ fun ChatDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f),
-                            shape = RoundedCornerShape(28.dp),
-                            border = BorderStroke(0.8.dp, extras.glassStroke),
-                            tonalElevation = 3.dp,
-                            shadowElevation = 2.dp,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(26.dp),
+                            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            shadowElevation = 0.8.dp,
                             modifier = Modifier.weight(1f)
                         ) {
                             Column {
@@ -1502,8 +1574,8 @@ fun ChatDetailScreen(
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary,
-                            shadowElevation = 2.dp,
-                            modifier = Modifier.size(50.dp)
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.size(48.dp)
                         ) {
                             IconButton(
                                 onClick = {
@@ -2008,6 +2080,64 @@ fun ChatDetailScreen(
         )
     }
 
+    if (showChatThemeDialog) {
+        ChatThemePickerDialog(
+            selectedKey = chatThemeKey,
+            isAr = isAr,
+            onSelect = onChangeChatTheme,
+            onDismiss = { showChatThemeDialog = false }
+        )
+    }
+
+    if (showMediaGalleryDialog) {
+        SharedMediaGalleryDialog(
+            messages = allMessages,
+            isAr = isAr,
+            onOpenMediaMessage = { msg -> viewingMediaMessage = msg },
+            onDismiss = { showMediaGalleryDialog = false }
+        )
+    }
+
+    if (showNotificationsDialog) {
+        ChatNotificationsDialog(
+            conversationTitle = conversation.title,
+            conversationId = conversation.id,
+            currentPref = chatNotificationPref,
+            isAr = isAr,
+            onSave = onSaveChatNotificationPref,
+            onDismiss = { showNotificationsDialog = false }
+        )
+    }
+
+    if (showExportChatDialog) {
+        ChatExportDialog(
+            conversationTitle = conversation.title,
+            messages = allMessages,
+            isAr = isAr,
+            onDismiss = { showExportChatDialog = false }
+        )
+    }
+
+    if (showNotificationsDialog) {
+        ChatNotificationsDialog(
+            conversationTitle = conversation.title,
+            conversationId = conversation.id,
+            currentPref = chatNotificationPref,
+            isAr = isAr,
+            onSave = onSaveChatNotificationPref,
+            onDismiss = { showNotificationsDialog = false }
+        )
+    }
+
+    if (showExportChatDialog) {
+        ChatExportDialog(
+            conversationTitle = conversation.title,
+            messages = allMessages,
+            isAr = isAr,
+            onDismiss = { showExportChatDialog = false }
+        )
+    }
+
     if (showQuickReplies) {
         QuickRepliesSheet(
             isAr = isAr,
@@ -2369,15 +2499,16 @@ private fun DateSeparatorPill(date: Date, todayLabel: String, yesterdayLabel: St
             else -> SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(date)
         }
     }
-    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-            shadowElevation = 0.5.dp
+            shape = RoundedCornerShape(9.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+            shadowElevation = 0.4.dp
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
@@ -2547,6 +2678,7 @@ private fun MessageBubbleItem(
     isKept: Boolean,
     isHighlighted: Boolean = false,
     currentUserId: String,
+    sentBubbleOverride: Color? = null,
     onVotePoll: (Int) -> Unit,
     onOpenMedia: () -> Unit,
     onDownloadMedia: suspend (String) -> Result<Pair<ByteArray, String>>,
@@ -2559,7 +2691,7 @@ private fun MessageBubbleItem(
     val strings = LocalStrings.current
     val context = LocalContext.current
     val extras = DarkChatThemeDefaults.colors
-    val bubbleColor = if (isMine) extras.sentBubble else extras.receivedBubble
+    val bubbleColor = if (isMine) (sentBubbleOverride ?: extras.sentBubble) else extras.receivedBubble
     val textColor = if (isMine) extras.onSentBubble else extras.onReceivedBubble
     val isAr = strings.filterAll == "الكل"
     val startPad = if (showTail && !isMine) 16.dp else 10.dp
@@ -2653,17 +2785,16 @@ private fun MessageBubbleItem(
                 )
             val bubbleBorder = when {
                 isGeminiMessage -> BorderStroke(
-                    1.2.dp,
+                    1.1.dp,
                     Brush.linearGradient(
                         listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, extras.auroraAccent)
                     )
                 )
-                isMine -> BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f))
-                else -> BorderStroke(0.6.dp, extras.glassStroke)
+                else -> null
             }
             Surface(
                 color = if (isGeminiMessage) MaterialTheme.colorScheme.surfaceContainerHigh else bubbleColor,
-                shadowElevation = if (isGeminiMessage) 3.dp else 1.2.dp,
+                shadowElevation = if (isGeminiMessage) 2.dp else 0.6.dp,
                 border = bubbleBorder,
                 shape = WhatsAppBubbleShape(isMine = isMine, showTail = showTail),
                 modifier = Modifier
@@ -2737,8 +2868,8 @@ private fun MessageBubbleItem(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 5.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.Black.copy(alpha = 0.18f))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(textColor.copy(alpha = 0.08f))
                                 .clickable(enabled = message.replyToMessageId.isNotBlank()) { onTapReplyQuote() }
                         ) {
                             Box(
@@ -2968,11 +3099,61 @@ private fun MessageBubbleItem(
                     val extractedUrl = remember(message.body) {
                         Regex("https?://\\S+").find(message.body)?.value
                     }
+                    val safetyResult = remember(message.body, isMine) {
+                        if (!isMine && !message.deletedForAll) {
+                            SecurityUtils.analyzeMessageSafety(message.body)
+                        } else {
+                            null
+                        }
+                    }
                     Text(
                         text = formatMessageText(message.body, Color.Black.copy(alpha = 0.18f)),
                         style = MaterialTheme.typography.bodyLarge,
                         color = textColor
                     )
+                    if (safetyResult != null && safetyResult.isSuspicious) {
+                        val isHigh = safetyResult.severity == "high"
+                        val warnColor = if (isHigh) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
+                        val reasonText = (if (isAr) safetyResult.reasonsAr else safetyResult.reasonsEn).firstOrNull().orEmpty()
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = warnColor.copy(alpha = 0.14f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = if (isAr) "تنبيه أمان" else "Safety warning",
+                                    tint = warnColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isHigh) {
+                                            if (isAr) "تنبيه احتيال محتمل (فحص محلي)" else "Possible scam alert (on-device)"
+                                        } else {
+                                            if (isAr) "انتبه قبل فتح الرابط (فحص محلي)" else "Review link carefully (on-device)"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = warnColor
+                                    )
+                                    if (reasonText.isNotBlank()) {
+                                        Text(
+                                            text = reasonText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = textColor.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (extractedUrl != null) {
                         Spacer(Modifier.height(4.dp))
                         Surface(
@@ -3025,11 +3206,17 @@ private fun MessageBubbleItem(
                     Text(formatTimestamp(message.createdAt), style = MaterialTheme.typography.labelSmall, color = textColor.copy(alpha = 0.68f))
                     if (isMine && !message.deletedForAll) {
                         val isReadByOther = message.readBy.keys.any { it != currentUserId }
+                        val state = message.deliveryState.lowercase()
+                        val tickIcon = when {
+                            isReadByOther || state == "read" || state == "delivered" -> Icons.Rounded.DoneAll
+                            state == "pending" || state == "sending" || state == "queued" -> Icons.Rounded.Schedule
+                            else -> Icons.Rounded.Done
+                        }
                         Icon(
-                            imageVector = Icons.Rounded.DoneAll,
+                            imageVector = tickIcon,
                             contentDescription = message.deliveryState,
-                            tint = if (isReadByOther) extras.readTickBlue else textColor.copy(alpha = 0.55f),
-                            modifier = Modifier.size(15.dp)
+                            tint = if (isReadByOther || state == "read") extras.readTickBlue else textColor.copy(alpha = 0.58f),
+                            modifier = Modifier.size(if (tickIcon == Icons.Rounded.Schedule) 13.dp else 15.dp)
                         )
                     }
                 }
@@ -3039,9 +3226,11 @@ private fun MessageBubbleItem(
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 1.dp,
+                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                 modifier = Modifier
-                    .padding(top = 2.dp, start = 8.dp, end = 8.dp)
+                    .offset(y = (-6).dp)
+                    .padding(horizontal = 10.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .clickable(onClick = onTapReactionPill)
             ) {
@@ -3049,7 +3238,7 @@ private fun MessageBubbleItem(
                     text = message.reactions.values.groupingBy { it }.eachCount()
                         .entries.joinToString(" ") { "${it.key}${if (it.value > 1) it.value else ""}" },
                     style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
                 )
             }
         }

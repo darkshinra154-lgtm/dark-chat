@@ -92,7 +92,9 @@ fun CallsTab(
     showNewCallDialog: Boolean,
     onDismissNewCallDialog: () -> Unit,
     onOpenNewCallDialog: () -> Unit,
-    serverApi: com.example.core.ServerApiClient? = null
+    serverApi: com.example.core.ServerApiClient? = null,
+    favoriteUids: Set<String> = emptySet(),
+    onToggleFavoriteUid: (String) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -117,16 +119,11 @@ fun CallsTab(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 104.dp)
     ) {
-        // Modern elevated "Create call link" hero card
+        // Authentic WhatsApp flat "Create call link" action row
         item(key = "create_call_link") {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(0.8.dp, extras.glassStroke),
-                tonalElevation = 2.dp,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
                     .clickable {
                         if (serverApi != null) {
                             showCallLinksDialog = true
@@ -135,69 +132,56 @@ fun CallsTab(
                             onStartLiveCall(if (isAr) "رابط مكالمة جماعية" else "Group Call Link", "video", room, "")
                         }
                     }
-                    .testTag("create_call_link_row")
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag("create_call_link_row"),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Link,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isAr) "إنشاء رابط مكالمة" else "Create call link",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isAr) "أنشئ وشارك رابط مكالمة صوتية أو مرئية" else "Share a link for your audio or video call",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Link,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(23.dp)
                         )
                     }
-                    IconButton(
-                        onClick = {
-                            if (serverApi != null) {
-                                showCallLinksDialog = true
-                            } else {
-                                val room = "digitalchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
-                                val share = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(
-                                        Intent.EXTRA_TEXT,
-                                        if (isAr) "انضم لمكالمتي على ديجيتال شات — غرفة: $room" else "Join my Digital Chat call — room: $room"
-                                    )
-                                }
-                                runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة رابط المكالمة" else "Share call link")) }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isAr) "إنشاء رابط مكالمة" else "Create call link",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (isAr) "شارك رابطاً لمكالمة صوتية أو مرئية" else "Share a link for your audio or video call",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        if (serverApi != null) {
+                            showCallLinksDialog = true
+                        } else {
+                            val room = "digitalchat-link-${(System.currentTimeMillis() % 1000000).toString(36)}"
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    if (isAr) "انضم لمكالمتي على ديجيتال شات — غرفة: $room" else "Join my Digital Chat call — room: $room"
+                                )
                             }
-                        },
-                        modifier = Modifier.testTag("share_call_link_button")
-                    ) {
-                        Icon(Icons.Outlined.Share, contentDescription = if (isAr) "مشاركة الرابط" else "Share link", tint = MaterialTheme.colorScheme.primary)
-                    }
+                            runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة رابط المكالمة" else "Share call link")) }
+                        }
+                    },
+                    modifier = Modifier.testTag("share_call_link_button")
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = if (isAr) "مشاركة الرابط" else "Share link", tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -221,25 +205,35 @@ fun CallsTab(
                         .padding(bottom = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    directory.take(10).forEach { person ->
+                    val sortedStrip = remember(directory, favoriteUids) {
+                        directory.sortedWith(
+                            compareByDescending<PublicProfile> { it.userId in favoriteUids }
+                                .thenByDescending { it.onlineState.equals("online", ignoreCase = true) }
+                        ).take(12)
+                    }
+                    sortedStrip.forEach { person ->
+                        val isFav = person.userId in favoriteUids
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .width(64.dp)
-                                .clickable {
-                                    onStartLiveCall(person.displayName, "voice", "", person.userId)
-                                }
+                                .combinedClickable(
+                                    onClick = { onStartLiveCall(person.displayName, "voice", "", person.userId) },
+                                    onLongClick = { onToggleFavoriteUid(person.userId) }
+                                )
                         ) {
                             InitialsAvatar(
                                 name = person.displayName,
                                 colorHex = person.avatarColorHex,
                                 size = 54.dp,
-                                onlineDot = person.onlineState.equals("online", ignoreCase = true)
+                                onlineDot = person.onlineState.equals("online", ignoreCase = true),
+                                ringColor = if (isFav) Color(0xFFF5C451) else null
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = person.displayName,
+                                text = if (isFav) "★ ${person.displayName}" else person.displayName,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isFav) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -304,14 +298,6 @@ fun CallsTab(
                             log.statusLabel.contains("reject", ignoreCase = true) ||
                             log.statusLabel.contains("فائت", ignoreCase = true)
                         val isIncoming = log.direction.equals("incoming", ignoreCase = true)
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(0.6.dp, extras.glassStroke),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 3.dp)
-                        ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -319,7 +305,7 @@ fun CallsTab(
                                     onClick = { onStartLiveCall(log.peerName, log.callType, "", log.peerUid) },
                                     onLongClick = { selectedLogForActions = log }
                                 )
-                                .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
+                                .padding(start = 16.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             InitialsAvatar(
@@ -327,7 +313,7 @@ fun CallsTab(
                                 colorHex = if (log.callType == "video") "#008069" else "#1DAA61",
                                 size = 50.dp
                             )
-                            Spacer(Modifier.width(13.dp))
+                            Spacer(Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = log.peerName,
@@ -366,7 +352,7 @@ fun CallsTab(
                                 )
                             }
                         }
-                        }
+                        WhatsAppHairlineDivider(startIndent = 80.dp)
                     }
                 }
             }
@@ -399,6 +385,27 @@ fun CallsTab(
                         selectedLogForActions = null
                     }
                 )
+                if (log.peerUid.isNotBlank()) {
+                    val isFav = log.peerUid in favoriteUids
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                if (isAr) {
+                                    if (isFav) "إزالة من مفضلة المكالمات" else "إضافة لمفضلة المكالمات"
+                                } else {
+                                    if (isFav) "Remove from call favorites" else "Add to call favorites"
+                                }
+                            )
+                        },
+                        leadingContent = {
+                            Icon(Icons.Rounded.Call, null, tint = Color(0xFFF5C451))
+                        },
+                        modifier = Modifier.clickable {
+                            onToggleFavoriteUid(log.peerUid)
+                            selectedLogForActions = null
+                        }
+                    )
+                }
                 ListItem(
                     headlineContent = { Text(strings.delete, color = MaterialTheme.colorScheme.error) },
                     leadingContent = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },

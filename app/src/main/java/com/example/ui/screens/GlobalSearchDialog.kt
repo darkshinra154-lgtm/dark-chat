@@ -148,8 +148,7 @@ fun GlobalSearchDialog(
                         }
                         if (query.isNotEmpty()) {
                             IconButton(
-                                onClick = { query = "" },
-                                modifier = Modifier.size(28.dp)
+                                onClick = { query = "" }
                             ) {
                                 Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
                             }

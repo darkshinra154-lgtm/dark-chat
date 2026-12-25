@@ -46,6 +46,19 @@ class PreferencesRepository(private val context: Context) {
         val CALL_NOTIF_ENABLED = booleanPreferencesKey("call_notif_enabled")
         val NOTIF_VIBRATE = booleanPreferencesKey("notif_vibrate")
         val QUICK_REPLIES_JSON = stringPreferencesKey("quick_replies_json")
+        val CUSTOM_LISTS_JSON = stringPreferencesKey("custom_lists_json")
+        val CHAT_LABELS_JSON = stringPreferencesKey("chat_labels_json")
+        val BUSINESS_PROFILE_JSON = stringPreferencesKey("business_profile_json")
+        val BUSINESS_CATALOG_JSON = stringPreferencesKey("business_catalog_json")
+        val BUSINESS_AUTOMATION_JSON = stringPreferencesKey("business_automation_json")
+        val STATUS_PRIVACY_JSON = stringPreferencesKey("status_privacy_json")
+        val CALL_FAVORITE_UIDS = stringPreferencesKey("call_favorite_uids")
+        val MANUAL_UNREAD_CHAT_IDS = stringPreferencesKey("manual_unread_chat_ids")
+        val BROADCAST_LISTS_JSON = stringPreferencesKey("broadcast_lists_json")
+        val SCHEDULED_MESSAGES_JSON = stringPreferencesKey("scheduled_messages_json")
+        val PER_CHAT_THEMES_JSON = stringPreferencesKey("per_chat_themes_json")
+        val PER_CHAT_NOTIFS_JSON = stringPreferencesKey("per_chat_notifs_json")
+        val DEFAULT_DISAPPEARING_HOURS = stringPreferencesKey("default_disappearing_hours")
     }
 
     val themeMode: Flow<ThemeMode> = context.darkChatDataStore.data.map { prefs ->
@@ -294,5 +307,210 @@ class PreferencesRepository(private val context: Context) {
         context.darkChatDataStore.edit { prefs ->
             prefs[Keys.QUICK_REPLIES_JSON] = arr.toString()
         }
+    }
+
+    val customLists: Flow<List<CustomChatList>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeCustomLists(prefs[Keys.CUSTOM_LISTS_JSON].orEmpty())
+    }
+
+    suspend fun saveCustomLists(lists: List<CustomChatList>) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_LISTS_JSON] = WorkspaceCodecs.encodeCustomLists(lists)
+        }
+    }
+
+    val chatLabels: Flow<List<ChatLabel>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeChatLabels(prefs[Keys.CHAT_LABELS_JSON].orEmpty())
+    }
+
+    suspend fun saveChatLabels(labels: List<ChatLabel>) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.CHAT_LABELS_JSON] = WorkspaceCodecs.encodeChatLabels(labels)
+        }
+    }
+
+    val businessProfile: Flow<BusinessProfileData> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeBusinessProfile(prefs[Keys.BUSINESS_PROFILE_JSON].orEmpty())
+    }
+
+    suspend fun saveBusinessProfile(profile: BusinessProfileData) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.BUSINESS_PROFILE_JSON] = WorkspaceCodecs.encodeBusinessProfile(profile)
+        }
+    }
+
+    val businessCatalog: Flow<List<CatalogItem>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeCatalog(prefs[Keys.BUSINESS_CATALOG_JSON].orEmpty())
+    }
+
+    suspend fun saveBusinessCatalog(items: List<CatalogItem>) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.BUSINESS_CATALOG_JSON] = WorkspaceCodecs.encodeCatalog(items)
+        }
+    }
+
+    val businessAutomation: Flow<BusinessAutomationConfig> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeBusinessAutomation(prefs[Keys.BUSINESS_AUTOMATION_JSON].orEmpty())
+    }
+
+    suspend fun saveBusinessAutomation(cfg: BusinessAutomationConfig) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.BUSINESS_AUTOMATION_JSON] = WorkspaceCodecs.encodeBusinessAutomation(cfg)
+        }
+    }
+
+    val statusPrivacy: Flow<StatusPrivacyConfig> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeStatusPrivacy(prefs[Keys.STATUS_PRIVACY_JSON].orEmpty())
+    }
+
+    suspend fun saveStatusPrivacy(cfg: StatusPrivacyConfig) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.STATUS_PRIVACY_JSON] = WorkspaceCodecs.encodeStatusPrivacy(cfg)
+        }
+    }
+
+    val callFavoriteUids: Flow<Set<String>> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.CALL_FAVORITE_UIDS].orEmpty().split(",").filter { it.isNotBlank() }.toSet()
+    }
+
+    suspend fun setCallFavoriteUids(uids: Set<String>) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.CALL_FAVORITE_UIDS] = uids.joinToString(",")
+        }
+    }
+
+    val manualUnreadChatIds: Flow<Set<String>> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.MANUAL_UNREAD_CHAT_IDS].orEmpty().split(",").filter { it.isNotBlank() }.toSet()
+    }
+
+    suspend fun setManualUnreadChatIds(ids: Set<String>) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.MANUAL_UNREAD_CHAT_IDS] = ids.joinToString(",")
+        }
+    }
+
+    val broadcastLists: Flow<List<BroadcastList>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeBroadcastLists(prefs[Keys.BROADCAST_LISTS_JSON].orEmpty())
+    }
+
+    suspend fun saveBroadcastLists(lists: List<BroadcastList>) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.BROADCAST_LISTS_JSON] = WorkspaceCodecs.encodeBroadcastLists(lists)
+        }
+    }
+
+    val scheduledMessages: Flow<List<ScheduledMessageItem>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeScheduledMessages(prefs[Keys.SCHEDULED_MESSAGES_JSON].orEmpty())
+    }
+
+    suspend fun saveScheduledMessages(items: List<ScheduledMessageItem>) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.SCHEDULED_MESSAGES_JSON] = WorkspaceCodecs.encodeScheduledMessages(items)
+        }
+    }
+
+    val perChatThemes: Flow<Map<String, String>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodePerChatThemes(prefs[Keys.PER_CHAT_THEMES_JSON].orEmpty())
+    }
+
+    suspend fun setChatTheme(conversationId: String, themeKey: String) {
+        context.darkChatDataStore.edit { prefs ->
+            val current = WorkspaceCodecs.decodePerChatThemes(prefs[Keys.PER_CHAT_THEMES_JSON].orEmpty()).toMutableMap()
+            if (themeKey.isBlank() || themeKey == "classic") current.remove(conversationId)
+            else current[conversationId] = themeKey
+            prefs[Keys.PER_CHAT_THEMES_JSON] = WorkspaceCodecs.encodePerChatThemes(current)
+        }
+    }
+
+    val perChatNotifs: Flow<Map<String, ChatNotificationPref>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodePerChatNotifs(prefs[Keys.PER_CHAT_NOTIFS_JSON].orEmpty())
+    }
+
+    suspend fun setChatNotificationPref(pref: ChatNotificationPref) {
+        context.darkChatDataStore.edit { prefs ->
+            val current = WorkspaceCodecs.decodePerChatNotifs(prefs[Keys.PER_CHAT_NOTIFS_JSON].orEmpty()).toMutableMap()
+            val isDefault = pref.muteUntilMillis == 0L && pref.highPriority && pref.vibrate && pref.showPreview
+            if (isDefault) current.remove(pref.conversationId)
+            else current[pref.conversationId] = pref
+            prefs[Keys.PER_CHAT_NOTIFS_JSON] = WorkspaceCodecs.encodePerChatNotifs(current)
+        }
+    }
+
+    val defaultDisappearingHours: Flow<Long> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.DEFAULT_DISAPPEARING_HOURS]?.toLongOrNull() ?: 0L
+    }
+
+    suspend fun setDefaultDisappearingHours(hours: Long) {
+        context.darkChatDataStore.edit { prefs ->
+            prefs[Keys.DEFAULT_DISAPPEARING_HOURS] = hours.coerceAtLeast(0L).toString()
+        }
+    }
+
+    /**
+     * Exports a portable local workspace backup (preferences, custom lists, labels,
+     * quick replies, business profile/catalog/automation, status privacy, call favorites,
+     * broadcast lists, scheduled reminders, per-chat themes, per-chat notifications,
+     * and default disappearing timer).
+     * Never exports auth tokens or PIN hashes.
+     */
+    suspend fun exportLocalBackupJson(): String {
+        var snapshot = org.json.JSONObject()
+        context.darkChatDataStore.edit { prefs ->
+            snapshot = org.json.JSONObject().apply {
+                put("schemaVersion", 3)
+                put("exportedAt", System.currentTimeMillis())
+                put("themeMode", prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name)
+                put("language", prefs[Keys.LANGUAGE] ?: AppLanguage.AR.name)
+                put("chatFontScale", prefs[Keys.CHAT_FONT_SCALE] ?: ChatFontScale.MEDIUM.name)
+                put("chatWallpaperStyle", prefs[Keys.CHAT_WALLPAPER_STYLE] ?: ChatWallpaperStyle.DEFAULT.name)
+                put("keepChatsArchived", prefs[Keys.KEEP_CHATS_ARCHIVED] ?: true)
+                put("enterIsSend", prefs[Keys.ENTER_IS_SEND] ?: false)
+                put("mediaAutoDownload", prefs[Keys.MEDIA_AUTO_DOWNLOAD] ?: "wifi")
+                put("quickRepliesJson", prefs[Keys.QUICK_REPLIES_JSON].orEmpty())
+                put("customListsJson", prefs[Keys.CUSTOM_LISTS_JSON].orEmpty())
+                put("chatLabelsJson", prefs[Keys.CHAT_LABELS_JSON].orEmpty())
+                put("businessProfileJson", prefs[Keys.BUSINESS_PROFILE_JSON].orEmpty())
+                put("businessCatalogJson", prefs[Keys.BUSINESS_CATALOG_JSON].orEmpty())
+                put("businessAutomationJson", prefs[Keys.BUSINESS_AUTOMATION_JSON].orEmpty())
+                put("statusPrivacyJson", prefs[Keys.STATUS_PRIVACY_JSON].orEmpty())
+                put("callFavoriteUids", prefs[Keys.CALL_FAVORITE_UIDS].orEmpty())
+                put("broadcastListsJson", prefs[Keys.BROADCAST_LISTS_JSON].orEmpty())
+                put("scheduledMessagesJson", prefs[Keys.SCHEDULED_MESSAGES_JSON].orEmpty())
+                put("perChatThemesJson", prefs[Keys.PER_CHAT_THEMES_JSON].orEmpty())
+                put("perChatNotifsJson", prefs[Keys.PER_CHAT_NOTIFS_JSON].orEmpty())
+                put("defaultDisappearingHours", prefs[Keys.DEFAULT_DISAPPEARING_HOURS]?.toLongOrNull() ?: 0L)
+            }
+        }
+        return snapshot.toString(2)
+    }
+
+    suspend fun restoreLocalBackupJson(raw: String): Result<Int> = runCatching {
+        val obj = org.json.JSONObject(raw.trim())
+        val version = obj.optInt("schemaVersion", -1)
+        require(version >= 1) { "Invalid backup format" }
+        var restoredKeys = 0
+        context.darkChatDataStore.edit { prefs ->
+            obj.optString("themeMode").takeIf { it.isNotBlank() }?.let { prefs[Keys.THEME_MODE] = it; restoredKeys++ }
+            obj.optString("language").takeIf { it.isNotBlank() }?.let { prefs[Keys.LANGUAGE] = it; restoredKeys++ }
+            obj.optString("chatFontScale").takeIf { it.isNotBlank() }?.let { prefs[Keys.CHAT_FONT_SCALE] = it; restoredKeys++ }
+            obj.optString("chatWallpaperStyle").takeIf { it.isNotBlank() }?.let { prefs[Keys.CHAT_WALLPAPER_STYLE] = it; restoredKeys++ }
+            if (obj.has("keepChatsArchived")) { prefs[Keys.KEEP_CHATS_ARCHIVED] = obj.optBoolean("keepChatsArchived", true); restoredKeys++ }
+            if (obj.has("enterIsSend")) { prefs[Keys.ENTER_IS_SEND] = obj.optBoolean("enterIsSend", false); restoredKeys++ }
+            obj.optString("mediaAutoDownload").takeIf { it.isNotBlank() }?.let { prefs[Keys.MEDIA_AUTO_DOWNLOAD] = it; restoredKeys++ }
+            obj.optString("quickRepliesJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.QUICK_REPLIES_JSON] = it; restoredKeys++ }
+            obj.optString("customListsJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.CUSTOM_LISTS_JSON] = it; restoredKeys++ }
+            obj.optString("chatLabelsJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.CHAT_LABELS_JSON] = it; restoredKeys++ }
+            obj.optString("businessProfileJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.BUSINESS_PROFILE_JSON] = it; restoredKeys++ }
+            obj.optString("businessCatalogJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.BUSINESS_CATALOG_JSON] = it; restoredKeys++ }
+            obj.optString("businessAutomationJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.BUSINESS_AUTOMATION_JSON] = it; restoredKeys++ }
+            obj.optString("statusPrivacyJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.STATUS_PRIVACY_JSON] = it; restoredKeys++ }
+            if (obj.has("callFavoriteUids")) { prefs[Keys.CALL_FAVORITE_UIDS] = obj.optString("callFavoriteUids"); restoredKeys++ }
+            obj.optString("broadcastListsJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.BROADCAST_LISTS_JSON] = it; restoredKeys++ }
+            obj.optString("scheduledMessagesJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.SCHEDULED_MESSAGES_JSON] = it; restoredKeys++ }
+            obj.optString("perChatThemesJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.PER_CHAT_THEMES_JSON] = it; restoredKeys++ }
+            obj.optString("perChatNotifsJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.PER_CHAT_NOTIFS_JSON] = it; restoredKeys++ }
+            if (obj.has("defaultDisappearingHours")) { prefs[Keys.DEFAULT_DISAPPEARING_HOURS] = obj.optLong("defaultDisappearingHours", 0L).toString(); restoredKeys++ }
+        }
+        restoredKeys
     }
 }

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddComment
@@ -135,13 +137,22 @@ import com.example.data.PreferencesRepository
 import com.example.data.UiState
 import com.example.ui.DarkChatViewModel
 import com.example.ui.IncomingNotif
+import com.example.ui.components.BackupRestoreDialog
+import com.example.ui.components.BroadcastListsDialog
+import com.example.ui.components.BusinessToolsDialog
+import com.example.ui.components.ContactsDirectoryDialog
 import com.example.ui.components.CreateChannelDialog
 import com.example.ui.components.CreateCommunityDialog
 import com.example.ui.components.CreateConversationDialog
 import com.example.ui.components.CreateStatusDialog
+import com.example.ui.components.CustomListsManagerDialog
 import com.example.ui.components.JoinByInviteCodeDialog
+import com.example.ui.components.MyContactCardDialog
+import com.example.ui.components.PinnedAndStarredHubDialog
 import com.example.ui.components.QuickCreateSheet
 import com.example.ui.components.QuickCreateType
+import com.example.ui.components.ScheduledMessagesDialog
+import com.example.ui.components.StatusPrivacyDialog
 import com.example.ui.components.SubmitReportDialog
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.i18n.stringsFor
@@ -499,6 +510,24 @@ private fun AuthenticatedAppShell(
     val groupNotifEnabled by prefs.groupNotifEnabled.collectAsStateWithLifecycle(initialValue = true)
     val callNotifEnabled by prefs.callNotifEnabled.collectAsStateWithLifecycle(initialValue = true)
     val notifVibrate by prefs.notifVibrate.collectAsStateWithLifecycle(initialValue = true)
+    val customLists by prefs.customLists.collectAsStateWithLifecycle(initialValue = emptyList())
+    val chatLabels by prefs.chatLabels.collectAsStateWithLifecycle(initialValue = emptyList())
+    val businessProfile by prefs.businessProfile.collectAsStateWithLifecycle(initialValue = com.example.data.BusinessProfileData())
+    val businessCatalog by prefs.businessCatalog.collectAsStateWithLifecycle(initialValue = emptyList())
+    val businessAutomation by prefs.businessAutomation.collectAsStateWithLifecycle(initialValue = com.example.data.BusinessAutomationConfig())
+    val statusPrivacy by prefs.statusPrivacy.collectAsStateWithLifecycle(initialValue = com.example.data.StatusPrivacyConfig())
+    val callFavoriteUids by prefs.callFavoriteUids.collectAsStateWithLifecycle(initialValue = emptySet())
+    val broadcastLists by prefs.broadcastLists.collectAsStateWithLifecycle(initialValue = emptyList())
+    val scheduledMessages by prefs.scheduledMessages.collectAsStateWithLifecycle(initialValue = emptyList())
+    val perChatThemes by prefs.perChatThemes.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val perChatNotifs by prefs.perChatNotifs.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val defaultDisappearingHours by prefs.defaultDisappearingHours.collectAsStateWithLifecycle(initialValue = 0L)
+    val manualUnreadChatIds by prefs.manualUnreadChatIds.collectAsStateWithLifecycle(initialValue = emptySet())
+    val statusPrivacyLabel = when (statusPrivacy.mode) {
+        "except" -> if (isAr) "باستثناء (${statusPrivacy.targetUids.size})" else "Except (${statusPrivacy.targetUids.size})"
+        "only" -> if (isAr) "محددون (${statusPrivacy.targetUids.size})" else "Only (${statusPrivacy.targetUids.size})"
+        else -> if (isAr) "جهات اتصالي" else "My contacts"
+    }
 
     // Request POST_NOTIFICATIONS gracefully on Android 13+
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -539,20 +568,27 @@ private fun AuthenticatedAppShell(
             snackbarHostState.showSnackbar(msg)
         }
     }
-    LaunchedEffect(vm, msgNotifEnabled, groupNotifEnabled, callNotifEnabled, notifVibrate) {
+    LaunchedEffect(vm, msgNotifEnabled, groupNotifEnabled, callNotifEnabled, notifVibrate, perChatNotifs) {
         vm.incomingNotifications.collect { notif ->
             when (notif) {
                 is IncomingNotif.NewMessage -> {
+                    val chatPref = perChatNotifs[notif.conversationId]
+                    if (chatPref?.isMutedNow() == true) return@collect
                     val isGroup = notif.title.contains("•")
                     val allowed = if (isGroup) groupNotifEnabled else msgNotifEnabled
                     if (allowed) {
+                        val displayBody = if (chatPref?.showPreview == false) {
+                            if (isAr) "رسالة جديدة" else "New message"
+                        } else {
+                            notif.preview
+                        }
                         AppNotificationHelper.showMessageNotification(
                             context = context,
                             conversationId = notif.conversationId,
                             title = notif.title,
-                            body = notif.preview,
+                            body = displayBody,
                             isGroup = isGroup,
-                            vibrate = notifVibrate
+                            vibrate = notifVibrate && (chatPref?.vibrate ?: true)
                         )
                     }
                 }
@@ -603,12 +639,42 @@ private fun AuthenticatedAppShell(
     var activeDialogType by remember { mutableStateOf<QuickCreateType?>(null) }
     var pendingReport by remember { mutableStateOf<PendingReport?>(null) }
     var showStickersDialog by remember { mutableStateOf(false) }
+    var showCustomListsDialog by remember { mutableStateOf(false) }
+    var showBusinessToolsDialog by remember { mutableStateOf(false) }
+    var showBackupRestoreDialog by remember { mutableStateOf(false) }
+    var showContactsDirectoryDialog by remember { mutableStateOf(false) }
+    var showStatusPrivacyDialog by remember { mutableStateOf(false) }
+    var showBroadcastListsDialog by remember { mutableStateOf(false) }
+    var showScheduledMessagesDialog by remember { mutableStateOf(false) }
+    var showStarredHubDialog by remember { mutableStateOf(false) }
+    var showContactCardDialog by remember { mutableStateOf(false) }
+    var showStarredHubDialog by remember { mutableStateOf(false) }
+    var showContactCardDialog by remember { mutableStateOf(false) }
     var viewerStatuses by remember { mutableStateOf<List<com.example.data.StatusUpdate>>(emptyList()) }
     var viewerStatusIndex by remember { mutableStateOf(-1) }
 
     val allConversations = (conversationsState as? UiState.Success)?.data ?: emptyList()
+
+    LaunchedEffect(scheduledMessages, allConversations) {
+        if (scheduledMessages.isEmpty() || allConversations.isEmpty()) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        val due = scheduledMessages.filter { it.scheduledForMillis <= now }
+        if (due.isNotEmpty()) {
+            val remaining = scheduledMessages.toMutableList()
+            due.forEach { item ->
+                val targetConv = allConversations.firstOrNull { it.id == item.conversationId }
+                if (targetConv != null) {
+                    vm.sendMessage(targetConv, item.body, "text")
+                    remaining.removeAll { it.id == item.id }
+                }
+            }
+            if (remaining.size != scheduledMessages.size) {
+                prefs.saveScheduledMessages(remaining)
+            }
+        }
+    }
     val activeConversation = allConversations.firstOrNull { it.id == activeConversationId }
-    val totalUnreadChats = allConversations.count { it.unreadCount > 0 && !it.archivedFlag && it.id !in lockedChatIds }
+    val totalUnreadChats = allConversations.count { (it.unreadCount > 0 || it.id in manualUnreadChatIds) && !it.archivedFlag && it.id !in lockedChatIds }
     val hasUnseenUpdates = (statusesState as? UiState.Success)?.data
         ?.any { it.authorUid != currentUserId && currentUserId !in it.viewerUids } == true
 
@@ -965,7 +1031,28 @@ private fun AuthenticatedAppShell(
                     onSetGroupNotifEnabled = { v -> shellScope.launch { prefs.setGroupNotifEnabled(v) } },
                     onSetCallNotifEnabled = { v -> shellScope.launch { prefs.setCallNotifEnabled(v) } },
                     onSetNotifVibrate = { v -> shellScope.launch { prefs.setNotifVibrate(v) } },
-                    onResetNotifications = { shellScope.launch { prefs.resetNotificationSettings() } }
+                    onResetNotifications = { shellScope.launch { prefs.resetNotificationSettings() } },
+                    onOpenBusinessTools = { showBusinessToolsDialog = true },
+                    onOpenCustomLists = { showCustomListsDialog = true },
+                    onOpenStatusPrivacy = { showStatusPrivacyDialog = true },
+                    onOpenBackupRestore = { showBackupRestoreDialog = true },
+                    onOpenContactsDirectory = { showContactsDirectoryDialog = true },
+                    onOpenBroadcastLists = { showBroadcastListsDialog = true },
+                    onOpenScheduledMessages = { showScheduledMessagesDialog = true },
+                    onOpenStarredHub = { showStarredHubDialog = true },
+                    onOpenContactCard = { showContactCardDialog = true },
+                    defaultDisappearingHours = defaultDisappearingHours,
+                    onSetDefaultDisappearingHours = { hrs -> shellScope.launch { prefs.setDefaultDisappearingHours(hrs) } },
+                    conversations = allConversations,
+                    onOpenConversation = { conv ->
+                        showSettings = false
+                        vm.openConversation(conv.id)
+                    },
+                    statusPrivacyLabel = statusPrivacyLabel,
+                    customListsCount = customLists.size,
+                    catalogCount = businessCatalog.size,
+                    broadcastListsCount = broadcastLists.size,
+                    scheduledMessagesCount = scheduledMessages.size
                 )
             }
         }
@@ -1093,7 +1180,16 @@ private fun AuthenticatedAppShell(
                     val msgs = (activeMessagesState as? UiState.Success)?.data.orEmpty()
                     geminiRepo.summarizeConversation(msgs, isAr)
                 },
-                onOpenStickers = { showStickersDialog = true }
+                onOpenStickers = { showStickersDialog = true },
+                chatThemeKey = perChatThemes[activeConversation.id] ?: "classic",
+                onChangeChatTheme = { key ->
+                    shellScope.launch { prefs.setChatTheme(activeConversation.id, key) }
+                },
+                chatNotificationPref = perChatNotifs[activeConversation.id]
+                    ?: com.example.data.ChatNotificationPref(activeConversation.id),
+                onSaveChatNotificationPref = { pref ->
+                    shellScope.launch { prefs.setChatNotificationPref(pref) }
+                }
             )
         }
         if (showStickersDialog) {
@@ -1310,6 +1406,78 @@ private fun AuthenticatedAppShell(
                                     }
                                 }
                                 DropdownMenuItem(
+                                    text = { Text(if (isAr) "جهات الاتصال" else "Contacts") },
+                                    leadingIcon = { Icon(Icons.Outlined.Groups, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showContactsDirectoryDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "أدوات الأعمال والكتالوج" else "Business Tools") },
+                                    leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showBusinessToolsDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "القوائم المخصصة" else "Custom Lists") },
+                                    leadingIcon = { Icon(Icons.Outlined.Campaign, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showCustomListsDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "قوائم البث الجماعي" else "Broadcast Lists") },
+                                    leadingIcon = { Icon(Icons.Outlined.Campaign, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showBroadcastListsDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "الرسائل المجدولة" else "Scheduled Messages") },
+                                    leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showScheduledMessagesDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "المثبتة والمميزة بنجمة" else "Pinned & Starred") },
+                                    leadingIcon = { Icon(Icons.Outlined.StarOutline, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showStarredHubDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "بطاقة التواصل الخاصة بي" else "My Contact Card") },
+                                    leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showContactCardDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "المثبتة والمميزة بنجمة" else "Pinned & Starred") },
+                                    leadingIcon = { Icon(Icons.Outlined.StarOutline, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showStarredHubDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "بطاقة التواصل الخاصة بي" else "My Contact Card") },
+                                    leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showContactCardDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text(strings.linkedDevices) },
                                     leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) },
                                     onClick = {
@@ -1338,55 +1506,38 @@ private fun AuthenticatedAppShell(
             floatingActionButton = {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (currentTab == HomeTab.CHATS) {
-                        if (aiEnabled) {
-                            Surface(
-                                shape = CircleShape,
-                                shadowElevation = 5.dp,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .border(
-                                        width = 2.dp,
-                                        brush = Brush.linearGradient(
-                                            listOf(Color(0xFF00D4AA), Color(0xFF4F8CFF), Color(0xFF9B5CFF))
-                                        ),
-                                        shape = CircleShape
-                                    )
-                                    .clip(CircleShape)
-                                    .clickable { showAiScreen = true }
-                                    .testTag("gemini_ai_shortcut_fab")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = "Digital Chat AI",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                        }
-                        SmallFloatingActionButton(
-                            onClick = { showGlobalSearch = true },
-                            shape = CircleShape,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
-                            modifier = Modifier.testTag("global_search_fab")
+                    if (currentTab == HomeTab.CHATS && aiEnabled) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            shadowElevation = 4.dp,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { showAiScreen = true }
+                                .testTag("gemini_ai_shortcut_fab")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = if (isAr) "بحث شامل" else "Global Search"
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            width = 3.dp,
+                                            brush = Brush.linearGradient(
+                                                listOf(Color(0xFF00D4AA), Color(0xFF3B82F6), Color(0xFF8B5CF6))
+                                            ),
+                                            shape = CircleShape
+                                        )
+                                )
+                            }
                         }
                     } else if (currentTab == HomeTab.UPDATES) {
                         SmallFloatingActionButton(
                             onClick = { activeDialogType = QuickCreateType.STATUS },
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(14.dp),
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
@@ -1407,7 +1558,7 @@ private fun AuthenticatedAppShell(
                                 HomeTab.CALLS -> showNewCallDialog = true
                             }
                         },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.testTag("quick_create_fab")
@@ -1426,105 +1577,72 @@ private fun AuthenticatedAppShell(
             },
             bottomBar = {
                 if (!useRail) {
-                    // WhatsApp 2025/2026 Floating Oval/Pill Bottom Navigation Bar
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(30.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.97f),
-                            shadowElevation = 14.dp,
-                            tonalElevation = 4.dp,
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                extras.glassStroke
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+                    // Authentic Modern WhatsApp 2025/2026 Flat Docked Navigation Bar
+                    Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                        WhatsAppHairlineDivider()
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets(0, 0, 0, 0),
+                            modifier = Modifier.navigationBarsPadding()
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                HomeTab.entries.forEach { tab ->
-                                    val label = tabLabel(tab)
-                                    val selected = currentTab == tab
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .clickable { currentTab = tab }
-                                            .padding(vertical = 4.dp)
-                                            .testTag("nav_${tab.name.lowercase()}")
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .height(34.dp)
-                                                .width(58.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (selected) MaterialTheme.colorScheme.primaryContainer
-                                                    else Color.Transparent
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            when {
-                                                tab == HomeTab.CHATS && totalUnreadChats > 0 -> {
-                                                    BadgedBox(
-                                                        badge = {
-                                                            Badge(
-                                                                containerColor = extras.unreadBadge,
-                                                                contentColor = extras.onUnreadBadge
-                                                            ) {
-                                                                Text(if (totalUnreadChats > 99) "99+" else totalUnreadChats.toString())
-                                                            }
+                            HomeTab.entries.forEach { tab ->
+                                val label = tabLabel(tab)
+                                val selected = currentTab == tab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { currentTab = tab },
+                                    modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        selectedTextColor = MaterialTheme.colorScheme.onBackground,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                    ),
+                                    icon = {
+                                        when {
+                                            tab == HomeTab.CHATS && totalUnreadChats > 0 -> {
+                                                BadgedBox(
+                                                    badge = {
+                                                        Badge(
+                                                            containerColor = extras.unreadBadge,
+                                                            contentColor = extras.onUnreadBadge
+                                                        ) {
+                                                            Text(if (totalUnreadChats > 99) "99+" else totalUnreadChats.toString())
                                                         }
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
-                                                            contentDescription = label,
-                                                            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(21.dp)
-                                                        )
                                                     }
-                                                }
-                                                tab == HomeTab.UPDATES && hasUnseenUpdates -> {
-                                                    BadgedBox(badge = { Badge(containerColor = extras.unreadBadge) }) {
-                                                        Icon(
-                                                            imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
-                                                            contentDescription = label,
-                                                            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(21.dp)
-                                                        )
-                                                    }
-                                                }
-                                                else -> {
+                                                ) {
                                                     Icon(
                                                         imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
-                                                        contentDescription = label,
-                                                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(21.dp)
+                                                        contentDescription = label
                                                     )
                                                 }
                                             }
+                                            tab == HomeTab.UPDATES && hasUnseenUpdates -> {
+                                                BadgedBox(badge = { Badge(containerColor = extras.unreadBadge) }) {
+                                                    Icon(
+                                                        imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
+                                                        contentDescription = label
+                                                    )
+                                                }
+                                            }
+                                            else -> {
+                                                Icon(
+                                                    imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
+                                                    contentDescription = label
+                                                )
+                                            }
                                         }
+                                    },
+                                    label = {
                                         Text(
                                             text = label,
-                                            style = MaterialTheme.typography.labelSmall,
                                             maxLines = 1,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                         )
                                     }
-                                }
+                                )
                             }
                         }
                     }
@@ -1564,8 +1682,30 @@ private fun AuthenticatedAppShell(
                             currentUserId = currentUserId,
                             directory = publicDirectory,
                             lockedChatIds = lockedChatIds,
+                            manualUnreadIds = manualUnreadChatIds,
+                            customLists = customLists,
+                            chatLabels = chatLabels,
                             activeStatusAuthorUids = activeStatusAuthors,
-                            onOpenConversation = { vm.openConversation(it.id) },
+                            aiEnabled = aiEnabled,
+                            onOpenAiAssistant = { showAiScreen = true },
+                            onOpenCustomListsManager = { showCustomListsDialog = true },
+                            onToggleChatLabel = { chatId, labelId ->
+                                val next = chatLabels.map { lbl ->
+                                    if (lbl.id != labelId) lbl
+                                    else lbl.copy(chatIds = if (chatId in lbl.chatIds) lbl.chatIds - chatId else lbl.chatIds + chatId)
+                                }
+                                shellScope.launch { prefs.saveChatLabels(next) }
+                            },
+                            onToggleManualUnread = { conv ->
+                                val next = if (conv.id in manualUnreadChatIds) manualUnreadChatIds - conv.id else manualUnreadChatIds + conv.id
+                                shellScope.launch { prefs.setManualUnreadChatIds(next) }
+                            },
+                            onOpenConversation = { conv ->
+                                if (conv.id in manualUnreadChatIds) {
+                                    shellScope.launch { prefs.setManualUnreadChatIds(manualUnreadChatIds - conv.id) }
+                                }
+                                vm.openConversation(conv.id)
+                            },
                             onStartVoiceCall = { conv ->
                                 val peer = conv.memberUids.firstOrNull { it != currentUserId }.orEmpty()
                                 val room = "chat-${conv.id.takeLast(8)}"
@@ -1591,7 +1731,12 @@ private fun AuthenticatedAppShell(
                                 else showLockedFolderDialog = true
                             },
                             onOpenGlobalSearch = { showGlobalSearch = true },
-                            onMarkRead = { vm.markConversationRead(it.id) },
+                            onMarkRead = { conv ->
+                                if (conv.id in manualUnreadChatIds) {
+                                    shellScope.launch { prefs.setManualUnreadChatIds(manualUnreadChatIds - conv.id) }
+                                }
+                                vm.markConversationRead(conv.id)
+                            },
                             onDeleteConversation = { vm.deleteConversation(it.id) },
                             onReportConversation = {
                                 pendingReport = PendingReport("group", it.id, it.title, it.lastMessageText)
@@ -1652,7 +1797,9 @@ private fun AuthenticatedAppShell(
                             onOpenStatusViewer = { list, idx ->
                                 viewerStatuses = list
                                 viewerStatusIndex = idx
-                            }
+                            },
+                            statusPrivacyLabel = statusPrivacyLabel,
+                            onOpenStatusPrivacy = { showStatusPrivacyDialog = true }
                         )
                         HomeTab.COMMUNITIES -> CommunitiesTab(
                             communitiesState = communitiesState,
@@ -1675,7 +1822,12 @@ private fun AuthenticatedAppShell(
                             showNewCallDialog = showNewCallDialog,
                             onDismissNewCallDialog = { showNewCallDialog = false },
                             onOpenNewCallDialog = { showNewCallDialog = true },
-                            serverApi = api
+                            serverApi = api,
+                            favoriteUids = callFavoriteUids,
+                            onToggleFavoriteUid = { uid ->
+                                val next = if (uid in callFavoriteUids) callFavoriteUids - uid else callFavoriteUids + uid
+                                shellScope.launch { prefs.setCallFavoriteUids(next) }
+                            }
                         )
                     }
                 }
@@ -1828,6 +1980,183 @@ private fun AuthenticatedAppShell(
                     onClick = { showLockedFolderDialog = false }
                 ) { Text(strings.close) }
             }
+        )
+    }
+
+    if (showCustomListsDialog) {
+        CustomListsManagerDialog(
+            lists = customLists,
+            conversations = allConversations,
+            isAr = isAr,
+            onSaveLists = { next -> shellScope.launch { prefs.saveCustomLists(next) } },
+            onDismiss = { showCustomListsDialog = false }
+        )
+    }
+
+    if (showBusinessToolsDialog) {
+        BusinessToolsDialog(
+            profile = businessProfile,
+            catalog = businessCatalog,
+            automation = businessAutomation,
+            labels = chatLabels,
+            isAr = isAr,
+            onSaveProfile = { next -> shellScope.launch { prefs.saveBusinessProfile(next) } },
+            onSaveCatalog = { next -> shellScope.launch { prefs.saveBusinessCatalog(next) } },
+            onSaveAutomation = { next -> shellScope.launch { prefs.saveBusinessAutomation(next) } },
+            onSaveLabels = { next -> shellScope.launch { prefs.saveChatLabels(next) } },
+            onShareCatalogItem = { cardText ->
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, cardText)
+                }
+                runCatching { context.startActivity(Intent.createChooser(share, if (isAr) "مشاركة المنتج" else "Share product")) }
+            },
+            onDismiss = { showBusinessToolsDialog = false }
+        )
+    }
+
+    if (showBackupRestoreDialog) {
+        BackupRestoreDialog(
+            isAr = isAr,
+            onExportJson = { prefs.exportLocalBackupJson() },
+            onRestoreJson = { raw -> prefs.restoreLocalBackupJson(raw) },
+            onDismiss = { showBackupRestoreDialog = false }
+        )
+    }
+
+    if (showContactsDirectoryDialog) {
+        ContactsDirectoryDialog(
+            directory = publicDirectory,
+            favoriteUids = callFavoriteUids,
+            isAr = isAr,
+            onToggleFavorite = { uid ->
+                val next = if (uid in callFavoriteUids) callFavoriteUids - uid else callFavoriteUids + uid
+                shellScope.launch { prefs.setCallFavoriteUids(next) }
+            },
+            onStartChat = { person ->
+                val existing = allConversations.firstOrNull {
+                    it.conversationType == "direct" && person.userId in it.memberUids
+                }
+                if (existing != null) {
+                    currentTab = HomeTab.CHATS
+                    vm.openConversation(existing.id)
+                } else {
+                    vm.createConversation(
+                        title = person.displayName,
+                        type = "direct",
+                        peerUid = person.userId,
+                        description = person.bio,
+                        colorHex = person.avatarColorHex
+                    ) { newId ->
+                        currentTab = HomeTab.CHATS
+                        vm.openConversation(newId)
+                    }
+                }
+            },
+            onStartVoiceCall = { person ->
+                vm.startLiveKitCall(person.displayName, "voice", "", person.userId)
+            },
+            onStartVideoCall = { person ->
+                vm.startLiveKitCall(person.displayName, "video", "", person.userId)
+            },
+            onDismiss = { showContactsDirectoryDialog = false }
+        )
+    }
+
+    if (showStatusPrivacyDialog) {
+        StatusPrivacyDialog(
+            current = statusPrivacy,
+            directory = publicDirectory,
+            isAr = isAr,
+            onSave = { next -> shellScope.launch { prefs.saveStatusPrivacy(next) } },
+            onDismiss = { showStatusPrivacyDialog = false }
+        )
+    }
+
+    if (showBroadcastListsDialog) {
+        BroadcastListsDialog(
+            lists = broadcastLists,
+            directory = publicDirectory,
+            isAr = isAr,
+            onSaveLists = { next -> shellScope.launch { prefs.saveBroadcastLists(next) } },
+            onSendBroadcast = { list, body ->
+                var sentCount = 0
+                list.recipientUids.forEach { uid ->
+                    val existing = allConversations.firstOrNull {
+                        it.conversationType == "direct" && uid in it.memberUids
+                    }
+                    if (existing != null) {
+                        vm.sendMessage(existing, body, "text")
+                        sentCount++
+                    } else {
+                        val person = publicDirectory.firstOrNull { it.userId == uid }
+                        if (person != null) {
+                            vm.createConversation(
+                                title = person.displayName,
+                                type = "direct",
+                                peerUid = person.userId,
+                                description = person.bio,
+                                colorHex = person.avatarColorHex
+                            ) { newId ->
+                                val created = (vm.conversations.value as? UiState.Success)?.data?.firstOrNull { it.id == newId }
+                                if (created != null) {
+                                    vm.sendMessage(created, body, "text")
+                                }
+                            }
+                            sentCount++
+                        }
+                    }
+                }
+                Toast.makeText(
+                    context,
+                    if (isAr) "تم إرسال البث إلى $sentCount مستلم" else "Broadcast sent to $sentCount recipients",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onDismiss = { showBroadcastListsDialog = false }
+        )
+    }
+
+    if (showScheduledMessagesDialog) {
+        ScheduledMessagesDialog(
+            items = scheduledMessages,
+            conversations = allConversations,
+            isAr = isAr,
+            onSaveItems = { next -> shellScope.launch { prefs.saveScheduledMessages(next) } },
+            onSendNow = { item ->
+                val target = allConversations.firstOrNull { it.id == item.conversationId }
+                if (target != null) {
+                    vm.sendMessage(target, item.body, "text")
+                    shellScope.launch {
+                        prefs.saveScheduledMessages(scheduledMessages.filterNot { it.id == item.id })
+                    }
+                    Toast.makeText(context, if (isAr) "تم إرسال الرسالة المجدولة" else "Scheduled message sent", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { showScheduledMessagesDialog = false }
+        )
+    }
+
+    if (showStarredHubDialog) {
+        PinnedAndStarredHubDialog(
+            conversations = allConversations,
+            activeChatMessages = (activeMessagesState as? UiState.Success)?.data.orEmpty(),
+            currentUserId = currentUserId,
+            isAr = isAr,
+            onOpenConversation = { conv ->
+                showSettings = false
+                vm.openConversation(conv.id)
+            },
+            onDismiss = { showStarredHubDialog = false }
+        )
+    }
+
+    if (showContactCardDialog) {
+        MyContactCardDialog(
+            appName = strings.appName,
+            profile = (profileState as? UiState.Success)?.data,
+            isAr = isAr,
+            onDismiss = { showContactCardDialog = false }
         )
     }
 

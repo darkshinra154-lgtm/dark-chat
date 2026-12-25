@@ -113,7 +113,9 @@ fun UpdatesTab(
     onReportChannel: (Channel) -> Unit,
     onLoadChannelStats: suspend (String) -> Result<ChannelStats> = { Result.failure(Exception("Unavailable")) },
     onTogglePinPost: (channelId: String, postId: String, pinned: Boolean) -> Unit = { _, _, _ -> },
-    onOpenStatusViewer: ((List<StatusUpdate>, Int) -> Unit)? = null
+    onOpenStatusViewer: ((List<StatusUpdate>, Int) -> Unit)? = null,
+    statusPrivacyLabel: String = "",
+    onOpenStatusPrivacy: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val extras = DarkChatThemeDefaults.colors
@@ -190,23 +192,41 @@ fun UpdatesTab(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                if (rawStatuses.isNotEmpty()) {
-                    val unviewed = rawStatuses.count { it.authorUid != currentUserId && currentUserId !in it.viewerUids }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (unviewed > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { onOpenStatusPrivacy() }
+                            .testTag("updates_status_privacy_chip")
                     ) {
                         Text(
-                            text = if (unviewed > 0) {
-                                if (isAr) "$unviewed جديدة" else "$unviewed new"
-                            } else {
-                                "${rawStatuses.size}"
-                            },
+                            text = statusPrivacyLabel.ifBlank { if (isAr) "الخصوصية" else "Privacy" },
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (unviewed > 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
+                    }
+                    if (rawStatuses.isNotEmpty()) {
+                        val unviewed = rawStatuses.count { it.authorUid != currentUserId && currentUserId !in it.viewerUids }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (unviewed > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Text(
+                                text = if (unviewed > 0) {
+                                    if (isAr) "$unviewed جديدة" else "$unviewed new"
+                                } else {
+                                    "${rawStatuses.size}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (unviewed > 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -219,16 +239,16 @@ fun UpdatesTab(
                 item(key = "my_status_tile") {
                     val myBg = myLatestStatus?.let { parseHexColor(it.bgColorHex, Color(0xFF0B3F36)) }
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = myBg ?: MaterialTheme.colorScheme.surfaceContainerHigh,
                         border = BorderStroke(
-                            1.5.dp,
-                            if (myLatestStatus != null) MaterialTheme.colorScheme.primary else extras.glassStroke
+                            if (myLatestStatus != null) 2.dp else 0.7.dp,
+                            if (myLatestStatus != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                         ),
                         modifier = Modifier
-                            .width(108.dp)
-                            .height(158.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .width(102.dp)
+                            .height(152.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable {
                                 if (myLatestStatus != null) {
                                     val idx = statuses.indexOfFirst { it.id == myLatestStatus.id }
@@ -306,21 +326,21 @@ fun UpdatesTab(
                     val isViewed = status.authorUid == currentUserId || currentUserId in status.viewerUids
                     val bgBase = parseHexColor(status.bgColorHex, Color(0xFF134D37))
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = bgBase,
                         modifier = Modifier
-                            .width(108.dp)
-                            .height(158.dp)
+                            .width(102.dp)
+                            .height(152.dp)
                             .border(
-                                width = if (isViewed) 1.dp else 2.2.dp,
+                                width = if (isViewed) 1.dp else 2.dp,
                                 brush = if (isViewed) {
                                     Brush.linearGradient(listOf(extras.viewedRing.copy(alpha = 0.5f), extras.viewedRing.copy(alpha = 0.5f)))
                                 } else {
-                                    Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, extras.auroraAccent))
+                                    Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))
                                 },
-                                shape = RoundedCornerShape(22.dp)
+                                shape = RoundedCornerShape(16.dp)
                             )
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable {
                                 if (onOpenStatusViewer != null) onOpenStatusViewer(statuses, idx)
                                 else viewingStatusIndex = idx
@@ -491,20 +511,12 @@ fun UpdatesTab(
                 } else {
                     items(filteredChannels, key = { it.id }) { channel ->
                         val isFollowing = currentUserId in channel.followerUids
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(0.7.dp, extras.glassStroke),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 4.dp)
-                                .clickable { onOpenChannel(channel.id) }
-                                .testTag("channel_card_${channel.id}")
-                        ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .clickable { onOpenChannel(channel.id) }
+                                .padding(horizontal = 16.dp, vertical = 11.dp)
+                                .testTag("channel_card_${channel.id}"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             InitialsAvatar(name = channel.name, colorHex = channel.avatarColorHex, size = 50.dp)
@@ -549,7 +561,7 @@ fun UpdatesTab(
                                 OutlinedButton(
                                     onClick = { onToggleFollow(channel) },
                                     shape = RoundedCornerShape(999.dp),
-                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
+                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
                                     Text(strings.following, style = MaterialTheme.typography.labelMedium)
@@ -568,7 +580,7 @@ fun UpdatesTab(
                                 }
                             }
                         }
-                        }
+                        WhatsAppHairlineDivider(startIndent = 80.dp)
                     }
                 }
             }

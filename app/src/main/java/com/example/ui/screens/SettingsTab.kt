@@ -46,6 +46,8 @@ import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wallpaper
@@ -82,14 +84,18 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.BlockedUser
+import com.example.data.Conversation
 import com.example.data.LinkChallenge
 import com.example.data.LinkedDevice
 import com.example.data.ModerationReport
 import com.example.data.UiState
 import com.example.data.UserProfile
+import com.example.ui.components.DefaultDisappearingTimerDialog
 import com.example.ui.components.InitialsAvatar
+import com.example.ui.components.StorageManagerDialog
 import com.example.ui.components.WhatsAppHairlineDivider
 import com.example.ui.components.WhatsAppSectionGap
+import com.example.ui.components.formatDisappearingLabel
 import com.example.ui.components.parseHexColor
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AppLanguage
@@ -145,7 +151,25 @@ fun SettingsTab(
     onSetGroupNotifEnabled: (Boolean) -> Unit = {},
     onSetCallNotifEnabled: (Boolean) -> Unit = {},
     onSetNotifVibrate: (Boolean) -> Unit = {},
-    onResetNotifications: () -> Unit = {}
+    onResetNotifications: () -> Unit = {},
+    onOpenBusinessTools: () -> Unit = {},
+    onOpenCustomLists: () -> Unit = {},
+    onOpenStatusPrivacy: () -> Unit = {},
+    onOpenBackupRestore: () -> Unit = {},
+    onOpenContactsDirectory: () -> Unit = {},
+    onOpenBroadcastLists: () -> Unit = {},
+    onOpenScheduledMessages: () -> Unit = {},
+    onOpenStarredHub: () -> Unit = {},
+    onOpenContactCard: () -> Unit = {},
+    defaultDisappearingHours: Long = 0L,
+    onSetDefaultDisappearingHours: (Long) -> Unit = {},
+    conversations: List<Conversation> = emptyList(),
+    onOpenConversation: (Conversation) -> Unit = {},
+    statusPrivacyLabel: String = "",
+    customListsCount: Int = 0,
+    catalogCount: Int = 0,
+    broadcastListsCount: Int = 0,
+    scheduledMessagesCount: Int = 0
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -170,6 +194,8 @@ fun SettingsTab(
     var showNotificationsDialog by remember { mutableStateOf(false) }
     var showStorageDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showDefaultTimerDialog by remember { mutableStateOf(false) }
+    var showDefaultTimerDialog by remember { mutableStateOf(false) }
 
     var settingsQuery by remember { mutableStateOf("") }
     val extras = DarkChatThemeDefaults.colors
@@ -196,92 +222,75 @@ fun SettingsTab(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(bottom = 104.dp)
     ) {
-        // Next-gen Elevated Profile Hero Card
+        // Authentic WhatsApp flat profile header row
         item(key = "profile_header") {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(0.8.dp, extras.glassStroke),
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
                     .clickable { showEditProfile = true }
-                    .testTag("edit_profile_button")
+                    .padding(horizontal = 18.dp, vertical = 16.dp)
+                    .testTag("edit_profile_button"),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                        .padding(horizontal = 16.dp, vertical = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    InitialsAvatar(
-                        name = profile?.displayName ?: strings.appName,
-                        colorHex = profile?.avatarColorHex ?: "#1DAA61",
-                        size = 66.dp,
-                        onlineDot = streamConnected
+                InitialsAvatar(
+                    name = profile?.displayName ?: strings.appName,
+                    colorHex = profile?.avatarColorHex ?: "#1DAA61",
+                    size = 64.dp,
+                    onlineDot = streamConnected
+                )
+                Spacer(Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = profile?.displayName ?: strings.appName,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = profile?.bio?.ifBlank { "@${profile.username}" } ?: (if (isRtl) "متاح الآن" else "Available"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!profile?.email.isNullOrBlank()) {
                         Text(
-                            text = profile?.displayName ?: strings.appName,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
+                            text = profile.email,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = profile?.bio?.ifBlank { "@${profile.username}" } ?: (if (isRtl) "متاح الآن" else "Available"),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (!profile?.email.isNullOrBlank()) {
-                            Text(
-                                text = profile.email,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { showDevicesDialog = true },
-                        modifier = Modifier.testTag("settings_qr_shortcut")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.QrCode2,
-                            contentDescription = strings.linkedDevices,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }
+                IconButton(
+                    onClick = onOpenContactCard,
+                    modifier = Modifier.testTag("settings_contact_card_shortcut")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.QrCode2,
+                        contentDescription = if (isRtl) "بطاقة التواصل" else "My Contact Card",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(25.dp)
+                    )
+                }
             }
+            WhatsAppHairlineDivider()
         }
 
-        // Sleek Search Bar
+        // Sleek WhatsApp full-pill search bar
         item(key = "settings_search_bar") {
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(999.dp),
                 color = extras.searchPill,
-                border = BorderStroke(0.8.dp, extras.glassStroke),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                    .height(46.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .height(44.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 4.dp),
+                    modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
@@ -358,6 +367,24 @@ fun SettingsTab(
                         subtitle = if (appLockPinHash.isNotBlank()) (if (isRtl) "مفعّل لحماية محادثاتك" else "Enabled for extra privacy") else (if (isRtl) "غير مفعّل" else "Not configured"),
                         badge = if (appLockPinHash.isNotBlank()) (if (isRtl) "مفعّل" else "ON") else null
                     ) { showAppLockDialog = true }
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Timer,
+                        iconBg = Color(0xFF0F766E),
+                        title = if (isRtl) "مؤقت الرسائل الافتراضي" else "Default message timer",
+                        subtitle = if (isRtl) "تطبيق الاختفاء التلقائي على الدردشات الجديدة" else "Auto-set timer on new individual chats",
+                        badge = formatDisappearingLabel(defaultDisappearingHours, isRtl),
+                        testTag = "settings_default_timer_row",
+                        onClick = { showDefaultTimerDialog = true }
+                    )
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Timer,
+                        iconBg = Color(0xFF0F766E),
+                        title = if (isRtl) "مؤقت الرسائل الافتراضي" else "Default message timer",
+                        subtitle = if (isRtl) "تطبيق الاختفاء التلقائي على الدردشات الجديدة" else "Auto-set timer on new individual chats",
+                        badge = formatDisappearingLabel(defaultDisappearingHours, isRtl),
+                        testTag = "settings_default_timer_row",
+                        onClick = { showDefaultTimerDialog = true }
+                    )
                     ModernSettingsRow(
                         icon = Icons.Outlined.Block,
                         iconBg = Color(0xFFDC2626),
@@ -442,6 +469,82 @@ fun SettingsTab(
                         onClick = { showLanguagePicker = true }
                     )
                 }
+                WhatsAppSectionGap()
+            }
+        }
+
+        // WhatsApp Business, Organization & Backup section
+        if (matches("business", "catalog", "lists", "backup", "restore", "contacts", "status", "أعمال", "كتالوج", "قوائم", "نسخ", "استعادة", "جهات", "حالة")) {
+            item(key = "business_org_rows") {
+                SettingsSectionLabel(if (isRtl) "الأعمال والتنظيم والنسخ الاحتياطي" else "Business, Lists & Backup")
+                ModernSettingsRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    iconBg = Color(0xFF00A884),
+                    title = if (isRtl) "أدوات الأعمال والكتالوج" else "Business Tools & Catalog",
+                    subtitle = if (isRtl) "ملف العمل، المنتجات، الردود الآلية والتصنيفات" else "Profile, catalog, auto-replies & labels",
+                    badge = catalogCount.takeIf { it > 0 }?.toString(),
+                    testTag = "settings_business_tools_row",
+                    onClick = onOpenBusinessTools
+                )
+                ModernSettingsRow(
+                    icon = Icons.AutoMirrored.Outlined.Chat,
+                    iconBg = Color(0xFF0284C7),
+                    title = if (isRtl) "القوائم المخصصة" else "Custom Chat Lists",
+                    subtitle = if (isRtl) "نظّم محادثاتك في فلاتر مثل العمل والعائلة" else "Organize chats into Work, Family & VIP tabs",
+                    badge = customListsCount.takeIf { it > 0 }?.toString(),
+                    testTag = "settings_custom_lists_row",
+                    onClick = onOpenCustomLists
+                )
+                ModernSettingsRow(
+                    icon = Icons.Outlined.PersonOutline,
+                    iconBg = Color(0xFF0D9488),
+                    title = if (isRtl) "جهات الاتصال" else "Contacts Directory",
+                    subtitle = if (isRtl) "تصفح جهات الاتصال والمفضلة والاتصال السريع" else "Browse contacts, favorites & quick call",
+                    testTag = "settings_contacts_row",
+                    onClick = onOpenContactsDirectory
+                )
+                ModernSettingsRow(
+                    icon = Icons.Outlined.Visibility,
+                    iconBg = Color(0xFF16A34A),
+                    title = if (isRtl) "خصوصية الحالة" else "Status Privacy",
+                    subtitle = statusPrivacyLabel.ifBlank { if (isRtl) "جهات اتصالي" else "My contacts" },
+                    testTag = "settings_status_privacy_row",
+                    onClick = onOpenStatusPrivacy
+                )
+                ModernSettingsRow(
+                    icon = Icons.Outlined.Download,
+                    iconBg = Color(0xFF2563EB),
+                    title = if (isRtl) "النسخ الاحتياطي والاستعادة" else "Backup & Restore",
+                    subtitle = if (isRtl) "نسخة محلية آمنة لإعداداتك وقوائمك وكتالوجك" else "Export or restore local workspace snapshot",
+                    testTag = "settings_backup_restore_row",
+                    onClick = onOpenBackupRestore
+                )
+                ModernSettingsRow(
+                    icon = Icons.Outlined.Share,
+                    iconBg = Color(0xFF0F766E),
+                    title = if (isRtl) "قوائم البث الجماعي" else "Broadcast Lists",
+                    subtitle = if (isRtl) "أرسل رسالة واحدة لعدة مستلمين معاً" else "Send one message to multiple recipients",
+                    badge = broadcastListsCount.takeIf { it > 0 }?.toString(),
+                    testTag = "settings_broadcast_lists_row",
+                    onClick = onOpenBroadcastLists
+                )
+                ModernSettingsRow(
+                    icon = Icons.Outlined.Notifications,
+                    iconBg = Color(0xFF4F46E5),
+                    title = if (isRtl) "الرسائل المجدولة والتذكيرات" else "Scheduled Messages",
+                    subtitle = if (isRtl) "جدولة رسائل لإرسالها في وقت لاحق" else "Queue messages to send later",
+                    badge = scheduledMessagesCount.takeIf { it > 0 }?.toString(),
+                    testTag = "settings_scheduled_messages_row",
+                    onClick = onOpenScheduledMessages
+                )
+                ModernSettingsRow(
+                    icon = Icons.Outlined.StarOutline,
+                    iconBg = Color(0xFFD97706),
+                    title = if (isRtl) "المثبتة والمميزة بنجمة" else "Pinned & Starred Hub",
+                    subtitle = if (isRtl) "الوصول السريع للمحادثات والرسائل المميزة" else "Quick access to pinned chats & starred items",
+                    testTag = "settings_starred_hub_row",
+                    onClick = onOpenStarredHub
+                )
                 WhatsAppSectionGap()
             }
         }
@@ -608,11 +711,22 @@ fun SettingsTab(
     }
 
     if (showStorageDialog) {
-        StorageDataDialog(
+        StorageManagerDialog(
             mediaAutoDownload = mediaAutoDownload,
-            isRtl = isRtl,
+            conversations = conversations,
+            isAr = isRtl,
             onSetMediaAutoDownload = onSetMediaAutoDownload,
+            onOpenConversation = onOpenConversation,
             onDismiss = { showStorageDialog = false }
+        )
+    }
+
+    if (showDefaultTimerDialog) {
+        DefaultDisappearingTimerDialog(
+            selectedHours = defaultDisappearingHours,
+            isAr = isRtl,
+            onSelect = onSetDefaultDisappearingHours,
+            onDismiss = { showDefaultTimerDialog = false }
         )
     }
 
@@ -1004,12 +1118,12 @@ private fun ModernSettingsRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Surface(
-            shape = CircleShape,
-            color = iconBg.copy(alpha = 0.16f),
-            modifier = Modifier.size(40.dp)
+            shape = RoundedCornerShape(12.dp),
+            color = iconBg.copy(alpha = 0.12f),
+            modifier = Modifier.size(38.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = iconBg, modifier = Modifier.size(21.dp))
+                Icon(icon, contentDescription = null, tint = iconBg, modifier = Modifier.size(20.dp))
             }
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -1036,7 +1150,7 @@ private fun ModernSettingsRow(
             }
         }
     }
-    WhatsAppHairlineDivider(startIndent = 74.dp)
+    WhatsAppHairlineDivider(startIndent = 72.dp)
 }
 
 @Composable
@@ -1058,12 +1172,12 @@ private fun SettingsToggleRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Surface(
-            shape = CircleShape,
-            color = iconBg.copy(alpha = 0.16f),
-            modifier = Modifier.size(40.dp)
+            shape = RoundedCornerShape(12.dp),
+            color = iconBg.copy(alpha = 0.12f),
+            modifier = Modifier.size(38.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = iconBg, modifier = Modifier.size(21.dp))
+                Icon(icon, contentDescription = null, tint = iconBg, modifier = Modifier.size(20.dp))
             }
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -1082,5 +1196,5 @@ private fun SettingsToggleRow(
             modifier = Modifier.testTag(testTag)
         )
     }
-    WhatsAppHairlineDivider(startIndent = 74.dp)
+    WhatsAppHairlineDivider(startIndent = 72.dp)
 }

@@ -204,12 +204,12 @@ fun CommunitiesTab(
                 } else {
                     items(communitiesState.data, key = { it.id }) { community ->
                         Surface(
-                            shape = RoundedCornerShape(22.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(0.8.dp, extras.glassStroke),
+                            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
                                 .clickable { selectedCommunity = community }
                                 .testTag("community_card_${community.id}")
                         ) {
