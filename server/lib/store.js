@@ -1,205 +1,170 @@
-"use strict";
+'use strict';
 
-const fs = require("fs");
-const path = require("path");
-const { EventEmitter } = require("events");
+const fs = require('fs');
+const path = require('path');
+const { resolveConfinedPath, newId } = require('./security');
 
-const COLLECTIONS = [
-  "users",
-  "publicProfiles",
-  "blocked",
-  "devices",
-  "conversations",
-  "messages",
-  "events",
-  "joinRequests",
-  "memberTags",
-  "media",
-  "communities",
-  "channels",
-  "channelPosts",
-  "statuses",
-  "calls",
-  "callSignals",
-  "callLinks",
-  "stickerPacks",
-  "voiceChats",
-  "linkChallenges",
-  "reports",
-  "adminLogs",
-  "inviteCodes",
-  "otps",
-  "sessions",
-];
+const DEFAULT_CONFIG = {
+  appName: 'ديجيتال شات',
+  maxGroupMembers: 1024,
+  maxCommunityMembers: 2000,
+  maxCommunityGroups: 100,
+  maxCallParticipants: 32,
+  maxBroadcastRecipients: 256,
+  maxLinkedDevices: 4,
+  maxPinnedChats: 3,
+  maxPinnedMessages: 4,
+  maxForwardTargets: 5,
+  maxMediaBatch: 100,
+  maxDocumentSizeBytes: 25 * 1024 * 1024,
+  maxMessageLength: 65536,
+  maxCaptionLength: 1024,
+  maxAboutLength: 139,
+  maxGroupNameLength: 100,
+  maxGroupDescriptionLength: 512,
+  editWindowMs: 15 * 60 * 1000,
+  deleteForEveryoneWindowMs: (2 * 24 + 12) * 60 * 60 * 1000,
+  statusTtlMs: 24 * 60 * 60 * 1000,
+  videoNoteMaxSeconds: 60,
+  scheduledMinLeadMs: 10 * 60 * 1000,
+  scheduledMaxLeadMs: 14 * 24 * 60 * 60 * 1000,
+  mentionAllAdminThreshold: 32,
+  aiEnabled: true,
+  callsEnabled: true,
+  googleAuthEnabled: true,
+  phoneOptional: true,
+  maintenanceMode: false,
+  maintenanceMessage: '',
+  announcementBanner: ''
+};
 
-/**
- * Atomic JSON-file database with an in-memory cache and real-time EventEmitter bus.
- * Each collection maps cleanly to `<DATA_DIR>/<collection>.json`.
- */
-class JsonStore extends EventEmitter {
+const COLLECTION_DEFAULTS = {
+  users: [],
+  sessions: [],
+  devices: [],
+  contacts: [],
+  blocks: [],
+  chats: [],
+  messages: [],
+  reactions: [],
+  polls: [],
+  events: [],
+  statuses: [],
+  communities: [],
+  channels: [],
+  channel_posts: [],
+  lists: [],
+  calls: [],
+  call_links: [],
+  scheduled: [],
+  reports: [],
+  appeals: [],
+  audit_logs: [],
+  stickers: [],
+  broadcasts: [],
+  config: DEFAULT_CONFIG
+};
+
+class AtomicJsonStore {
   constructor(dataDir) {
-    super();
-    this.setMaxListeners(200);
     this.dataDir = path.resolve(dataDir);
-    this.uploadsDir = path.join(this.dataDir, "uploads");
+    this.uploadsDir = path.join(this.dataDir, 'uploads');
+    this.stickersDir = path.join(this.dataDir, 'stickers');
     this.cache = new Map();
-    this.writeLocks = new Map();
+    this.writeQueues = new Map();
+
     fs.mkdirSync(this.dataDir, { recursive: true });
     fs.mkdirSync(this.uploadsDir, { recursive: true });
-    this._loadAll();
+    fs.mkdirSync(this.stickersDir, { recursive: true });
+
+    for (const name of Object.keys(COLLECTION_DEFAULTS)) {
+      this._loadSync(name);
+    }
   }
 
-  _collectionPath(name) {
-    if (!COLLECTIONS.includes(name)) {
-      throw new Error(`Invalid collection name: ${name}`);
+  _filePath(name) {
+    if (!Object.prototype.hasOwnProperty.call(COLLECTION_DEFAULTS, name)) {
+      throw new Error(`UNKNOWN_COLLECTION:${name}`);
     }
-    const resolved = path.resolve(this.dataDir, `${name}.json`);
-    if (!resolved.startsWith(this.dataDir + path.sep)) {
-      throw new Error("Path traversal blocked");
-    }
-    return resolved;
+    return resolveConfinedPath(this.dataDir, `${name}.json`);
   }
 
-  _loadAll() {
-    for (const name of COLLECTIONS) {
-      const filePath = this._collectionPath(name);
-      if (!fs.existsSync(filePath)) {
-        this.cache.set(name, []);
-        this._writeSyncAtomic(filePath, []);
-        continue;
+  _loadSync(name) {
+    const file = this._filePath(name);
+    const fallback = structuredClone(COLLECTION_DEFAULTS[name]);
+    if (!fs.existsSync(file)) {
+      this.cache.set(name, fallback);
+      this._writeAtomicSync(name, fallback);
+      return fallback;
+    }
+    try {
+      const raw = fs.readFileSync(file, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (name === 'config') {
+        const merged = { ...DEFAULT_CONFIG, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+        this.cache.set(name, merged);
+        return merged;
       }
-      try {
-        const raw = fs.readFileSync(filePath, "utf8").trim();
-        const parsed = raw ? JSON.parse(raw) : [];
-        this.cache.set(name, Array.isArray(parsed) ? parsed : []);
-      } catch (err) {
-        const backupPath = `${filePath}.corrupt.${Date.now()}`;
-        try {
-          fs.copyFileSync(filePath, backupPath);
-        } catch {
-          // Ignore backup errors
-        }
-        this.cache.set(name, []);
-        this._writeSyncAtomic(filePath, []);
-        console.error(`[store] Recovered corrupt ${name}.json (backup: ${path.basename(backupPath)}):`, err.message);
-      }
+      const value = Array.isArray(parsed) ? parsed : fallback;
+      this.cache.set(name, value);
+      return value;
+    } catch {
+      const backupFile = `${file}.corrupt-${Date.now()}`;
+      try { fs.copyFileSync(file, backupFile); } catch {}
+      this.cache.set(name, fallback);
+      this._writeAtomicSync(name, fallback);
+      return fallback;
     }
   }
 
-  _writeSyncAtomic(filePath, data) {
-    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-    const serialized = JSON.stringify(data, null, 2);
-    fs.writeFileSync(tmpPath, serialized, "utf8");
-    fs.renameSync(tmpPath, filePath);
+  _writeAtomicSync(name, data) {
+    const file = this._filePath(name);
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmp, file);
   }
 
-  _enqueuePersist(name) {
-    const prev = this.writeLocks.get(name) || Promise.resolve();
-    const next = prev
-      .catch(() => {})
-      .then(() => {
-        const filePath = this._collectionPath(name);
-        const snapshot = this.cache.get(name) || [];
-        return fs.promises
-          .writeFile(`${filePath}.${process.pid}.tmp`, JSON.stringify(snapshot, null, 2), "utf8")
-          .then(() => fs.promises.rename(`${filePath}.${process.pid}.tmp`, filePath));
-      });
-    this.writeLocks.set(name, next);
-    return next;
-  }
-
-  all(name) {
+  get(name) {
     if (!this.cache.has(name)) {
-      throw new Error(`Unknown collection: ${name}`);
+      this._loadSync(name);
     }
     return this.cache.get(name);
   }
 
-  findById(name, id) {
-    return this.all(name).find((item) => item.id === id) || null;
+  save(name, nextData) {
+    this.cache.set(name, nextData);
+    const prev = this.writeQueues.get(name) || Promise.resolve();
+    const task = prev
+      .catch(() => {})
+      .then(() => {
+        this._writeAtomicSync(name, this.cache.get(name));
+      });
+    this.writeQueues.set(name, task);
+    return task;
   }
 
-  findOne(name, predicate) {
-    return this.all(name).find(predicate) || null;
+  async flushAll() {
+    await Promise.all([...this.writeQueues.values()]);
   }
 
-  filter(name, predicate) {
-    return this.all(name).filter(predicate);
-  }
-
-  async insert(name, record) {
-    const list = this.all(name);
-    list.push(record);
-    await this._enqueuePersist(name);
-    return record;
-  }
-
-  async replace(name, id, updater) {
-    const list = this.all(name);
-    const idx = list.findIndex((item) => item.id === id);
-    if (idx === -1) return null;
-    const updated = typeof updater === "function" ? updater(list[idx]) : updater;
-    list[idx] = updated;
-    await this._enqueuePersist(name);
-    return updated;
-  }
-
-  async upsert(name, predicate, recordFactory) {
-    const list = this.all(name);
-    const idx = list.findIndex(predicate);
-    let result;
-    if (idx === -1) {
-      result = recordFactory(null);
-      list.push(result);
-    } else {
-      result = recordFactory(list[idx]);
-      list[idx] = result;
-    }
-    await this._enqueuePersist(name);
-    return result;
-  }
-
-  async removeWhere(name, predicate) {
-    const list = this.all(name);
-    const kept = [];
-    let removedCount = 0;
-    for (const item of list) {
-      if (predicate(item)) {
-        removedCount += 1;
-      } else {
-        kept.push(item);
-      }
-    }
-    if (removedCount > 0) {
-      this.cache.set(name, kept);
-      await this._enqueuePersist(name);
-    }
-    return removedCount;
-  }
-
-  async saveAll(name) {
-    await this._enqueuePersist(name);
-  }
-
-  notify(topic, meta = {}) {
-    this.emit("change", {
-      topic,
-      ts: Date.now(),
-      targetUids: Array.isArray(meta.targetUids) ? meta.targetUids : null,
-      adminOnly: Boolean(meta.adminOnly),
-      conversationId: meta.conversationId || null,
-      channelId: meta.channelId || null,
-    });
-  }
-
-  stats() {
-    const out = {};
-    for (const name of COLLECTIONS) {
-      if (name === "sessions" || name === "otps") continue;
-      out[name] = (this.cache.get(name) || []).length;
-    }
-    return out;
+  addAudit({ actorId, actorEmail, action, targetType, targetId, summary, meta = {} }) {
+    const logs = this.get('audit_logs');
+    const entry = {
+      id: newId('aud'),
+      actorId: actorId || 'system',
+      actorEmail: actorEmail || 'system',
+      action,
+      targetType: targetType || '',
+      targetId: targetId || '',
+      summary: summary || '',
+      meta,
+      createdAt: Date.now()
+    };
+    logs.unshift(entry);
+    if (logs.length > 1500) logs.length = 1500;
+    this.save('audit_logs', logs);
+    return entry;
   }
 }
 
-module.exports = { JsonStore, COLLECTIONS };
+module.exports = { AtomicJsonStore, DEFAULT_CONFIG };

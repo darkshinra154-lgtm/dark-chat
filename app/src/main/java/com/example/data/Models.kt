@@ -1,372 +1,252 @@
 package com.example.data
 
-import androidx.annotation.Keep
-import java.util.Date
+import org.json.JSONObject
 
-@Keep
-data class AppTimestamp(
-    val seconds: Long = 0L,
-    val nanoseconds: Int = 0
-) : Comparable<AppTimestamp> {
-    fun toDate(): Date = Date(seconds * 1000L + nanoseconds / 1_000_000L)
-    fun toMillis(): Long = seconds * 1000L + nanoseconds / 1_000_000L
-
-    override fun compareTo(other: AppTimestamp): Int {
-        val sec = seconds.compareTo(other.seconds)
-        return if (sec != 0) sec else nanoseconds.compareTo(other.nanoseconds)
-    }
-
-    companion object {
-        fun fromMillis(millis: Long): AppTimestamp {
-            val secs = millis / 1000L
-            val nanos = ((millis % 1000L) * 1_000_000L).toInt()
-            return AppTimestamp(secs, nanos)
-        }
-
-        fun now(): AppTimestamp = fromMillis(System.currentTimeMillis())
-    }
-}
-
-@Keep
 data class UserProfile(
     val id: String = "",
-    val userId: String = "",
     val displayName: String = "",
     val username: String = "",
-    val bio: String = "",
     val email: String = "",
-    val photoUrl: String = "",
-    val avatarColorHex: String = "#00A884",
-    val accountStatus: String = "active",
-    val privacyLastSeen: String = "everyone",
-    val privacyPhoto: String = "everyone",
-    val privacyAbout: String = "everyone",
-    val privacyReadReceipts: Boolean = true,
-    val privacyGroups: String = "everyone",
-    val silenceUnknownCalls: Boolean = false,
-    val discoverable: Boolean = true,
-    val createdAt: AppTimestamp? = null,
-    val updatedAt: AppTimestamp? = null
+    val phone: String = "",
+    val avatarUrl: String = "",
+    val about: String = "",
+    val role: String = "user",
+    val status: String = "active",
+    val isOnline: Boolean = false,
+    val lastSeen: Long = 0L,
+    val hasGoogleLinked: Boolean = false,
+    val twoFactorEnabled: Boolean = false,
+    val banReason: String = "",
+    val banUntil: Long = 0L,
+    val privacy: PrivacyPrefs = PrivacyPrefs()
 )
 
-@Keep
-data class PublicProfile(
-    val id: String = "",
-    val userId: String = "",
-    val displayName: String = "",
-    val username: String = "",
-    val bio: String = "",
-    val avatarColorHex: String = "#00A884",
-    val onlineState: String = "online",
-    val discoverable: Boolean = true,
-    val createdAt: AppTimestamp? = null,
-    val updatedAt: AppTimestamp? = null
+data class PrivacyPrefs(
+    val lastSeen: String = "everyone",
+    val profilePhoto: String = "everyone",
+    val about: String = "everyone",
+    val status: String = "everyone",
+    val readReceipts: Boolean = true,
+    val groupsAdd: String = "everyone",
+    val blockUnknown: Boolean = false,
+    val scamAlert: Boolean = true,
+    val linkPreviews: Boolean = true
 )
 
-@Keep
-data class BlockedUser(
-    val id: String = "",
-    val blockedUid: String = "",
-    val displayName: String = "",
-    val createdAt: AppTimestamp? = null
+data class AccountRestriction(
+    val code: String = "ACCOUNT_BANNED",
+    val status: String = "banned",
+    val reason: String = "تم تقييد هذا الحساب مؤقتًا للمراجعة.",
+    val until: Long = 0L
 )
 
-@Keep
-data class LinkedDevice(
-    val id: String = "",
-    val deviceName: String = "",
-    val platform: String = "Android",
-    val appVersion: String = "2.0",
-    val activeSession: Boolean = true,
-    val createdAt: AppTimestamp? = null,
-    val lastActiveAt: AppTimestamp? = null
-)
-
-@Keep
-data class Conversation(
-    val id: String = "",
-    val conversationType: String = "direct",
-    val title: String = "",
-    val description: String = "",
-    val memberUids: List<String> = emptyList(),
-    val adminUids: List<String> = emptyList(),
-    val creatorUid: String = "",
-    val inviteCode: String = "",
-    val inviteLink: String = "",
-    val communityId: String = "",
-    val lastMessageText: String = "",
-    val lastMessageSenderUid: String = "",
-    val lastMessageKind: String = "text",
-    val pinnedFlag: Boolean = false,
-    val mutedFlag: Boolean = false,
-    val archivedFlag: Boolean = false,
-    val favoriteFlag: Boolean = false,
-    val unreadCount: Long = 0L,
-    val onlyAdminsPost: Boolean = false,
-    val onlyAdminsAddMembers: Boolean = false,
-    val requireApproval: Boolean = false,
-    val allowAllMentionAdminsOnly: Boolean = false,
-    val disappearingHours: Long = 0L,
-    val avatarColorHex: String = "#00A884",
-    val createdAt: AppTimestamp? = null,
-    val updatedAt: AppTimestamp? = null
-)
-
-@Keep
-data class ChatMessage(
-    val id: String = "",
-    val clientMessageId: String = "",
-    val conversationId: String = "",
-    val senderUid: String = "",
-    val senderName: String = "",
-    val memberUids: List<String> = emptyList(),
-    val body: String = "",
-    val kind: String = "text",
-    val mediaUri: String = "",
-    val mediaId: String = "",
-    val mediaMime: String = "",
-    val mediaName: String = "",
-    val mediaSize: Long = 0L,
-    val voiceDurationMs: Long = 0L,
-    val viewOnce: Boolean = false,
-    val viewOnceOpenedBy: Map<String, Long> = emptyMap(),
-    val forwarded: Boolean = false,
-    val replyToMessageId: String = "",
-    val replyToPreview: String = "",
-    val deliveryState: String = "sent",
-    val readBy: Map<String, Long> = emptyMap(),
-    val starredBy: List<String> = emptyList(),
-    val keptBy: List<String> = emptyList(),
-    val editedFlag: Boolean = false,
-    val deletedForAll: Boolean = false,
-    val pinnedFlag: Boolean = false,
-    val expiresAtMillis: Long = 0L,
-    val reactions: Map<String, String> = emptyMap(),
-    val pollQuestion: String = "",
-    val pollOptions: List<String> = emptyList(),
-    val pollAllowMultiple: Boolean = false,
-    val pollAnonymous: Boolean = false,
-    val pollExpiresAt: Long = 0L,
-    val pollVoterMap: Map<String, String> = emptyMap(),
-    val pollOptionCounts: Map<String, Int> = emptyMap(),
-    val createdAt: AppTimestamp? = null,
-    val updatedAt: AppTimestamp? = null
-)
-
-@Keep
-data class GroupMemberInfo(
-    val userId: String = "",
-    val displayName: String = "",
-    val username: String = "",
-    val avatarColorHex: String = "#00A884",
-    val isAdmin: Boolean = false,
-    val isCreator: Boolean = false,
-    val memberTag: String = "",
-    val onlineState: String = "offline"
-)
-
-@Keep
-data class JoinRequest(
-    val id: String = "",
-    val conversationId: String = "",
-    val requesterUid: String = "",
-    val requesterName: String = "",
-    val status: String = "pending",
-    val createdAt: AppTimestamp? = null
-)
-
-@Keep
-data class ChatEvent(
-    val id: String = "",
-    val conversationId: String = "",
-    val creatorUid: String = "",
-    val creatorName: String = "",
-    val title: String = "",
-    val description: String = "",
-    val location: String = "",
-    val callLink: String = "",
-    val allowGuests: Boolean = false,
-    val startsAt: Long = 0L,
-    val endsAt: Long = 0L,
-    val rsvps: Map<String, String> = emptyMap(),
-    val createdAt: AppTimestamp? = null
-)
-
-@Keep
-data class UploadedMedia(
-    val id: String = "",
-    val mimeType: String = "",
-    val kind: String = "",
-    val originalName: String = "",
-    val sizeBytes: Long = 0L,
-    val durationMs: Long = 0L,
-    val viewOnce: Boolean = false
-)
-
-@Keep
-data class CallSignal(
-    val id: String = "",
-    val callerUid: String = "",
-    val callerName: String = "",
-    val calleeUid: String = "",
-    val peerName: String = "",
-    val callType: String = "voice",
-    val roomName: String = "",
-    val status: String = "ringing",
+data class AppealItem(
+    val id: String,
+    val status: String,
+    val message: String,
+    val adminReply: String = "",
     val createdAt: Long = 0L
 )
 
-@Keep
-data class VoiceChatState(
+data class LastMessagePreview(
     val id: String = "",
-    val conversationId: String = "",
-    val hostUid: String = "",
-    val roomName: String = "",
-    val participantUids: List<String> = emptyList(),
-    val active: Boolean = false,
-    val startedAt: Long = 0L
+    val type: String = "text",
+    val text: String = "",
+    val senderId: String = "",
+    val senderName: String = "",
+    val createdAt: Long = 0L
 )
 
-@Keep
-data class LinkChallenge(
-    val id: String = "",
-    val code: String = "",
-    val challengeToken: String = "",
-    val qrPayload: String = "",
-    val expiresAt: Long = 0L
+data class PinnedPreview(
+    val id: String,
+    val text: String,
+    val senderName: String
 )
 
-@Keep
-data class ChannelStats(
-    val channelId: String = "",
-    val followerCount: Long = 0L,
-    val postCount: Long = 0L,
-    val pinnedPostCount: Long = 0L,
-    val totalReactions: Long = 0L
-)
-
-@Keep
-data class TypingEntry(
-    val userId: String = "",
-    val name: String = "",
-    val state: String = "typing"
-)
-
-@Keep
-data class GlobalSearchResult(
-    val conversations: List<Conversation> = emptyList(),
-    val messages: List<ChatMessage> = emptyList(),
-    val channels: List<Channel> = emptyList(),
-    val events: List<ChatEvent> = emptyList()
-)
-
-@Keep
-data class Community(
-    val id: String = "",
-    val name: String = "",
+data class ChatItem(
+    val id: String,
+    val type: String, // direct, group, announcement
+    val title: String,
     val description: String = "",
-    val creatorUid: String = "",
-    val adminUids: List<String> = emptyList(),
-    val memberUids: List<String> = emptyList(),
-    val subGroupIds: List<String> = emptyList(),
+    val avatarUrl: String = "",
+    val peer: UserProfile? = null,
+    val memberIds: List<String> = emptyList(),
+    val adminIds: List<String> = emptyList(),
+    val memberTags: Map<String, String> = emptyMap(),
     val inviteCode: String = "",
-    val inviteLink: String = "",
-    val avatarColorHex: String = "#2B7DE9",
-    val announcementText: String = "",
-    val createdAt: AppTimestamp? = null,
-    val updatedAt: AppTimestamp? = null
+    val disappearingSeconds: Int = 0,
+    val advancedPrivacy: Boolean = false,
+    val sendMessagesPerm: String = "all",
+    val lastMessage: LastMessagePreview? = null,
+    val unreadCount: Int = 0,
+    val pinned: Boolean = false,
+    val archived: Boolean = false,
+    val locked: Boolean = false,
+    val mutedUntil: Long = 0L,
+    val favorite: Boolean = false,
+    val draft: String = "",
+    val pinnedMessages: List<PinnedPreview> = emptyList(),
+    val safetyNumber: String = "",
+    val updatedAt: Long = 0L
 )
 
-@Keep
-data class Channel(
-    val id: String = "",
-    val name: String = "",
+data class ReplyPreview(
+    val id: String,
+    val senderName: String,
+    val text: String
+)
+
+data class PollOption(
+    val id: String,
+    val text: String,
+    val voterIds: List<String> = emptyList()
+)
+
+data class PollData(
+    val id: String,
+    val question: String,
+    val allowMultiple: Boolean = false,
+    val anonymous: Boolean = false,
+    val options: List<PollOption> = emptyList()
+)
+
+data class EventData(
+    val id: String,
+    val title: String,
     val description: String = "",
-    val creatorUid: String = "",
-    val adminUids: List<String> = emptyList(),
-    val followerUids: List<String> = emptyList(),
-    val followerCount: Long = 0L,
-    val publicFlag: Boolean = true,
-    val verifiedFlag: Boolean = false,
-    val category: String = "General",
-    val avatarColorHex: String = "#8B5CF6",
-    val createdAt: AppTimestamp? = null,
-    val updatedAt: AppTimestamp? = null
+    val location: String = "",
+    val startsAt: Long = 0L,
+    val rsvp: Map<String, String> = emptyMap()
 )
 
-@Keep
-data class ChannelPost(
-    val id: String = "",
-    val channelId: String = "",
-    val authorUid: String = "",
-    val authorName: String = "",
-    val body: String = "",
-    val kind: String = "text",
-    val mediaUri: String = "",
-    val pinnedFlag: Boolean = false,
-    val reactionCount: Long = 0L,
-    val publicFlag: Boolean = true,
-    val createdAt: AppTimestamp? = null,
-    val updatedAt: AppTimestamp? = null
-)
-
-@Keep
-data class StatusUpdate(
-    val id: String = "",
-    val authorUid: String = "",
-    val authorName: String = "",
+data class MessageItem(
+    val id: String,
+    val chatId: String,
+    val senderId: String,
+    val senderName: String,
+    val type: String, // text, system, ai, image, video, audio, video_note, sticker, document, location, poll, event, view_once
+    val text: String,
+    val mediaUrl: String = "",
+    val mediaName: String = "",
+    val durationSec: Int = 0,
     val caption: String = "",
-    val mediaId: String = "",
-    val groupId: String = "",
-    val bgColorHex: String = "#0B3F36",
-    val privacy: String = "contacts",
-    val viewerUids: List<String> = emptyList(),
-    val reactionCount: Long = 0L,
-    val activeFlag: Boolean = true,
-    val expiresAtMillis: Long = 0L,
-    val createdAt: AppTimestamp? = null,
-    val updatedAt: AppTimestamp? = null
+    val viewOnce: Boolean = false,
+    val viewedBy: List<String> = emptyList(),
+    val replyTo: ReplyPreview? = null,
+    val forwarded: Boolean = false,
+    val status: String = "sent", // pending, sent, delivered, read, failed
+    val deliveredTo: List<String> = emptyList(),
+    val readBy: List<String> = emptyList(),
+    val edited: Boolean = false,
+    val deletedForEveryone: Boolean = false,
+    val starredBy: List<String> = emptyList(),
+    val pinned: Boolean = false,
+    val kept: Boolean = false,
+    val reactions: Map<String, List<String>> = emptyMap(),
+    val poll: PollData? = null,
+    val event: EventData? = null,
+    val createdAt: Long = 0L
 )
 
-@Keep
-data class CallLog(
-    val id: String = "",
-    val userId: String = "",
-    val peerName: String = "",
-    val peerUid: String = "",
-    val callType: String = "voice",
-    val direction: String = "outgoing",
-    val durationSeconds: Long = 0L,
-    val statusLabel: String = "Ready",
-    val createdAt: AppTimestamp? = null
+data class StatusItem(
+    val id: String,
+    val userId: String,
+    val userName: String,
+    val type: String,
+    val text: String,
+    val bgColor: String = "#065F46",
+    val mediaUrl: String = "",
+    val viewerIds: List<String> = emptyList(),
+    val likedBy: List<String> = emptyList(),
+    val createdAt: Long = 0L
 )
 
-@Keep
-data class ModerationReport(
-    val id: String = "",
-    val reporterUid: String = "",
-    val reporterName: String = "",
-    val targetType: String = "user",
-    val targetId: String = "",
-    val targetLabel: String = "",
-    val reason: String = "spam",
-    val details: String = "",
-    val attachedSnippet: String = "",
-    val reviewStatus: String = "open",
-    val decisionNote: String = "",
-    val reviewerUid: String = "",
-    val createdAt: AppTimestamp? = null,
-    val updatedAt: AppTimestamp? = null
+data class CommunityItem(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val memberIds: List<String> = emptyList(),
+    val groupIds: List<String> = emptyList(),
+    val createdAt: Long = 0L
 )
 
-@Keep
-data class AdminLog(
-    val id: String = "",
-    val actorUid: String = "",
-    val actorEmail: String = "",
-    val action: String = "",
-    val targetType: String = "",
-    val targetId: String = "",
-    val note: String = "",
-    val createdAt: AppTimestamp? = null
+data class ChannelItem(
+    val id: String,
+    val name: String,
+    val handle: String = "",
+    val description: String = "",
+    val verified: Boolean = false,
+    val isFollowing: Boolean = false,
+    val isAdmin: Boolean = false,
+    val followersCount: Int = 0,
+    val viewsTotal: Int = 0
 )
+
+data class ChannelPost(
+    val id: String,
+    val channelId: String,
+    val text: String,
+    val views: Int = 0,
+    val createdAt: Long = 0L
+)
+
+data class CallItem(
+    val id: String,
+    val roomName: String,
+    val type: String, // audio, video
+    val callerId: String,
+    val callerName: String,
+    val participantIds: List<String> = emptyList(),
+    val status: String, // ringing, active, ended, reject, busy
+    val createdAt: Long = 0L
+)
+
+data class StickerItem(
+    val id: String,
+    val label: String,
+    val imageUrl: String
+)
+
+data class StickerPack(
+    val id: String,
+    val title: String,
+    val coverUrl: String,
+    val stickers: List<StickerItem> = emptyList()
+)
+
+data class CustomList(
+    val id: String,
+    val name: String,
+    val chatIds: List<String> = emptyList()
+)
+
+data class DeviceSession(
+    val id: String,
+    val deviceName: String,
+    val platform: String,
+    val lastActiveAt: Long,
+    val current: Boolean
+)
+
+data class ScheduledItem(
+    val id: String,
+    val chatId: String,
+    val text: String,
+    val sendAt: Long
+)
+
+data class ServerProviders(
+    val googleEnabled: Boolean = false,
+    val phoneOptional: Boolean = true,
+    val aiConfigured: Boolean = false,
+    val livekitConfigured: Boolean = false,
+    val announcementBanner: String = ""
+)
+
+sealed class UiNotice {
+    data class Info(val text: String, val undoLabel: String? = null, val onUndo: (() -> Unit)? = null) : UiNotice()
+    data class Warning(val text: String) : UiNotice()
+}
+
+fun JSONObject.optStr(key: String, fallback: String = ""): String =
+    if (isNull(key)) fallback else optString(key, fallback)

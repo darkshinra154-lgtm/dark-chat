@@ -1,46 +1,25 @@
-"use strict";
+'use strict';
 
-/**
- * Optional ngrok tunnel helper for exposing the local Dark Chat Node.js server
- * through a reserved HTTPS domain (e.g. composure-hatchet-parasail.ngrok-free.dev).
- *
- * Gracefully skips if NGROK_AUTHTOKEN is empty or @ngrok/ngrok is not installed.
- */
-async function startTunnel(port) {
-  const token = String(process.env.NGROK_AUTHTOKEN || "").trim();
-  if (!token) {
-    return null;
+require('dotenv').config();
+const ngrok = require('@ngrok/ngrok');
+
+async function startTunnel() {
+  const port = Number(process.env.PORT || 3000);
+  const authtoken = process.env.NGROK_AUTHTOKEN;
+  const domain = process.env.NGROK_DOMAIN || undefined;
+  if (!authtoken) {
+    console.error('يرجى ضبط NGROK_AUTHTOKEN داخل ملف server/.env قبل تشغيل النفق.');
+    process.exit(1);
   }
-
-  let ngrok;
-  try {
-    ngrok = require("@ngrok/ngrok");
-  } catch {
-    console.warn("[ngrok] @ngrok/ngrok is not installed. Run `npm install` in server/ to enable tunnel.");
-    return null;
-  }
-
-  const options = {
-    addr: `http://${String(process.env.LOCAL_HOST || "127.0.0.1").trim()}:${port}`,
-    authtoken: token,
-  };
-
-  const domain = String(process.env.NGROK_DOMAIN || "").trim();
-  if (domain) {
-    options.domain = domain.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
-  }
-
-  const listener = await ngrok.forward(options);
-  return listener.url();
+  const listener = await ngrok.forward({
+    addr: port,
+    authtoken,
+    ...(domain ? { domain } : {})
+  });
+  console.log(`نفق ديجيتال شات يعمل على: ${listener.url()}`);
 }
 
-async function stopTunnel() {
-  try {
-    const ngrok = require("@ngrok/ngrok");
-    await ngrok.disconnect();
-  } catch {
-    // Ignore when tunnel wasn't started or package isn't installed
-  }
-}
-
-module.exports = { startTunnel, stopTunnel };
+startTunnel().catch((err) => {
+  console.error('تعذر تشغيل النفق:', err.message);
+  process.exit(1);
+});

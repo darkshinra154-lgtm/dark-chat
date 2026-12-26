@@ -1,15 +1,24 @@
 {
   "name": "digital-chat-server",
-  "version": "2.2.0",
-  "description": "Self-hosted Node.js backend for Digital Chat with standalone owner console, optional custom domain tunnel, email verification, AI proxy, and real-time calls",
+  "version": "3.0.0",
+  "description": "Digital Chat self-hosted Node.js backend with Express, Passport.js (local, Google OAuth2, JWT), atomic JSON-file database, SSE realtime, LiveKit call signaling, scheduled messages, real sticker packs, and @ai proxy",
   "main": "server.js",
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node test_server.js"
+    "test": "node test_server.js",
+    "tunnel": "node tunnel.js"
   },
   "dependencies": {
-    "@ngrok/ngrok": "^1.8.1"
+    "@ngrok/ngrok": "^1.8.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "passport": "^0.7.0",
+    "passport-google-oauth20": "^2.0.0",
+    "passport-jwt": "^4.0.1",
+    "passport-local": "^1.0.0"
   },
   "engines": {
     "node": ">=18.0.0"

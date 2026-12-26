@@ -1,108 +1,40 @@
-"use strict";
+'use strict';
 
-const crypto = require("crypto");
-
-function getLiveKitUrl() {
-  return String(process.env.LIVEKIT_URL || process.env.VITE_LIVEKIT_URL || "").trim();
-}
-
-function getLiveKitApiKey() {
-  return String(process.env.LIVEKIT_API_KEY || "").trim();
-}
-
-function getLiveKitApiSecret() {
-  return String(process.env.LIVEKIT_API_SECRET || "").trim();
-}
+const jwt = require('jsonwebtoken');
 
 function isLiveKitConfigured() {
-  const url = getLiveKitUrl();
-  const key = getLiveKitApiKey();
-  const secret = getLiveKitApiSecret();
-  return (
-    (url.startsWith("wss://") || url.startsWith("ws://")) &&
-    key.length >= 6 &&
-    secret.length >= 16
+  return Boolean(
+    process.env.LIVEKIT_URL &&
+    process.env.LIVEKIT_API_KEY &&
+    process.env.LIVEKIT_API_SECRET
   );
 }
 
-function sanitizeRoomName(raw) {
-  const cleaned = String(raw || "")
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 64);
-  return cleaned || `room-${crypto.randomBytes(4).toString("hex")}`;
-}
-
-function base64UrlEncode(input) {
-  const buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input), "utf8");
-  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-/**
- * Mints a standard LiveKit Access Token JWT (HS256) using only Node.js built-in crypto.
- * Keeps LIVEKIT_API_KEY and LIVEKIT_API_SECRET strictly on the server.
- */
-function mintLiveKitToken({
-  identity,
-  name,
-  roomName,
-  ttlSeconds = 3600,
-  canPublish = true,
-  canSubscribe = true,
-  canPublishData = true,
-}) {
+function mintLiveKitToken({ roomName, identity, name, ttlSeconds = 3600 }) {
   if (!isLiveKitConfigured()) {
-    const err = new Error(
-      "خدمة المكالمات غير متاحة حالياً. يرجى المحاولة لاحقاً."
-    );
-    err.status = 503;
-    throw err;
+    return null;
   }
-
-  const nowSec = Math.floor(Date.now() / 1000);
-  const expSec = nowSec + Math.max(60, Math.min(86400, Number(ttlSeconds) || 3600));
-  const safeRoom = sanitizeRoomName(roomName);
-  const safeIdentity = String(identity || "").trim().slice(0, 80);
-  const safeName = String(name || safeIdentity).trim().slice(0, 80);
-
-  const header = { alg: "HS256", typ: "JWT" };
+  const now = Math.floor(Date.now() / 1000);
   const payload = {
-    iss: getLiveKitApiKey(),
-    sub: safeIdentity,
-    name: safeName,
-    jti: crypto.randomBytes(12).toString("hex"),
-    nbf: nowSec - 5,
-    exp: expSec,
+    jti: `${identity}-${now}`,
+    iss: process.env.LIVEKIT_API_KEY,
+    sub: String(identity),
+    nbf: now - 5,
+    exp: now + ttlSeconds,
+    name: String(name || identity),
     video: {
+      room: String(roomName),
       roomJoin: true,
-      room: safeRoom,
-      canPublish: Boolean(canPublish),
-      canSubscribe: Boolean(canSubscribe),
-      canPublishData: Boolean(canPublishData),
-    },
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true
+    }
   };
-
-  const signingInput = `${base64UrlEncode(JSON.stringify(header))}.${base64UrlEncode(JSON.stringify(payload))}`;
-  const signature = crypto
-    .createHmac("sha256", getLiveKitApiSecret())
-    .update(signingInput)
-    .digest();
-
   return {
-    url: getLiveKitUrl(),
-    token: `${signingInput}.${base64UrlEncode(signature)}`,
-    roomName: safeRoom,
-    identity: safeIdentity,
-    name: safeName,
-    expiresAt: expSec * 1000,
+    url: process.env.LIVEKIT_URL,
+    roomName: String(roomName),
+    token: jwt.sign(payload, process.env.LIVEKIT_API_SECRET, { algorithm: 'HS256' })
   };
 }
 
-module.exports = {
-  getLiveKitUrl,
-  isLiveKitConfigured,
-  sanitizeRoomName,
-  mintLiveKitToken,
-};
+module.exports = { isLiveKitConfigured, mintLiveKitToken };

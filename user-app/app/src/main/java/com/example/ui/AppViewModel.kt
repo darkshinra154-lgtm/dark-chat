@@ -1,0 +1,1045 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class AppUiState(
+    val initializing: Boolean = true,
+    val session: LocalSession = LocalSession(),
+    val user: UserProfile? = null,
+    val restriction: AccountRestriction? = null,
+    val latestAppeal: AppealItem? = null,
+    val providers: ServerProviders = ServerProviders(),
+    val connected: Boolean = false,
+    val loading: Boolean = false,
+    val authError: String = "",
+    val twoFactorPrompt: Boolean = false,
+    val twoFactorHint: String = "",
+    val notice: UiNotice? = null,
+
+    // Main data
+    val chats: List<ChatItem> = emptyList(),
+    val customLists: List<CustomList> = emptyList(),
+    val activeFilter: String = "all",
+    val directoryUsers: List<UserProfile> = emptyList(),
+    val activeChatId: String? = null,
+    val messagesByChat: Map<String, List<MessageItem>> = emptyMap(),
+    val typingByChat: Map<String, String> = emptyMap(),
+    val statuses: List<StatusItem> = emptyList(),
+    val communities: List<CommunityItem> = emptyList(),
+    val channels: List<ChannelItem> = emptyList(),
+    val channelPosts: Map<String, List<ChannelPost>> = emptyMap(),
+    val calls: List<CallItem> = emptyList(),
+    val activeCall: CallItem? = null,
+    val incomingCall: CallItem? = null,
+    val livekitInfo: String = "",
+    val stickerPacks: List<StickerPack> = emptyList(),
+    val starredMessages: List<MessageItem> = emptyList(),
+    val sessions: List<DeviceSession> = emptyList(),
+    val scheduledItems: List<ScheduledItem> = emptyList(),
+    val blockedIds: List<String> = emptyList(),
+    val lastCallLink: String = "",
+    val searchResults: List<MessageItem> = emptyList(),
+    val searchChats: List<ChatItem> = emptyList(),
+    val searchUsers: List<UserProfile> = emptyList(),
+    val searchChannels: List<ChannelItem> = emptyList()
+)
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = SessionStore(app.applicationContext)
+    val api = ApiClient()
+
+    private val _state = MutableStateFlow(AppUiState())
+    val state: StateFlow<AppUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val saved = store.sessionFlow.first()
+            _state.update { it.copy(session = saved) }
+            fetchHealthAndProviders(saved.serverUrl)
+            if (saved.token.isNotBlank()) {
+                bootstrapSession(saved.serverUrl, saved.token)
+            } else {
+                _state.update { it.copy(initializing = false) }
+            }
+            store.sessionFlow.collect { s ->
+                _state.update { it.copy(session = s) }
+            }
+        }
+    }
+
+    fun absoluteUrl(path: String): String = api.absoluteMediaUrl(_state.value.session.serverUrl, path)
+
+    fun showNotice(text: String, undoLabel: String? = null, onUndo: (() -> Unit)? = null) {
+        _state.update { it.copy(notice = UiNotice.Info(text, undoLabel, onUndo)) }
+    }
+
+    fun dismissNotice() {
+        _state.update { it.copy(notice = null) }
+    }
+
+    fun clearAuthError() {
+        _state.update { it.copy(authError = "") }
+    }
+
+    fun saveServerUrl(url: String) {
+        val clean = url.trim().trimEnd('/')
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            store.saveServerUrl(clean)
+            fetchHealthAndProviders(clean)
+            showNotice("تم تحديث عنوان الخادم.")
+        }
+    }
+
+    fun setThemeMode(mode: String) {
+        viewModelScope.launch { store.saveThemeMode(mode) }
+    }
+
+    fun setLanguage(lang: String) {
+        viewModelScope.launch { store.saveLanguage(lang) }
+    }
+
+    fun setAppLockPin(pin: String) {
+        viewModelScope.launch {
+            store.saveAppLockPin(pin)
+            showNotice(if (pin.isEmpty()) "تم إيقاف قفل التطبيق." else "تم تفعيل قفل التطبيق.")
+        }
+    }
+
+    private suspend fun fetchHealthAndProviders(serverUrl: String) {
+        when (val r = api.request(serverUrl, "GET", "/health")) {
+            is ApiResult.Ok -> {
+                val cfg = r.data.optJSONObject("config")
+                _state.update {
+                    it.copy(
+                        connected = true,
+                        providers = ServerProviders(
+                            googleEnabled = r.data.optBoolean("googleAuth", false),
+                            phoneOptional = cfg?.optBoolean("phoneOptional", true) ?: true,
+                            aiConfigured = r.data.optBoolean("aiConfigured", false),
+                            livekitConfigured = r.data.optBoolean("livekitConfigured", false),
+                            announcementBanner = cfg?.optStr("announcementBanner").orEmpty()
+                        )
+                    )
+                }
+            }
+            else -> _state.update { it.copy(connected = false) }
+        }
+    }
+
+    fun handleGoogleOAuthDeepLink(token: String, restrictedCode: String = "") {
+        if (token.isBlank()) {
+            _state.update { it.copy(authError = "لم يكتمل تسجيل الدخول بحساب Google، حاول مجددًا.") }
+            return
+        }
+        viewModelScope.launch {
+            store.saveToken(token)
+            bootstrapSession(_state.value.session.serverUrl, token)
+            if (restrictedCode.isNotBlank()) {
+                showNotice("تم التحقق من الحساب — الحساب مقيّد حاليًا.")
+            }
+        }
+    }
+
+    private suspend fun bootstrapSession(serverUrl: String, token: String) {
+        when (val r = api.request(serverUrl, "GET", "/auth/me", token)) {
+            is ApiResult.Ok -> {
+                val user = ApiClient.parseUser(r.data.optJSONObject("user"))
+                val restricted = r.data.optBoolean("restricted", false)
+                val restObj = r.data.optJSONObject("restriction")
+                val restriction = if (restricted && restObj != null) {
+                    AccountRestriction(
+                        code = restObj.optStr("code", "ACCOUNT_BANNED"),
+                        status = restObj.optStr("status", "banned"),
+                        reason = restObj.optStr("reason", "تم تقييد هذا الحساب."),
+                        until = restObj.optLong("until", 0L)
+                    )
+                } else null
+                val appealObj = r.data.optJSONObject("latestAppeal")
+                val appeal = appealObj?.let {
+                    AppealItem(
+                        id = it.optStr("id"),
+                        status = it.optStr("status", "pending"),
+                        message = it.optStr("message"),
+                        adminReply = it.optStr("adminReply"),
+                        createdAt = it.optLong("createdAt", 0L)
+                    )
+                }
+                val banner = r.data.optJSONObject("config")?.optStr("announcementBanner").orEmpty()
+                _state.update {
+                    it.copy(
+                        initializing = false,
+                        user = user,
+                        restriction = restriction,
+                        latestAppeal = appeal,
+                        connected = true,
+                        providers = it.providers.copy(announcementBanner = banner)
+                    )
+                }
+                openRealtime(serverUrl, token)
+                if (restriction == null) {
+                    refreshAll()
+                }
+            }
+            is ApiResult.Unauthorized -> {
+                store.clearToken()
+                _state.update { it.copy(initializing = false, user = null, restriction = null) }
+            }
+            else -> {
+                _state.update { it.copy(initializing = false, connected = false) }
+            }
+        }
+    }
+
+    fun register(displayName: String, email: String, password: String, username: String, phoneOptional: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true, authError = "") }
+            val body = JSONObject().apply {
+                put("displayName", displayName.trim())
+                put("email", email.trim())
+                put("password", password)
+                put("username", username.trim())
+                put("phone", phoneOptional.trim())
+                put("deviceName", android.os.Build.MODEL ?: "Android")
+                put("platform", "android")
+            }
+            when (val r = api.request(_state.value.session.serverUrl, "POST", "/auth/register", body = body)) {
+                is ApiResult.Ok -> {
+                    val token = r.data.optStr("token")
+                    store.saveToken(token)
+                    _state.update { it.copy(loading = false, user = ApiClient.parseUser(r.data.optJSONObject("user")), restriction = null) }
+                    openRealtime(_state.value.session.serverUrl, token)
+                    refreshAll()
+                }
+                is ApiResult.Err -> _state.update { it.copy(loading = false, authError = r.message) }
+                else -> _state.update { it.copy(loading = false, authError = "تعذر إنشاء الحساب الآن.") }
+            }
+        }
+    }
+
+    fun login(identifier: String, password: String, twoFactorPin: String = "") {
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true, authError = "") }
+            val body = JSONObject().apply {
+                put("identifier", identifier.trim())
+                put("password", password)
+                if (twoFactorPin.isNotBlank()) put("twoFactorPin", twoFactorPin.trim())
+                put("deviceName", android.os.Build.MODEL ?: "Android")
+                put("platform", "android")
+            }
+            when (val r = api.request(_state.value.session.serverUrl, "POST", "/auth/login", body = body)) {
+                is ApiResult.Ok -> {
+                    val token = r.data.optStr("token")
+                    store.saveToken(token)
+                    val restricted = r.data.optBoolean("restricted", false)
+                    val restObj = r.data.optJSONObject("restriction")
+                    val restriction = if (restricted && restObj != null) {
+                        AccountRestriction(
+                            code = restObj.optStr("code", "ACCOUNT_BANNED"),
+                            status = restObj.optStr("status", "banned"),
+                            reason = restObj.optStr("reason"),
+                            until = restObj.optLong("until", 0L)
+                        )
+                    } else null
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            twoFactorPrompt = false,
+                            user = ApiClient.parseUser(r.data.optJSONObject("user")),
+                            restriction = restriction
+                        )
+                    }
+                    openRealtime(_state.value.session.serverUrl, token)
+                    if (restriction == null) refreshAll()
+                    else bootstrapSession(_state.value.session.serverUrl, token)
+                }
+                is ApiResult.Err -> {
+                    if (r.code == "TWO_FACTOR_REQUIRED") {
+                        _state.update { it.copy(loading = false, twoFactorPrompt = true, authError = r.message) }
+                    } else {
+                        _state.update { it.copy(loading = false, authError = r.message) }
+                    }
+                }
+                else -> _state.update { it.copy(loading = false, authError = "بيانات الدخول غير صحيحة.") }
+            }
+        }
+    }
+
+    fun submitAppeal(message: String) {
+        viewModelScope.launch {
+            val s = _state.value.session
+            when (val r = api.request(s.serverUrl, "POST", "/appeals", s.token, JSONObject().put("message", message))) {
+                is ApiResult.Ok -> {
+                    val ao = r.data.optJSONObject("appeal")
+                    val item = ao?.let {
+                        AppealItem(it.optStr("id"), it.optStr("status", "pending"), it.optStr("message"), it.optStr("adminReply"), it.optLong("createdAt"))
+                    }
+                    _state.update { it.copy(latestAppeal = item) }
+                    showNotice("تم إرسال طلب المراجعة بنجاح.")
+                }
+                is ApiResult.Err -> showNotice(r.message)
+                else -> Unit
+            }
+        }
+    }
+
+    fun checkRestrictionStatus() {
+        val s = _state.value.session
+        if (s.token.isBlank()) return
+        viewModelScope.launch { bootstrapSession(s.serverUrl, s.token) }
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            val s = _state.value.session
+            api.closeEventStream()
+            if (s.token.isNotBlank()) {
+                api.request(s.serverUrl, "POST", "/auth/logout", s.token)
+            }
+            store.clearToken()
+            _state.update {
+                AppUiState(
+                    initializing = false,
+                    session = s.copy(token = ""),
+                    providers = it.providers
+                )
+            }
+        }
+    }
+
+    private fun openRealtime(serverUrl: String, token: String) {
+        api.openEventStream(
+            serverUrl = serverUrl,
+            token = token,
+            onConnected = { ok -> _state.update { it.copy(connected = ok) } },
+            onEvent = { event, data ->
+                when (event) {
+                    "message", "message_updated" -> {
+                        val chatId = data.optStr("chatId")
+                        val msgObj = data.optJSONObject("message") ?: return@openEventStream
+                        val msg = ApiClient.parseMessage(msgObj)
+                        _state.update { st ->
+                            val existing = st.messagesByChat[chatId].orEmpty()
+                            val updated = if (existing.any { it.id == msg.id }) {
+                                existing.map { if (it.id == msg.id) msg else it }
+                            } else existing + msg
+                            st.copy(messagesByChat = st.messagesByChat + (chatId to updated))
+                        }
+                        refreshChats()
+                    }
+                    "typing" -> {
+                        val chatId = data.optStr("chatId")
+                        val typing = data.optBoolean("typing", false)
+                        val name = data.optStr("name")
+                        _state.update { st ->
+                            val next = if (typing) st.typingByChat + (chatId to name) else st.typingByChat - chatId
+                            st.copy(typingByChat = next)
+                        }
+                    }
+                    "read_receipt" -> {
+                        val chatId = data.optStr("chatId")
+                        val reader = data.optStr("userId")
+                        _state.update { st ->
+                            val list = st.messagesByChat[chatId].orEmpty().map { m ->
+                                if (reader !in m.readBy) m.copy(status = "read", readBy = m.readBy + reader) else m
+                            }
+                            st.copy(messagesByChat = st.messagesByChat + (chatId to list))
+                        }
+                    }
+                    "incoming_call" -> {
+                        val c = data.optJSONObject("call") ?: return@openEventStream
+                        _state.update { it.copy(incomingCall = parseCall(c)) }
+                    }
+                    "call_signal" -> {
+                        val cid = data.optStr("callId")
+                        val status = data.optStr("status")
+                        if (status in listOf("ended", "reject", "busy")) {
+                            _state.update {
+                                it.copy(
+                                    activeCall = if (it.activeCall?.id == cid) null else it.activeCall,
+                                    incomingCall = if (it.incomingCall?.id == cid) null else it.incomingCall
+                                )
+                            }
+                            refreshCalls()
+                        }
+                    }
+                    "status_added" -> refreshStatuses()
+                    "channel_post" -> {
+                        val chId = data.optStr("channelId")
+                        if (chId.isNotBlank()) loadChannelPosts(chId)
+                    }
+                    "force_logout" -> {
+                        val reason = data.optStr("reason")
+                        if (reason == "ACCOUNT_BANNED" || reason == "ACCOUNT_SUSPENDED") {
+                            _state.update {
+                                it.copy(
+                                    restriction = AccountRestriction(
+                                        code = reason,
+                                        status = data.optStr("status", "banned"),
+                                        reason = data.optStr("reason", "تم تقييد هذا الحساب من الإدارة."),
+                                        until = data.optLong("until", 0L)
+                                    ),
+                                    activeChatId = null
+                                )
+                            }
+                        } else {
+                            logout()
+                        }
+                    }
+                    "account_restored" -> {
+                        _state.update { it.copy(restriction = null) }
+                        showNotice("تمت إعادة تفعيل حسابك بنجاح!")
+                        refreshAll()
+                    }
+                    "config_updated" -> {
+                        val banner = data.optStr("announcementBanner")
+                        _state.update { it.copy(providers = it.providers.copy(announcementBanner = banner)) }
+                    }
+                }
+            }
+        )
+    }
+
+    fun refreshAll() {
+        refreshChats()
+        refreshUsers()
+        refreshStatuses()
+        refreshCommunities()
+        refreshChannels()
+        refreshCalls()
+        refreshStickers()
+        refreshLists()
+        refreshStarred()
+        refreshSessions()
+        refreshScheduled()
+    }
+
+    fun refreshChats() = viewModelScope.launch {
+        val s = _state.value.session
+        when (val r = api.request(s.serverUrl, "GET", "/chats", s.token)) {
+            is ApiResult.Ok -> {
+                val arr = r.data.optJSONArray("chats") ?: JSONArray()
+                val list = mutableListOf<ChatItem>()
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(ApiClient.parseChat(it)) }
+                _state.update { it.copy(chats = list, connected = true) }
+            }
+            is ApiResult.Restricted -> _state.update { it.copy(restriction = r.restriction) }
+            else -> Unit
+        }
+    }
+
+    fun refreshUsers(query: String = "") = viewModelScope.launch {
+        val s = _state.value.session
+        val path = if (query.isBlank()) "/users" else "/users?q=${ApiClient.enc(query)}"
+        if (val r = api.request(s.serverUrl, "GET", path, s.token); r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("users") ?: JSONArray()
+            val list = mutableListOf<UserProfile>()
+            for (i in 0 until arr.length()) ApiClient.parseUser(arr.optJSONObject(i))?.let(list::add)
+            _state.update { it.copy(directoryUsers = list) }
+        }
+    }
+
+    fun setFilter(filter: String) {
+        _state.update { it.copy(activeFilter = filter) }
+    }
+
+    fun openChat(chatId: String) {
+        _state.update { it.copy(activeChatId = chatId) }
+        loadMessages(chatId)
+        viewModelScope.launch {
+            val s = _state.value.session
+            api.request(s.serverUrl, "POST", "/chats/$chatId/read", s.token)
+            refreshChats()
+        }
+    }
+
+    fun closeChat() {
+        _state.update { it.copy(activeChatId = null) }
+    }
+
+    fun startDirectChat(peerId: String, onReady: (String) -> Unit) = viewModelScope.launch {
+        val s = _state.value.session
+        val r = api.request(s.serverUrl, "POST", "/chats/direct", s.token, JSONObject().put("peerId", peerId))
+        if (r is ApiResult.Ok) {
+            val chat = r.data.optJSONObject("chat")?.let(ApiClient::parseChat) ?: return@launch
+            refreshChats()
+            openChat(chat.id)
+            onReady(chat.id)
+        } else if (r is ApiResult.Err) showNotice(r.message)
+    }
+
+    fun createGroup(title: String, desc: String, memberIds: List<String>, onReady: (String) -> Unit) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().apply {
+            put("title", title)
+            put("description", desc)
+            put("memberIds", JSONArray(memberIds))
+        }
+        when (val r = api.request(s.serverUrl, "POST", "/chats/group", s.token, body)) {
+            is ApiResult.Ok -> {
+                val chat = r.data.optJSONObject("chat")?.let(ApiClient::parseChat) ?: return@launch
+                refreshChats()
+                openChat(chat.id)
+                onReady(chat.id)
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun updateChatOption(chatId: String, key: String, value: Any) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put(key, value)
+        when (val r = api.request(s.serverUrl, "PATCH", "/chats/$chatId", s.token, body)) {
+            is ApiResult.Ok -> {
+                refreshChats()
+                if (key == "archived" && value == true) {
+                    showNotice("تمت أرشفة المحادثة", "تراجع") { updateChatOption(chatId, "archived", false) }
+                }
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun loadMessages(chatId: String) = viewModelScope.launch {
+        val s = _state.value.session
+        val r = api.request(s.serverUrl, "GET", "/chats/$chatId/messages?limit=120", s.token)
+        if (r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("messages") ?: JSONArray()
+            val list = mutableListOf<MessageItem>()
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(ApiClient.parseMessage(it)) }
+            _state.update { it.copy(messagesByChat = it.messagesByChat + (chatId to list)) }
+        }
+    }
+
+    fun sendMessage(
+        chatId: String,
+        text: String,
+        type: String = "text",
+        mediaUrl: String = "",
+        caption: String = "",
+        replyTo: ReplyPreview? = null,
+        viewOnce: Boolean = false,
+        sendAt: Long? = null,
+        durationSec: Int = 0
+    ) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().apply {
+            put("type", type)
+            put("text", text)
+            if (mediaUrl.isNotBlank()) put("mediaUrl", mediaUrl)
+            if (caption.isNotBlank()) put("caption", caption)
+            if (viewOnce) put("viewOnce", true)
+            if (durationSec > 0) put("durationSec", durationSec)
+            if (sendAt != null) put("sendAt", sendAt)
+            if (replyTo != null) {
+                put("replyTo", JSONObject().apply {
+                    put("id", replyTo.id)
+                    put("senderName", replyTo.senderName)
+                    put("text", replyTo.text)
+                })
+            }
+        }
+        when (val r = api.request(s.serverUrl, "POST", "/chats/$chatId/messages", s.token, body)) {
+            is ApiResult.Ok -> {
+                if (sendAt != null) {
+                    showNotice("تمت جدولة الرسالة بنجاح!")
+                    refreshScheduled()
+                } else {
+                    r.data.optJSONObject("message")?.let { mo ->
+                        val msg = ApiClient.parseMessage(mo)
+                        _state.update { st ->
+                            val cur = st.messagesByChat[chatId].orEmpty()
+                            if (cur.any { it.id == msg.id }) st
+                            else st.copy(messagesByChat = st.messagesByChat + (chatId to (cur + msg)))
+                        }
+                    }
+                    refreshChats()
+                }
+            }
+            is ApiResult.Restricted -> _state.update { it.copy(restriction = r.restriction) }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun sendTyping(chatId: String, typing: Boolean) = viewModelScope.launch {
+        val s = _state.value.session
+        api.request(s.serverUrl, "POST", "/chats/$chatId/typing", s.token, JSONObject().put("typing", typing))
+    }
+
+    fun reactToMessage(messageId: String, emoji: String) = viewModelScope.launch {
+        val s = _state.value.session
+        api.request(s.serverUrl, "POST", "/messages/$messageId/react", s.token, JSONObject().put("emoji", emoji))
+    }
+
+    fun messageAction(messageId: String, action: String, durationMs: Long = 0L) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put("action", action)
+        if (durationMs > 0L) body.put("durationMs", durationMs)
+        when (api.request(s.serverUrl, "POST", "/messages/$messageId/action", s.token, body)) {
+            is ApiResult.Ok -> {
+                if (action == "star") refreshStarred()
+                showNotice(
+                    when (action) {
+                        "pin" -> "تم تحديث تثبيت الرسالة"
+                        "star" -> "تم تحديث النجمة"
+                        "keep" -> "تم الاحتفاظ بالرسالة"
+                        else -> "تم التحديث"
+                    }
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    fun editMessage(messageId: String, newText: String) = viewModelScope.launch {
+        val s = _state.value.session
+        when (val r = api.request(s.serverUrl, "PATCH", "/messages/$messageId", s.token, JSONObject().put("text", newText))) {
+            is ApiResult.Ok -> showNotice("تم تعديل الرسالة")
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun deleteMessage(chatId: String, messageId: String, forEveryone: Boolean) = viewModelScope.launch {
+        val s = _state.value.session
+        when (val r = api.request(s.serverUrl, "DELETE", "/messages/$messageId?everyone=$forEveryone", s.token)) {
+            is ApiResult.Ok -> {
+                loadMessages(chatId)
+                showNotice(if (forEveryone) "تم الحذف للجميع" else "تم الحذف لديك")
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun createPoll(chatId: String, question: String, options: List<String>, multi: Boolean, anon: Boolean) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().apply {
+            put("question", question)
+            put("options", JSONArray(options))
+            put("allowMultiple", multi)
+            put("anonymous", anon)
+        }
+        if (api.request(s.serverUrl, "POST", "/chats/$chatId/polls", s.token, body) is ApiResult.Ok) {
+            showNotice("تم نشر الاستطلاع")
+        }
+    }
+
+    fun votePoll(pollId: String, optionId: String) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put("optionIds", JSONArray(listOf(optionId)))
+        api.request(s.serverUrl, "POST", "/polls/$pollId/vote", s.token, body)
+    }
+
+    fun createEvent(chatId: String, title: String, location: String, description: String) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().apply {
+            put("title", title)
+            put("location", location)
+            put("description", description)
+            put("startsAt", System.currentTimeMillis() + 86400_000L)
+        }
+        if (api.request(s.serverUrl, "POST", "/chats/$chatId/events", s.token, body) is ApiResult.Ok) {
+            showNotice("تم إنشاء الحدث")
+        }
+    }
+
+    fun rsvpEvent(eventId: String, status: String) = viewModelScope.launch {
+        val s = _state.value.session
+        api.request(s.serverUrl, "POST", "/events/$eventId/rsvp", s.token, JSONObject().put("status", status))
+    }
+
+    fun manageGroupMember(chatId: String, userId: String, action: String, tag: String = "") = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put("userId", userId).put("action", action).put("tag", tag)
+        when (val r = api.request(s.serverUrl, "POST", "/chats/$chatId/members", s.token, body)) {
+            is ApiResult.Ok -> {
+                refreshChats()
+                loadMessages(chatId)
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun refreshStatuses() = viewModelScope.launch {
+        val s = _state.value.session
+        if (val r = api.request(s.serverUrl, "GET", "/statuses", s.token); r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("statuses") ?: JSONArray()
+            val list = mutableListOf<StatusItem>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                list.add(
+                    StatusItem(
+                        id = o.optStr("id"),
+                        userId = o.optStr("userId"),
+                        userName = o.optStr("userName"),
+                        type = o.optStr("type", "text"),
+                        text = o.optStr("text"),
+                        bgColor = o.optStr("bgColor", "#065F46"),
+                        mediaUrl = o.optStr("mediaUrl"),
+                        viewerIds = (0 until (o.optJSONArray("viewerIds")?.length() ?: 0)).map { o.optJSONArray("viewerIds")!!.optString(it) },
+                        likedBy = (0 until (o.optJSONArray("likedBy")?.length() ?: 0)).map { o.optJSONArray("likedBy")!!.optString(it) },
+                        createdAt = o.optLong("createdAt", 0L)
+                    )
+                )
+            }
+            _state.update { it.copy(statuses = list) }
+        }
+    }
+
+    fun postStatus(text: String, bgColor: String = "#065F46") = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put("type", "text").put("text", text).put("bgColor", bgColor)
+        if (api.request(s.serverUrl, "POST", "/statuses", s.token, body) is ApiResult.Ok) {
+            refreshStatuses()
+            showNotice("تم نشر حالتك لمدة 24 ساعة")
+        }
+    }
+
+    fun likeStatus(id: String) = viewModelScope.launch {
+        val s = _state.value.session
+        api.request(s.serverUrl, "POST", "/statuses/$id/like", s.token)
+        refreshStatuses()
+    }
+
+    fun viewStatus(id: String) = viewModelScope.launch {
+        val s = _state.value.session
+        api.request(s.serverUrl, "POST", "/statuses/$id/view", s.token)
+    }
+
+    fun refreshCommunities() = viewModelScope.launch {
+        val s = _state.value.session
+        if (val r = api.request(s.serverUrl, "GET", "/communities", s.token); r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("communities") ?: JSONArray()
+            val list = mutableListOf<CommunityItem>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                list.add(
+                    CommunityItem(
+                        id = o.optStr("id"),
+                        name = o.optStr("name"),
+                        description = o.optStr("description"),
+                        memberIds = (0 until (o.optJSONArray("memberIds")?.length() ?: 0)).map { o.optJSONArray("memberIds")!!.optString(it) },
+                        groupIds = (0 until (o.optJSONArray("groupIds")?.length() ?: 0)).map { o.optJSONArray("groupIds")!!.optString(it) },
+                        createdAt = o.optLong("createdAt", 0L)
+                    )
+                )
+            }
+            _state.update { it.copy(communities = list) }
+        }
+    }
+
+    fun createCommunity(name: String, desc: String) = viewModelScope.launch {
+        val s = _state.value.session
+        if (api.request(s.serverUrl, "POST", "/communities", s.token, JSONObject().put("name", name).put("description", desc)) is ApiResult.Ok) {
+            refreshCommunities()
+            showNotice("تم إنشاء المجتمع بنجاح")
+        }
+    }
+
+    fun refreshChannels() = viewModelScope.launch {
+        val s = _state.value.session
+        if (val r = api.request(s.serverUrl, "GET", "/channels", s.token); r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("channels") ?: JSONArray()
+            val list = mutableListOf<ChannelItem>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                list.add(
+                    ChannelItem(
+                        id = o.optStr("id"),
+                        name = o.optStr("name"),
+                        handle = o.optStr("handle"),
+                        description = o.optStr("description"),
+                        verified = o.optBoolean("verified"),
+                        isFollowing = o.optBoolean("isFollowing"),
+                        isAdmin = o.optBoolean("isAdmin"),
+                        followersCount = o.optInt("followersCount"),
+                        viewsTotal = o.optInt("viewsTotal")
+                    )
+                )
+            }
+            _state.update { it.copy(channels = list) }
+        }
+    }
+
+    fun createChannel(name: String, desc: String) = viewModelScope.launch {
+        val s = _state.value.session
+        if (api.request(s.serverUrl, "POST", "/channels", s.token, JSONObject().put("name", name).put("description", desc)) is ApiResult.Ok) {
+            refreshChannels()
+            showNotice("تم إنشاء القناة بنجاح")
+        }
+    }
+
+    fun toggleFollowChannel(id: String) = viewModelScope.launch {
+        val s = _state.value.session
+        api.request(s.serverUrl, "POST", "/channels/$id/follow", s.token)
+        refreshChannels()
+    }
+
+    fun loadChannelPosts(id: String) = viewModelScope.launch {
+        val s = _state.value.session
+        if (val r = api.request(s.serverUrl, "GET", "/channels/$id/posts", s.token); r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("posts") ?: JSONArray()
+            val list = mutableListOf<ChannelPost>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                list.add(ChannelPost(o.optStr("id"), o.optStr("channelId"), o.optStr("text"), o.optInt("views"), o.optLong("createdAt")))
+            }
+            _state.update { it.copy(channelPosts = it.channelPosts + (id to list)) }
+        }
+    }
+
+    fun postToChannel(channelId: String, text: String) = viewModelScope.launch {
+        val s = _state.value.session
+        if (api.request(s.serverUrl, "POST", "/channels/$channelId/posts", s.token, JSONObject().put("text", text)) is ApiResult.Ok) {
+            loadChannelPosts(channelId)
+        }
+    }
+
+    fun refreshCalls() = viewModelScope.launch {
+        val s = _state.value.session
+        if (val r = api.request(s.serverUrl, "GET", "/calls", s.token); r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("calls") ?: JSONArray()
+            val list = mutableListOf<CallItem>()
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(parseCall(it)) }
+            _state.update {
+                it.copy(
+                    calls = list,
+                    providers = it.providers.copy(livekitConfigured = r.data.optBoolean("livekitConfigured", it.providers.livekitConfigured))
+                )
+            }
+        }
+    }
+
+    fun startCall(calleeIds: List<String>, type: String) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put("type", type).put("calleeIds", JSONArray(calleeIds))
+        when (val r = api.request(s.serverUrl, "POST", "/calls/start", s.token, body)) {
+            is ApiResult.Ok -> {
+                val c = r.data.optJSONObject("call")?.let(::parseCall)
+                val lk = r.data.optBoolean("livekitConfigured", false)
+                _state.update {
+                    it.copy(
+                        activeCall = c,
+                        livekitInfo = if (lk) "متصل بغرفة صوت/فيديو حقيقية" else "تم إرسال الرنين — أضف بيانات LiveKit في الخادم لفتح الصوت/الفيديو الفعلي."
+                    )
+                }
+                refreshCalls()
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun signalCall(callId: String, action: String) = viewModelScope.launch {
+        val s = _state.value.session
+        api.request(s.serverUrl, "POST", "/calls/$callId/signal", s.token, JSONObject().put("action", action))
+        _state.update {
+            it.copy(
+                activeCall = if (action == "accept") it.incomingCall ?: it.activeCall else if (it.activeCall?.id == callId) null else it.activeCall,
+                incomingCall = if (it.incomingCall?.id == callId) null else it.incomingCall
+            )
+        }
+        refreshCalls()
+    }
+
+    fun createCallLink(type: String) = viewModelScope.launch {
+        val s = _state.value.session
+        val r = api.request(s.serverUrl, "POST", "/calls/links", s.token, JSONObject().put("type", type))
+        if (r is ApiResult.Ok) {
+            val url = r.data.optStr("url")
+            _state.update { it.copy(lastCallLink = url) }
+            showNotice("تم إنشاء رابط المكالمة بنجاح")
+        }
+    }
+
+    fun refreshStickers() = viewModelScope.launch {
+        val s = _state.value.session
+        if (val r = api.request(s.serverUrl, "GET", "/stickers", s.token); r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("packs") ?: JSONArray()
+            val packs = mutableListOf<StickerPack>()
+            for (i in 0 until arr.length()) {
+                val p = arr.optJSONObject(i) ?: continue
+                val sa = p.optJSONArray("stickers") ?: JSONArray()
+                val items = mutableListOf<StickerItem>()
+                for (j in 0 until sa.length()) {
+                    val st = sa.optJSONObject(j) ?: continue
+                    items.add(StickerItem(st.optStr("id"), st.optStr("label"), st.optStr("imageUrl")))
+                }
+                packs.add(StickerPack(p.optStr("id"), p.optStr("title"), p.optStr("coverUrl"), items))
+            }
+            _state.update { it.copy(stickerPacks = packs) }
+        }
+    }
+
+    fun createCustomSticker(label: String, bgColor: String, onCreated: (StickerItem) -> Unit) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put("label", label).put("bgColor", bgColor)
+        val r = api.request(s.serverUrl, "POST", "/stickers/custom", s.token, body)
+        if (r is ApiResult.Ok) {
+            val o = r.data.optJSONObject("sticker") ?: return@launch
+            onCreated(StickerItem(o.optStr("id"), o.optStr("label"), o.optStr("imageUrl")))
+        }
+    }
+
+    fun refreshLists() = viewModelScope.launch {
+        val s = _state.value.session
+        if (val r = api.request(s.serverUrl, "GET", "/lists", s.token); r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("lists") ?: JSONArray()
+            val list = mutableListOf<CustomList>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val ids = (0 until (o.optJSONArray("chatIds")?.length() ?: 0)).map { o.optJSONArray("chatIds")!!.optString(it) }
+                list.add(CustomList(o.optStr("id"), o.optStr("name"), ids))
+            }
+            _state.update { it.copy(customLists = list) }
+        }
+    }
+
+    fun createCustomList(name: String, chatIds: List<String>) = viewModelScope.launch {
+        val s = _state.value.session
+        if (api.request(s.serverUrl, "POST", "/lists", s.token, JSONObject().put("name", name).put("chatIds", JSONArray(chatIds))) is ApiResult.Ok) {
+            refreshLists()
+            showNotice("تم إنشاء القائمة «$name»")
+        }
+    }
+
+    fun refreshStarred() = viewModelScope.launch {
+        val s = _state.value.session
+        if (val r = api.request(s.serverUrl, "GET", "/starred", s.token); r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("messages") ?: JSONArray()
+            val list = mutableListOf<MessageItem>()
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(ApiClient.parseMessage(it)) }
+            _state.update { it.copy(starredMessages = list) }
+        }
+    }
+
+    fun refreshSessions() = viewModelScope.launch {
+        val s = _state.value.session
+        if (val r = api.request(s.serverUrl, "GET", "/auth/sessions", s.token); r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("sessions") ?: JSONArray()
+            val list = mutableListOf<DeviceSession>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                list.add(DeviceSession(o.optStr("id"), o.optStr("deviceName"), o.optStr("platform"), o.optLong("lastActiveAt"), o.optBoolean("current")))
+            }
+            _state.update { it.copy(sessions = list) }
+        }
+    }
+
+    fun revokeSession(id: String) = viewModelScope.launch {
+        val s = _state.value.session
+        api.request(s.serverUrl, "DELETE", "/auth/sessions/$id", s.token)
+        refreshSessions()
+    }
+
+    fun refreshScheduled() = viewModelScope.launch {
+        val s = _state.value.session
+        if (val r = api.request(s.serverUrl, "GET", "/scheduled", s.token); r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("scheduled") ?: JSONArray()
+            val list = mutableListOf<ScheduledItem>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val p = o.optJSONObject("payload")
+                list.add(ScheduledItem(o.optStr("id"), o.optStr("chatId"), p?.optStr("text").orEmpty(), o.optLong("sendAt")))
+            }
+            _state.update { it.copy(scheduledItems = list) }
+        }
+    }
+
+    fun updateProfile(displayName: String, about: String, phone: String) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put("displayName", displayName).put("about", about).put("phone", phone)
+        when (val r = api.request(s.serverUrl, "PATCH", "/profile", s.token, body)) {
+            is ApiResult.Ok -> {
+                _state.update { it.copy(user = ApiClient.parseUser(r.data.optJSONObject("user"))) }
+                showNotice("تم حفظ الملف الشخصي")
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun updatePrivacy(key: String, value: Any) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put("privacy", JSONObject().put(key, value))
+        if (val r = api.request(s.serverUrl, "PATCH", "/profile", s.token, body); r is ApiResult.Ok) {
+            _state.update { it.copy(user = ApiClient.parseUser(r.data.optJSONObject("user"))) }
+        }
+    }
+
+    fun toggle2fa(enabled: Boolean, pin: String = "", hint: String = "") = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put("enabled", enabled).put("pin", pin).put("hint", hint)
+        when (val r = api.request(s.serverUrl, "POST", "/auth/2fa", s.token, body)) {
+            is ApiResult.Ok -> {
+                bootstrapSession(s.serverUrl, s.token)
+                showNotice(if (enabled) "تم تفعيل التحقق بخطوتين" else "تم تعطيل التحقق بخطوتين")
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun globalSearch(query: String) = viewModelScope.launch {
+        val s = _state.value.session
+        if (query.isBlank()) {
+            _state.update { it.copy(searchResults = emptyList(), searchChats = emptyList(), searchUsers = emptyList(), searchChannels = emptyList()) }
+            return@launch
+        }
+        val r = api.request(s.serverUrl, "GET", "/search?q=${ApiClient.enc(query)}", s.token)
+        if (r is ApiResult.Ok) {
+            val msgs = mutableListOf<MessageItem>()
+            r.data.optJSONArray("messages")?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { msgs.add(ApiClient.parseMessage(it)) } }
+            val users = mutableListOf<UserProfile>()
+            r.data.optJSONArray("users")?.let { arr -> for (i in 0 until arr.length()) ApiClient.parseUser(arr.optJSONObject(i))?.let(users::add) }
+            val chs = mutableListOf<ChannelItem>()
+            r.data.optJSONArray("channels")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let {
+                    chs.add(ChannelItem(it.optStr("id"), it.optStr("name"), it.optStr("handle"), it.optStr("description")))
+                }
+            }
+            _state.update { it.copy(searchResults = msgs, searchUsers = users, searchChannels = chs) }
+        }
+    }
+
+    fun report(targetType: String, targetId: String, reason: String) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put("targetType", targetType).put("targetId", targetId).put("reason", reason)
+        if (api.request(s.serverUrl, "POST", "/reports", s.token, body) is ApiResult.Ok) {
+            showNotice("تم إرسال البلاغ لمراجعته من الإدارة")
+        }
+    }
+
+    fun blockUser(targetId: String) = viewModelScope.launch {
+        val s = _state.value.session
+        api.request(s.serverUrl, "POST", "/blocks/$targetId", s.token)
+        showNotice("تم حظر جهة الاتصال")
+    }
+
+    private fun parseCall(o: JSONObject): CallItem = CallItem(
+        id = o.optStr("id"),
+        roomName = o.optStr("roomName"),
+        type = o.optStr("type", "audio"),
+        callerId = o.optStr("callerId"),
+        callerName = o.optStr("callerName"),
+        participantIds = (0 until (o.optJSONArray("participantIds")?.length() ?: 0)).map { o.optJSONArray("participantIds")!!.optString(it) },
+        status = o.optStr("status", "ended"),
+        createdAt = o.optLong("createdAt", 0L)
+    )
+}

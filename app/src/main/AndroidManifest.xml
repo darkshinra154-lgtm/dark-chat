@@ -68,6 +68,9 @@
                 <data
                     android:scheme="darkchat"
                     android:host="call" />
+                <data
+                    android:scheme="darkchat"
+                    android:host="auth" />
             </intent-filter>
         </activity>
 
