@@ -147,9 +147,44 @@ data class AdminAuditRow(
     val createdAt: Long
 )
 
+data class DailyMessageBucket(
+    val label: String,
+    val count: Int
+)
+
+data class TopGroupMetric(
+    val id: String,
+    val title: String,
+    val membersCount: Int,
+    val messagesCount: Int
+)
+
+data class ReportCategoryMetric(
+    val category: String,
+    val count: Int
+)
+
+data class AdminAnalytics(
+    val dailyMessages: List<DailyMessageBucket> = emptyList(),
+    val callsWebRtcMesh: Int = 0,
+    val callsLiveKit: Int = 0,
+    val callsAudio: Int = 0,
+    val callsVideo: Int = 0,
+    val topGroups: List<TopGroupMetric> = emptyList(),
+    val reportCategories: List<ReportCategoryMetric> = emptyList(),
+    val appealResolutionRate: Int = 100,
+    val totalChannels: Int = 0,
+    val verifiedChannels: Int = 0,
+    val totalQuickReplies: Int = 0,
+    val totalCatalogItems: Int = 0,
+    val businessProfilesCount: Int = 0,
+    val meshMaxParticipants: Int = 4
+)
+
 data class AdminConfigState(
     val maxGroupMembers: Int = 1024,
     val maxCallParticipants: Int = 32,
+    val meshMaxParticipants: Int = 4,
     val aiEnabled: Boolean = true,
     val callsEnabled: Boolean = true,
     val maintenanceMode: Boolean = false,

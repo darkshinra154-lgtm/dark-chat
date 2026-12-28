@@ -386,6 +386,102 @@ function createSocialRouter({ store, realtime }) {
     res.json({ chat: formatChatForUser(chat, req.user.id) });
   });
 
+  // Group Invite Link Preview
+  router.get('/chats/invite/:code', auth, (req, res) => {
+    const code = sanitizeText(req.params.code, 24).toUpperCase();
+    const chat = store.get('chats').find((c) => c.type === 'group' && (c.inviteCode || '').toUpperCase() === code);
+    if (!chat) return res.status(404).json({ error: 'INVALID_INVITE', message: 'رابط الدعوة غير صالح أو منتهي الصلاحية.' });
+    const isMember = (chat.memberIds || []).includes(req.user.id);
+    const hasPendingRequest = (chat.joinRequests || []).some((r) => r.userId === req.user.id);
+    res.json({
+      invite: {
+        chatId: chat.id,
+        title: chat.title,
+        description: chat.description || '',
+        avatarUrl: chat.avatarUrl || '',
+        membersCount: (chat.memberIds || []).length,
+        approvalRequired: Boolean(chat.permissions?.approvalRequired),
+        isMember,
+        hasPendingRequest,
+        inviteCode: chat.inviteCode
+      }
+    });
+  });
+
+  // Join Group via Invite Link (supports approvalRequired join requests)
+  router.post('/chats/invite/:code/join', auth, (req, res) => {
+    const code = sanitizeText(req.params.code, 24).toUpperCase();
+    const chats = store.get('chats');
+    const chat = chats.find((c) => c.type === 'group' && (c.inviteCode || '').toUpperCase() === code);
+    if (!chat) return res.status(404).json({ error: 'INVALID_INVITE', message: 'رابط الدعوة غير صالح أو منتهي الصلاحية.' });
+    if ((chat.memberIds || []).includes(req.user.id)) {
+      return res.json({ status: 'member', chat: formatChatForUser(chat, req.user.id) });
+    }
+    const maxMembers = store.get('config').maxGroupMembers || 1024;
+    if ((chat.memberIds || []).length >= maxMembers) {
+      return res.status(403).json({ error: 'GROUP_FULL', message: 'اكتمل الحد الأقصى لأعضاء المجموعة.' });
+    }
+    if (chat.permissions?.approvalRequired) {
+      if (!Array.isArray(chat.joinRequests)) chat.joinRequests = [];
+      if (!chat.joinRequests.some((r) => r.userId === req.user.id)) {
+        chat.joinRequests.push({
+          userId: req.user.id,
+          displayName: req.user.displayName || req.user.username,
+          username: req.user.username || '',
+          avatarUrl: req.user.avatarUrl || '',
+          requestedAt: Date.now()
+        });
+        store.save('chats', chats);
+        realtime.emitToUsers(chat.adminIds || [], 'join_request', { chatId: chat.id, title: chat.title, requester: req.user.displayName });
+      }
+      return res.json({ status: 'pending', message: 'تم إرسال طلب الانضمام بانتظار موافقة المشرف.' });
+    }
+    chat.memberIds.push(req.user.id);
+    chat.updatedAt = Date.now();
+    store.save('chats', chats);
+    addSystemMessage(chat, `انضم ${req.user.displayName} عبر رابط الدعوة`);
+    res.json({ status: 'joined', chat: formatChatForUser(chat, req.user.id) });
+  });
+
+  // Reset Group Invite Link (admin only)
+  router.post('/chats/:chatId/invite/reset', auth, (req, res) => {
+    const chats = store.get('chats');
+    const chat = chats.find((c) => c.id === req.params.chatId && c.type === 'group');
+    if (!chat) return res.status(404).json({ error: 'NOT_FOUND', message: 'المجموعة غير موجودة.' });
+    const isAdmin = (chat.adminIds || []).includes(req.user.id) || chat.ownerId === req.user.id;
+    if (!isAdmin) return res.status(403).json({ error: 'ADMIN_ONLY', message: 'إعادة توليد الرابط متاحة للمشرفين فقط.' });
+    chat.inviteCode = newCode(8);
+    chat.updatedAt = Date.now();
+    store.save('chats', chats);
+    addSystemMessage(chat, `أعاد ${req.user.displayName} تعيين رابط الدعوة`);
+    res.json({ inviteCode: chat.inviteCode, chat: formatChatForUser(chat, req.user.id) });
+  });
+
+  // Approve or Reject Group Join Request (admin only)
+  router.post('/chats/:chatId/join-requests/:userId', auth, (req, res) => {
+    const chats = store.get('chats');
+    const chat = chats.find((c) => c.id === req.params.chatId && c.type === 'group');
+    if (!chat) return res.status(404).json({ error: 'NOT_FOUND', message: 'المجموعة غير موجودة.' });
+    const isAdmin = (chat.adminIds || []).includes(req.user.id) || chat.ownerId === req.user.id;
+    if (!isAdmin) return res.status(403).json({ error: 'ADMIN_ONLY', message: 'إدارة طلبات الانضمام متاحة للمشرفين فقط.' });
+
+    const action = sanitizeText(req.body?.action || 'approve', 16);
+    const targetId = req.params.userId;
+    const reqEntry = (chat.joinRequests || []).find((r) => r.userId === targetId);
+    chat.joinRequests = (chat.joinRequests || []).filter((r) => r.userId !== targetId);
+
+    if (action === 'approve') {
+      if (!chat.memberIds.includes(targetId)) chat.memberIds.push(targetId);
+      addSystemMessage(chat, `وافق ${req.user.displayName} على انضمام ${reqEntry?.displayName || 'عضو جديد'}`);
+      realtime.emitToUsers([targetId], 'join_request_resolved', { chatId: chat.id, title: chat.title, approved: true });
+    } else {
+      realtime.emitToUsers([targetId], 'join_request_resolved', { chatId: chat.id, title: chat.title, approved: false });
+    }
+    chat.updatedAt = Date.now();
+    store.save('chats', chats);
+    res.json({ chat: formatChatForUser(chat, req.user.id) });
+  });
+
   // Custom Lists (Filters)
   router.get('/lists', auth, (req, res) => {
     const lists = store.get('lists').filter((l) => l.userId === req.user.id);
@@ -740,6 +836,8 @@ function typeLabel(type) {
     contact: 'جهة اتصال',
     poll: 'استطلاع',
     event: 'حدث',
+    product: 'منتج من الكتالوج',
+    catalog: 'كتالوج أعمال',
     view_once: 'عرض لمرة واحدة'
   };
   return map[type] || 'رسالة';

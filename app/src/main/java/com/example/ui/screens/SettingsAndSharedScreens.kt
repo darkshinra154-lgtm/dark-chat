@@ -38,6 +38,9 @@ fun SettingsScreen(
     onCancelScheduled: (String) -> Unit = {},
     onUnblockUser: (String) -> Unit = {},
     onSetAppLockPin: (String) -> Unit,
+    onOpenThemes: () -> Unit = {},
+    onOpenVault: () -> Unit = {},
+    onOpenBusiness: () -> Unit = {},
     onLogout: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -66,12 +69,30 @@ fun SettingsScreen(
             }
 
             item {
-                Text("المظهر واللغة", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(16.dp, 14.dp, 16.dp, 4.dp))
+                Text("المظهر والتخصيص", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(16.dp, 14.dp, 16.dp, 4.dp))
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("dark" to "داكن", "light" to "فاتح", "system" to "النظام").forEach { (k, label) ->
+                    listOf("light" to "فاتح", "dark" to "داكن", "amoled" to "AMOLED", "system" to "النظام").forEach { (k, label) ->
                         FilterChip(selected = themeMode == k, onClick = { onSetTheme(k) }, label = { Text(label) })
                     }
                 }
+                ListItem(
+                    headlineContent = { Text("استوديو الثيمات والفقاعات والخلفيات") },
+                    supportingContent = { Text("6 ثيمات جاهزة + ألوان فقاعات وخلفيات مخصصة") },
+                    leadingContent = { Icon(Icons.Rounded.Palette, null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.clickable { onOpenThemes() }
+                )
+                ListItem(
+                    headlineContent = { Text("خزنة المحادثات المقفلة") },
+                    supportingContent = { Text("إخفاء وحماية المحادثات برمز PIN مستقل") },
+                    leadingContent = { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.clickable { onOpenVault() }
+                )
+                ListItem(
+                    headlineContent = { Text("أدوات الأعمال والردود السريعة والكتالوج") },
+                    supportingContent = { Text("ساعات العمل، الردود التلقائية، ومنتجاتك") },
+                    leadingContent = { Icon(Icons.Rounded.Storefront, null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.clickable { onOpenBusiness() }
+                )
             }
 
             item {
@@ -271,9 +292,14 @@ fun GlobalSearchScreen(
 @Composable
 fun ChatInfoScreen(
     chat: ChatItem,
+    myUserId: String = "",
     onBack: () -> Unit,
     onSetDisappearing: (Int) -> Unit,
     onToggleAdvancedPrivacy: (Boolean) -> Unit,
+    onToggleLockChat: (Boolean) -> Unit = {},
+    onUpdateGroupPerms: (send: String, edit: String, add: String, approval: Boolean) -> Unit = { _, _, _, _ -> },
+    onResetInviteCode: () -> Unit = {},
+    onRespondJoinRequest: (userId: String, action: String) -> Unit = { _, _ -> },
     onExportChat: () -> Unit = {},
     onBlock: () -> Unit,
     onReport: (String) -> Unit
@@ -313,6 +339,78 @@ fun ChatInfoScreen(
                     headlineContent = { Text("الخصوصية المتقدمة (منع التصدير)") },
                     trailingContent = { Switch(checked = chat.advancedPrivacy, onCheckedChange = onToggleAdvancedPrivacy) }
                 )
+                ListItem(
+                    headlineContent = { Text("قفل المحادثة في الخزنة") },
+                    supportingContent = { Text("إخفاء المحادثة خلف رمز PIN") },
+                    leadingContent = { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary) },
+                    trailingContent = { Switch(checked = chat.locked, onCheckedChange = onToggleLockChat) }
+                )
+            }
+            if (chat.type == "group") {
+                val isAdmin = myUserId.isEmpty() || myUserId in chat.adminIds
+                if (chat.inviteCode.isNotBlank()) {
+                    item {
+                        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                        Surface(color = palette.surfaceElevated, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("رابط وكود الدعوة", fontWeight = FontWeight.Bold)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(chat.inviteCode, fontFamily = JetBrainsMonoFamily, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                    Row {
+                                        TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(chat.inviteCode)) }) { Text("نسخ") }
+                                        if (isAdmin) TextButton(onClick = onResetInviteCode) { Text("تجديد") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (isAdmin) {
+                    item {
+                        Surface(color = palette.surfaceElevated, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("صلاحيات المجموعة", fontWeight = FontWeight.Bold)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("الإرسال للمشرفين فقط")
+                                    Switch(
+                                        checked = chat.sendMessagesPerm == "admins",
+                                        onCheckedChange = { onUpdateGroupPerms(if (it) "admins" else "all", chat.editInfoPerm, chat.addMembersPerm, chat.approvalRequired) }
+                                    )
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("تعديل المعلومات للمشرفين فقط")
+                                    Switch(
+                                        checked = chat.editInfoPerm == "admins",
+                                        onCheckedChange = { onUpdateGroupPerms(chat.sendMessagesPerm, if (it) "admins" else "all", chat.addMembersPerm, chat.approvalRequired) }
+                                    )
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("الموافقة على الأعضاء الجدد")
+                                    Switch(
+                                        checked = chat.approvalRequired,
+                                        onCheckedChange = { onUpdateGroupPerms(chat.sendMessagesPerm, chat.editInfoPerm, chat.addMembersPerm, it) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (chat.joinRequests.isNotEmpty()) {
+                        item {
+                            Surface(color = palette.surfaceElevated, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("طلبات الانضمام (${chat.joinRequests.size})", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                    chat.joinRequests.forEach { jr ->
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(jr.displayName, modifier = Modifier.weight(1f))
+                                            TextButton(onClick = { onRespondJoinRequest(jr.userId, "approve") }) { Text("قبول") }
+                                            TextButton(onClick = { onRespondJoinRequest(jr.userId, "reject") }) { Text("رفض", color = palette.danger) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             if (chat.safetyNumber.isNotBlank()) {
                 item {

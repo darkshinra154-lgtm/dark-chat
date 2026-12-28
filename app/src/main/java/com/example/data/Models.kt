@@ -77,6 +77,10 @@ data class ChatItem(
     val disappearingSeconds: Int = 0,
     val advancedPrivacy: Boolean = false,
     val sendMessagesPerm: String = "all",
+    val editInfoPerm: String = "admins",
+    val addMembersPerm: String = "all",
+    val approvalRequired: Boolean = false,
+    val joinRequests: List<JoinRequestItem> = emptyList(),
     val lastMessage: LastMessagePreview? = null,
     val unreadCount: Int = 0,
     val pinned: Boolean = false,
@@ -88,6 +92,57 @@ data class ChatItem(
     val pinnedMessages: List<PinnedPreview> = emptyList(),
     val safetyNumber: String = "",
     val updatedAt: Long = 0L
+)
+
+data class JoinRequestItem(
+    val userId: String,
+    val displayName: String,
+    val username: String = "",
+    val avatarUrl: String = "",
+    val requestedAt: Long = 0L
+)
+
+data class GroupInvitePreview(
+    val chatId: String,
+    val title: String,
+    val description: String = "",
+    val membersCount: Int = 0,
+    val approvalRequired: Boolean = false,
+    val isMember: Boolean = false,
+    val hasPendingRequest: Boolean = false,
+    val inviteCode: String = ""
+)
+
+data class BusinessProfile(
+    val userId: String = "",
+    val businessName: String = "",
+    val category: String = "خدمات عامة",
+    val description: String = "",
+    val address: String = "",
+    val website: String = "",
+    val businessHours: String = "",
+    val greetingEnabled: Boolean = false,
+    val greetingMessage: String = "",
+    val awayEnabled: Boolean = false,
+    val awayMessage: String = ""
+)
+
+data class QuickReplyItem(
+    val id: String,
+    val shortcut: String,
+    val message: String,
+    val createdAt: Long = 0L
+)
+
+data class CatalogItem(
+    val id: String,
+    val title: String,
+    val price: Double = 0.0,
+    val currency: String = "ر.س",
+    val description: String = "",
+    val category: String = "عام",
+    val inStock: Boolean = true,
+    val createdAt: Long = 0L
 )
 
 data class ReplyPreview(
@@ -202,10 +257,11 @@ data class CallItem(
     val id: String,
     val roomName: String,
     val type: String, // audio, video
-    val engine: String = "webrtc",
+    val engine: String = "webrtc_mesh",
     val callerId: String,
     val callerName: String,
     val participantIds: List<String> = emptyList(),
+    val activeParticipantIds: List<String> = emptyList(),
     val status: String, // ringing, active, ended, reject, busy
     val createdAt: Long = 0L
 )
@@ -250,7 +306,8 @@ data class ServerProviders(
     val aiConfigured: Boolean = false,
     val livekitConfigured: Boolean = false,
     val webrtcSignaling: Boolean = true,
-    val callEngine: String = "webrtc",
+    val callEngine: String = "webrtc_mesh",
+    val meshMaxParticipants: Int = 4,
     val announcementBanner: String = ""
 )
 

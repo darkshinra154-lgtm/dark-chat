@@ -76,26 +76,30 @@ private fun AdminAppRoot(vm: AdminViewModel = viewModel()) {
                 )
                 else -> Column(Modifier.fillMaxSize()) {
                     // Header
-                    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.AdminPanelSettings, null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(8.dp))
-                                Text("لوحة مالك ديجيتال شات", style = MaterialTheme.typography.titleLarge)
+                    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.AdminPanelSettings, null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("لوحة مالك ديجيتال شات", style = MaterialTheme.typography.titleLarge)
+                                }
+                                Row {
+                                    IconButton(onClick = { vm.refreshAll() }) { Icon(Icons.Rounded.Refresh, "تحديث") }
+                                    IconButton(onClick = { vm.logout() }) { Icon(Icons.Rounded.Logout, "خروج", tint = AdminDanger) }
+                                }
                             }
-                            Row {
-                                IconButton(onClick = { vm.refreshAll() }) { Icon(Icons.Rounded.Refresh, "تحديث") }
-                                IconButton(onClick = { vm.logout() }) { Icon(Icons.Rounded.Logout, "خروج", tint = AdminDanger) }
-                            }
+                            HorizontalDivider(color = AdminBorder, thickness = 0.7.dp)
                         }
                     }
 
                     Box(Modifier.weight(1f)) {
                         when (tab) {
+                            "analytics" -> AnalyticsTab(st.analytics)
                             "users" -> UsersTab(st.users, vm::setUserStatus, vm::revokeUserSessions)
                             "appeals" -> AppealsAndReportsTab(st.appeals, st.reports, vm::reviewAppeal, vm::resolveReport)
                             "system" -> SystemConfigTab(
@@ -115,9 +119,11 @@ private fun AdminAppRoot(vm: AdminViewModel = viewModel()) {
                     }
 
                     // Bottom Navigation
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    HorizontalDivider(color = AdminBorder, thickness = 0.7.dp)
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                         listOf(
                             Triple("overview", "الرئيسية", Icons.Rounded.Dashboard),
+                            Triple("analytics", "التحليلات", Icons.Rounded.BarChart),
                             Triple("users", "المستخدمون", Icons.Rounded.People),
                             Triple("appeals", "الطلبات", Icons.Rounded.FactCheck),
                             Triple("system", "النظام", Icons.Rounded.Tune)
@@ -126,7 +132,7 @@ private fun AdminAppRoot(vm: AdminViewModel = viewModel()) {
                                 selected = tab == id,
                                 onClick = { tab = id },
                                 icon = { Icon(icon, contentDescription = label) },
-                                label = { Text(label) }
+                                label = { Text(label, maxLines = 1) }
                             )
                         }
                     }
@@ -257,6 +263,156 @@ private fun StatusBadgeRow(label: String, ok: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
         Text(if (ok) "مفعّل" else "اختياري غير مضبوط", color = if (ok) AdminEmerald else AdminAmber, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun AnalyticsTab(analytics: AdminAnalytics) {
+    val maxDaily = (analytics.dailyMessages.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1)
+    val totalEngine = (analytics.callsWebRtcMesh + analytics.callsLiveKit).coerceAtLeast(1)
+    val totalType = (analytics.callsAudio + analytics.callsVideo).coerceAtLeast(1)
+
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Surface(
+                color = AdminSurfaceHigh,
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, AdminBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("الرسائل خلال آخر 7 أيام", style = MaterialTheme.typography.titleMedium)
+                    if (analytics.dailyMessages.isEmpty()) {
+                        Text("لا توجد بيانات رسائل بعد.", color = AdminTextMuted, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(136.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            analytics.dailyMessages.forEach { bucket ->
+                                val ratio = (bucket.count.toFloat() / maxDaily.toFloat()).coerceIn(0.06f, 1f)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Bottom
+                                ) {
+                                    Text("${bucket.count}", style = MaterialTheme.typography.labelSmall, color = AdminTextMuted)
+                                    Spacer(Modifier.height(4.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.7f)
+                                            .height((88 * ratio).dp)
+                                            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                                            .background(if (bucket.count > 0) AdminEmerald else AdminBorder)
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(bucket.label, style = MaterialTheme.typography.labelSmall, color = AdminTextMuted, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Surface(
+                color = AdminSurfaceHigh,
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, AdminBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("تحليل محرك ونوع المكالمات", style = MaterialTheme.typography.titleMedium)
+                    AnalyticsSplitRow("WebRTC Mesh", analytics.callsWebRtcMesh, totalEngine, AdminEmerald)
+                    AnalyticsSplitRow("LiveKit SFU", analytics.callsLiveKit, totalEngine, AdminMint)
+                    HorizontalDivider(color = AdminBorder, thickness = 0.7.dp)
+                    AnalyticsSplitRow("مكالمات صوتية", analytics.callsAudio, totalType, AdminEmerald)
+                    AnalyticsSplitRow("مكالمات فيديو", analytics.callsVideo, totalType, AdminAmber)
+                    Text("حد شبكة WebRTC Mesh الحالي: ${analytics.meshMaxParticipants} مشاركين", color = AdminTextMuted, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                KpiCard("حسم الاعتراضات", "${analytics.appealResolutionRate}%", Icons.Rounded.VerifiedUser, AdminEmerald, Modifier.weight(1f))
+                KpiCard("قنوات موثّقة", "${analytics.verifiedChannels}/${analytics.totalChannels}", Icons.Rounded.Verified, AdminMint, Modifier.weight(1f))
+            }
+        }
+
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                KpiCard("ملفات الأعمال", "${analytics.businessProfilesCount}", Icons.Rounded.Storefront, AdminEmerald, Modifier.weight(1f))
+                KpiCard("الكتالوج / الردود", "${analytics.totalCatalogItems}/${analytics.totalQuickReplies}", Icons.Rounded.Inventory2, AdminMint, Modifier.weight(1f))
+            }
+        }
+
+        if (analytics.topGroups.isNotEmpty()) {
+            item { Text("أكثر المجموعات نشاطاً", style = MaterialTheme.typography.titleMedium) }
+            items(analytics.topGroups, key = { it.id }) { g ->
+                Surface(
+                    color = AdminSurfaceHigh,
+                    shape = RoundedCornerShape(14.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AdminBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ListItem(
+                        headlineContent = { Text(g.title, fontWeight = FontWeight.SemiBold) },
+                        supportingContent = { Text("${g.membersCount} عضو • ${g.messagesCount} رسالة", color = AdminTextMuted) },
+                        trailingContent = { Icon(Icons.Rounded.Groups, null, tint = AdminEmerald) }
+                    )
+                }
+            }
+        }
+
+        if (analytics.reportCategories.isNotEmpty()) {
+            item {
+                Surface(
+                    color = AdminSurfaceHigh,
+                    shape = RoundedCornerShape(16.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AdminBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("تصنيفات البلاغات", style = MaterialTheme.typography.titleMedium)
+                        analytics.reportCategories.forEach { rc ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(rc.category, style = MaterialTheme.typography.bodyMedium)
+                                Text("${rc.count}", color = AdminAmber, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnalyticsSplitRow(label: String, value: Int, total: Int, color: Color) {
+    val pct = ((value.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodySmall)
+            Text("$value ($pct%)", color = AdminTextMuted, style = MaterialTheme.typography.labelSmall)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(AdminBorder)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth((value.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(color)
+            )
+        }
     }
 }
 
@@ -398,6 +554,7 @@ private fun SystemConfigTab(
     var maint by remember(config.maintenanceMode) { mutableStateOf(config.maintenanceMode) }
     var maxGrp by remember(config.maxGroupMembers) { mutableStateOf(config.maxGroupMembers.toString()) }
     var maxCall by remember(config.maxCallParticipants) { mutableStateOf(config.maxCallParticipants.toString()) }
+    var maxMesh by remember(config.meshMaxParticipants) { mutableStateOf(config.meshMaxParticipants.toString()) }
 
     LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -411,15 +568,16 @@ private fun SystemConfigTab(
                         Text("بث التنبيه لحظيًا لجميع المتصلين")
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = maxGrp, onValueChange = { maxGrp = it.filter(Char::isDigit) }, label = { Text("حد أعضاء المجموعة") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = maxCall, onValueChange = { maxCall = it.filter(Char::isDigit) }, label = { Text("حد مشاركي المكالمة") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = maxGrp, onValueChange = { maxGrp = it.filter(Char::isDigit) }, label = { Text("حد المجموعة") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = maxCall, onValueChange = { maxCall = it.filter(Char::isDigit) }, label = { Text("حد المكالمة") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = maxMesh, onValueChange = { maxMesh = it.filter(Char::isDigit) }, label = { Text("حد Mesh") }, singleLine = true, modifier = Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("تفعيل المساعد الذكي @ai")
                         Switch(checked = aiOn, onCheckedChange = { aiOn = it })
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("تفعيل مكالمات WebRTC")
+                        Text("تفعيل مكالمات WebRTC Mesh / LiveKit")
                         Switch(checked = callsOn, onCheckedChange = { callsOn = it })
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -433,6 +591,7 @@ private fun SystemConfigTab(
                                     announcementBanner = banner.trim(),
                                     maxGroupMembers = maxGrp.toIntOrNull()?.coerceIn(10, 5000) ?: config.maxGroupMembers,
                                     maxCallParticipants = maxCall.toIntOrNull()?.coerceIn(2, 128) ?: config.maxCallParticipants,
+                                    meshMaxParticipants = maxMesh.toIntOrNull()?.coerceIn(2, 12) ?: config.meshMaxParticipants,
                                     aiEnabled = aiOn,
                                     callsEnabled = callsOn,
                                     maintenanceMode = maint

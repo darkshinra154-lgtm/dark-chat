@@ -274,22 +274,25 @@ private fun ChannelRoomScreen(
     val palette = LocalChatPalette.current
     var draft by remember { mutableStateOf("") }
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-            Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "رجوع") }
-                EmeraldAvatar(channel.name, size = 38.dp, isGroup = true)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(channel.name, style = MaterialTheme.typography.titleMedium)
-                        if (channel.verified) {
-                            Spacer(Modifier.width(4.dp))
-                            Icon(Icons.Rounded.Verified, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+            Column {
+                Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "رجوع") }
+                    EmeraldAvatar(channel.name, size = 38.dp, isGroup = true)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(channel.name, style = MaterialTheme.typography.titleMedium)
+                            if (channel.verified) {
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Rounded.Verified, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            }
                         }
+                        Text("${channel.followersCount} متابع • ${channel.viewsTotal} مشاهدة", style = MaterialTheme.typography.labelSmall, color = palette.mutedText)
                     }
-                    Text("${channel.followersCount} متابع • ${channel.viewsTotal} مشاهدة", style = MaterialTheme.typography.labelSmall, color = palette.mutedText)
+                    TextButton(onClick = onToggleFollow) { Text(if (channel.isFollowing) "متابَع" else "متابعة") }
                 }
-                TextButton(onClick = onToggleFollow) { Text(if (channel.isFollowing) "متابَع" else "متابعة") }
+                HorizontalDivider(color = palette.divider, thickness = 0.7.dp)
             }
         }
         LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -585,6 +588,8 @@ fun ActiveCallOverlay(
     infoText: String,
     rtcState: WebRtcCallUiState = WebRtcCallUiState(),
     eglContext: EglBase.Context? = null,
+    suggestLiveKit: Boolean = false,
+    onSwitchToLiveKit: () -> Unit = {},
     onAccept: () -> Unit,
     onDecline: () -> Unit,
     onHangup: () -> Unit,
@@ -596,8 +601,8 @@ fun ActiveCallOverlay(
     val pulse = rememberInfiniteTransition(label = "callPulse")
     val ringScale by pulse.animateFloat(
         initialValue = 1f,
-        targetValue = 1.18f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
         label = "ringScale"
     )
     val durationText = remember(rtcState.callDurationSec) {
@@ -605,67 +610,178 @@ fun ActiveCallOverlay(
         val s = rtcState.callDurationSec % 60
         "%02d:%02d".format(m, s)
     }
+    val participantCount = (rtcState.remotePeers.size + 1).coerceAtLeast(1)
+    val videoPeers = remember(rtcState.remotePeers) {
+        rtcState.remotePeers.values.filter { it.videoTrack != null }
+    }
+    val engineBadge = if (rtcState.isLiveKitActive || call.engine == "livekit") "LiveKit SFU" else "WebRTC Mesh"
     val statusText = when {
-        isIncoming -> if (call.type == "video") "مكالمة فيديو واردة (WebRTC)…" else "مكالمة صوتية واردة (WebRTC)…"
+        isIncoming -> if (call.type == "video") "مكالمة فيديو واردة…" else "مكالمة صوتية واردة…"
         rtcState.connectionState == WebRtcConnState.CONNECTED -> "متصل • $durationText"
         rtcState.connectionState == WebRtcConnState.RECONNECTING -> "جارٍ إعادة الاتصال…"
         rtcState.connectionState == WebRtcConnState.RINGING -> "جارٍ الرنين…"
         rtcState.connectionState == WebRtcConnState.FAILED -> rtcState.errorMessage ?: "تعذّر الاتصال"
-        else -> infoText.ifEmpty { "WebRTC • جارٍ التفاوض…" }
+        else -> infoText.ifEmpty { "$engineBadge • جارٍ الاتصال…" }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF064E3B), Color(0xFF090F0E))))
+            .background(Color(0xFF0B141A))
     ) {
-        // Remote full-screen WebRTC Video
-        if (!isIncoming && rtcState.remoteVideoTrack != null && eglContext != null) {
-            WebRtcVideoSurface(
-                track = rtcState.remoteVideoTrack,
-                eglContext = eglContext,
-                mirror = false,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent, Color.Black.copy(alpha = 0.55f))))
-            )
-        } else {
-            // Audio / Ringing Avatar with Emerald Pulse Ring
-            Column(modifier = Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        modifier = Modifier
-                            .size(134.dp)
-                            .scale(if (rtcState.connectionState == WebRtcConnState.CONNECTED) 1f else ringScale)
-                            .clip(CircleShape)
-                            .background(Color(0xFF10B981).copy(alpha = 0.22f))
-                    )
-                    EmeraldAvatar(call.callerName, size = 112.dp)
+        when {
+            !isIncoming && videoPeers.size > 1 && eglContext != null -> {
+                // Multi-peer WebRTC Mesh 2-column grid
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(top = 68.dp, bottom = 112.dp, start = 8.dp, end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val rows = videoPeers.chunked(2)
+                    rows.forEach { rowPeers ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowPeers.forEach { peer ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color(0xFF1F2C34))
+                                ) {
+                                    peer.videoTrack?.let { vt ->
+                                        WebRtcVideoSurface(
+                                            track = vt,
+                                            eglContext = eglContext,
+                                            mirror = false,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.55f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                                    ) {
+                                        Text(
+                                            peer.displayName,
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (rowPeers.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
-                Spacer(Modifier.height(22.dp))
-                Text(call.callerName, color = Color.White, style = MaterialTheme.typography.headlineSmall)
-                Spacer(Modifier.height(6.dp))
-                Text(statusText, color = Color.White.copy(alpha = 0.85f), textAlign = TextAlign.Center)
+            }
+            !isIncoming && (videoPeers.size == 1 || rtcState.remoteVideoTrack != null) && eglContext != null -> {
+                val track = videoPeers.firstOrNull()?.videoTrack ?: rtcState.remoteVideoTrack!!
+                WebRtcVideoSurface(
+                    track = track,
+                    eglContext = eglContext,
+                    mirror = false,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                )
+            }
+            else -> {
+                // Audio / Ringing calm view
+                Column(modifier = Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(134.dp)
+                                .scale(if (rtcState.connectionState == WebRtcConnState.CONNECTED) 1f else ringScale)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                        )
+                        EmeraldAvatar(call.callerName, size = 108.dp)
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    Text(call.callerName, color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text(statusText, color = Color.White.copy(alpha = 0.85f), textAlign = TextAlign.Center)
+                    if (!isIncoming && rtcState.remotePeers.size > 1) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rtcState.remotePeers.values.take(4).forEach { p ->
+                                Surface(color = Color(0xFF1F2C34), shape = RoundedCornerShape(14.dp)) {
+                                    Text(
+                                        p.displayName,
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        // Top Bar Status Badge during active video call
-        if (!isIncoming) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Surface(color = Color.Black.copy(alpha = 0.45f), shape = RoundedCornerShape(20.dp)) {
-                    Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (rtcState.connectionState == WebRtcConnState.CONNECTED) Color(0xFF34D399) else Color(0xFFFBBF24)))
-                        Spacer(Modifier.width(8.dp))
-                        Text("${call.callerName} • $statusText", color = Color.White, style = MaterialTheme.typography.labelMedium)
+        // Top engine badge + status pill
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(color = Color(0xFF1F2C34).copy(alpha = 0.88f), shape = RoundedCornerShape(20.dp)) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (rtcState.connectionState == WebRtcConnState.CONNECTED) Color(0xFF21C063) else Color(0xFFFBBF24))
+                    )
+                    Text(
+                        "$engineBadge • $participantCount مشارك",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (!isIncoming) {
+                        Text(durationText, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            if (!isIncoming && suggestLiveKit && !rtcState.isLiveKitActive) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.clickable { onSwitchToLiveKit() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Hub, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
+                        Text(
+                            "ترقية المكالمة إلى LiveKit SFU",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -674,14 +790,14 @@ fun ActiveCallOverlay(
         // Local Camera PiP preview
         if (!isIncoming && rtcState.cameraEnabled && rtcState.localVideoTrack != null && eglContext != null) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                tonalElevation = 6.dp,
+                shape = RoundedCornerShape(16.dp),
+                tonalElevation = 0.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 64.dp, end = 16.dp)
-                    .size(width = 110.dp, height = 154.dp)
-                    .border(2.dp, Color(0xFF34D399), RoundedCornerShape(18.dp))
+                    .padding(top = 68.dp, end = 14.dp)
+                    .size(width = 104.dp, height = 146.dp)
+                    .border(1.5.dp, Color(0xFF21C063), RoundedCornerShape(16.dp))
             ) {
                 WebRtcVideoSurface(
                     track = rtcState.localVideoTrack,
@@ -693,39 +809,44 @@ fun ActiveCallOverlay(
         }
 
         // Controls
-        Row(
+        Surface(
+            color = if (isIncoming) Color.Transparent else Color(0xFF1F2C34).copy(alpha = 0.92f),
+            shape = RoundedCornerShape(28.dp),
             modifier = Modifier
-                .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 20.dp, vertical = 28.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 20.dp, vertical = 20.dp)
         ) {
-            if (isIncoming) {
-                FloatingActionButton(onClick = onDecline, containerColor = Color(0xFFEF4444), shape = CircleShape) {
-                    Icon(Icons.Rounded.CallEnd, contentDescription = "رفض", tint = Color.White)
-                }
-                FloatingActionButton(onClick = onAccept, containerColor = Color(0xFF10B981), shape = CircleShape) {
-                    Icon(if (call.type == "video") Icons.Rounded.Videocam else Icons.Rounded.Call, contentDescription = "قبول", tint = Color.White)
-                }
-            } else {
-                FilledTonalIconButton(onClick = onToggleMic, modifier = Modifier.size(52.dp)) {
-                    Icon(if (rtcState.micEnabled) Icons.Rounded.Mic else Icons.Rounded.MicOff, contentDescription = "الميكروفون")
-                }
-                FilledTonalIconButton(onClick = onToggleCamera, modifier = Modifier.size(52.dp)) {
-                    Icon(if (rtcState.cameraEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, contentDescription = "الكاميرا")
-                }
-                if (rtcState.cameraEnabled) {
-                    FilledTonalIconButton(onClick = onSwitchCamera, modifier = Modifier.size(52.dp)) {
-                        Icon(Icons.Rounded.Cameraswitch, contentDescription = "تبديل الكاميرا")
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isIncoming) 56.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isIncoming) {
+                    FloatingActionButton(onClick = onDecline, containerColor = Color(0xFFEF4444), shape = CircleShape) {
+                        Icon(Icons.Rounded.CallEnd, contentDescription = "رفض", tint = Color.White)
                     }
-                }
-                FilledTonalIconButton(onClick = onToggleSpeaker, modifier = Modifier.size(52.dp)) {
-                    Icon(if (rtcState.speakerEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.Hearing, contentDescription = "مكبر الصوت")
-                }
-                FloatingActionButton(onClick = onHangup, containerColor = Color(0xFFEF4444), shape = CircleShape) {
-                    Icon(Icons.Rounded.CallEnd, contentDescription = "إنهاء المكالمة", tint = Color.White)
+                    FloatingActionButton(onClick = onAccept, containerColor = Color(0xFF21C063), shape = CircleShape) {
+                        Icon(if (call.type == "video") Icons.Rounded.Videocam else Icons.Rounded.Call, contentDescription = "قبول", tint = Color.White)
+                    }
+                } else {
+                    FilledTonalIconButton(onClick = onToggleMic, modifier = Modifier.size(48.dp)) {
+                        Icon(if (rtcState.micEnabled) Icons.Rounded.Mic else Icons.Rounded.MicOff, contentDescription = "الميكروفون")
+                    }
+                    FilledTonalIconButton(onClick = onToggleCamera, modifier = Modifier.size(48.dp)) {
+                        Icon(if (rtcState.cameraEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, contentDescription = "الكاميرا")
+                    }
+                    if (rtcState.cameraEnabled) {
+                        FilledTonalIconButton(onClick = onSwitchCamera, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Rounded.Cameraswitch, contentDescription = "تبديل الكاميرا")
+                        }
+                    }
+                    FilledTonalIconButton(onClick = onToggleSpeaker, modifier = Modifier.size(48.dp)) {
+                        Icon(if (rtcState.speakerEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.Hearing, contentDescription = "مكبر الصوت")
+                    }
+                    FloatingActionButton(onClick = onHangup, containerColor = Color(0xFFEF4444), shape = CircleShape, modifier = Modifier.size(50.dp)) {
+                        Icon(Icons.Rounded.CallEnd, contentDescription = "إنهاء المكالمة", tint = Color.White)
+                    }
                 }
             }
         }

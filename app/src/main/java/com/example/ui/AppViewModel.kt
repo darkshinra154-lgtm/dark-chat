@@ -56,7 +56,15 @@ data class AppUiState(
     val searchResults: List<MessageItem> = emptyList(),
     val searchChats: List<ChatItem> = emptyList(),
     val searchUsers: List<UserProfile> = emptyList(),
-    val searchChannels: List<ChannelItem> = emptyList()
+    val searchChannels: List<ChannelItem> = emptyList(),
+
+    // New v3.1 state: Vault, Group Invites, Business Tools, Mesh/LiveKit hint
+    val vaultUnlocked: Boolean = false,
+    val lastInvitePreview: GroupInvitePreview? = null,
+    val businessProfile: BusinessProfile = BusinessProfile(),
+    val quickReplies: List<QuickReplyItem> = emptyList(),
+    val catalogItems: List<CatalogItem> = emptyList(),
+    val meshSuggestLiveKit: Boolean = false
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -65,8 +73,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var cachedIceServers: List<IceServerConfig> = emptyList()
 
-    val webRtcManager = WebRtcCallManager(app.applicationContext) { callId, action, payload ->
-        sendWebRtcSignal(callId, action, payload)
+    val webRtcManager = WebRtcCallManager(app.applicationContext) { callId, action, targetUserId, payload ->
+        sendWebRtcSignal(callId, action, targetUserId, payload)
     }
     val webRtcState: StateFlow<WebRtcCallUiState> = webRtcManager.state
 
@@ -122,6 +130,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { store.saveThemeMode(mode) }
     }
 
+    fun setThemePreset(preset: String) {
+        viewModelScope.launch { store.saveThemePreset(preset) }
+    }
+
+    fun setBubbleColor(colorId: String) {
+        viewModelScope.launch { store.saveBubbleColor(colorId) }
+    }
+
+    fun setChatWallpaper(wallpaperId: String) {
+        viewModelScope.launch { store.saveChatWallpaper(wallpaperId) }
+    }
+
+    fun setWallpaperOpacity(opacity: Float) {
+        viewModelScope.launch { store.saveWallpaperOpacity(opacity) }
+    }
+
     fun setLanguage(lang: String) {
         viewModelScope.launch { store.saveLanguage(lang) }
     }
@@ -131,6 +155,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             store.saveAppLockPin(pin)
             showNotice(if (pin.isEmpty()) "تم إيقاف قفل التطبيق." else "تم تفعيل قفل التطبيق.")
         }
+    }
+
+    fun setVaultPin(pin: String) {
+        viewModelScope.launch {
+            store.saveVaultPin(pin)
+            _state.update { it.copy(vaultUnlocked = pin.isEmpty()) }
+            showNotice(if (pin.isEmpty()) "تم إزالة رمز خزنة المحادثات." else "تم حفظ رمز خزنة المحادثات.")
+        }
+    }
+
+    fun unlockVault(pin: String): Boolean {
+        val saved = _state.value.session.vaultPin
+        return if (saved.isEmpty() || saved == pin.trim()) {
+            _state.update { it.copy(vaultUnlocked = true) }
+            true
+        } else {
+            false
+        }
+    }
+
+    fun lockVault() {
+        _state.update { it.copy(vaultUnlocked = false) }
     }
 
     private suspend fun fetchHealthAndProviders(serverUrl: String) {
@@ -146,7 +192,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             aiConfigured = r.data.optBoolean("aiConfigured", false),
                             livekitConfigured = r.data.optBoolean("livekitConfigured", false),
                             webrtcSignaling = r.data.optBoolean("webrtcSignaling", true),
-                            callEngine = r.data.optStr("callEngine", "webrtc"),
+                            callEngine = r.data.optStr("callEngine", "webrtc_mesh"),
+                            meshMaxParticipants = cfg?.optInt("meshMaxParticipants", 4) ?: 4,
                             announcementBanner = cfg?.optStr("announcementBanner").orEmpty()
                         )
                     )
@@ -384,8 +431,55 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     "webrtc_signal" -> {
                         val cid = data.optStr("callId")
                         val act = data.optStr("action")
+                        val fromId = data.optStr("fromUserId")
+                        val fromName = data.optStr("fromName")
                         val payload = data.optJSONObject("payload") ?: JSONObject()
-                        webRtcManager.handleSignal(cid, act, payload)
+                        webRtcManager.handleSignal(cid, act, fromId, fromName, payload)
+                    }
+                    "call_peer_joined" -> {
+                        val cid = data.optStr("callId")
+                        val peerId = data.optStr("peerId")
+                        val name = data.optStr("displayName", "مشارك")
+                        val myId = _state.value.user?.id.orEmpty()
+                        // Deterministic glare-free rule: existing peer initiates offer to newly joined peer
+                        if (peerId != myId) {
+                            webRtcManager.onPeerJoined(cid, peerId, name, initiateOffer = true)
+                        }
+                    }
+                    "call_peer_left" -> {
+                        val cid = data.optStr("callId")
+                        val peerId = data.optStr("peerId")
+                        val ended = data.optBoolean("callEnded", false)
+                        webRtcManager.onPeerLeft(cid, peerId)
+                        if (ended && _state.value.activeCall?.id == cid) {
+                            webRtcManager.stopSession(sendEnd = false)
+                            _state.update { it.copy(activeCall = null, meshSuggestLiveKit = false) }
+                            refreshCalls()
+                        }
+                    }
+                    "call_engine_switched" -> {
+                        val eng = data.optStr("engine", "webrtc_mesh")
+                        val isLk = eng == "livekit"
+                        webRtcManager.switchEngineLabel(isLk)
+                        _state.update {
+                            it.copy(
+                                activeCall = it.activeCall?.copy(engine = eng),
+                                livekitInfo = if (isLk) "LiveKit SFU • مكالمة جماعية عالية السعة" else "WebRTC Mesh • متصل",
+                                meshSuggestLiveKit = false
+                            )
+                        }
+                    }
+                    "join_request" -> {
+                        val title = data.optStr("title")
+                        val requester = data.optStr("requester")
+                        refreshChats()
+                        showNotice("طلب انضمام جديد من $requester إلى «$title»")
+                    }
+                    "join_request_resolved" -> {
+                        val title = data.optStr("title")
+                        val approved = data.optBoolean("approved", false)
+                        refreshChats()
+                        showNotice(if (approved) "تم قبول انضمامك إلى «$title»" else "تم رفض طلب الانضمام إلى «$title»")
                     }
                     "call_signal" -> {
                         val cid = data.optStr("callId")
@@ -397,7 +491,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             _state.update {
                                 it.copy(
                                     activeCall = if (it.activeCall?.id == cid) null else it.activeCall,
-                                    incomingCall = if (it.incomingCall?.id == cid) null else it.incomingCall
+                                    incomingCall = if (it.incomingCall?.id == cid) null else it.incomingCall,
+                                    meshSuggestLiveKit = false
                                 )
                             }
                             refreshCalls()
@@ -461,6 +556,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshScheduled()
         refreshBroadcasts()
         refreshBlocked()
+        refreshBusinessData()
     }
 
     fun refreshChats() = viewModelScope.launch {
@@ -943,33 +1039,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        private fun sendWebRtcSignal(callId: String, action: String, payload: JSONObject) = viewModelScope.launch {
+        private fun sendWebRtcSignal(callId: String, action: String, targetUserId: String?, payload: JSONObject) = viewModelScope.launch {
             val s = _state.value.session
             if (s.token.isBlank()) return@launch
             val body = JSONObject().put("action", action).put("payload", payload)
+            if (!targetUserId.isNullOrBlank()) body.put("targetUserId", targetUserId)
             api.request(s.serverUrl, "POST", "/calls/$callId/signal", s.token, body)
         }
 
-        fun startCall(calleeIds: List<String>, type: String) = viewModelScope.launch {
+        fun startCall(calleeIds: List<String>, type: String, preferredEngine: String = "") = viewModelScope.launch {
             val s = _state.value.session
-            val cleanIds = calleeIds.filter { it.isNotBlank() && it != _state.value.user?.id }
+            val cleanIds = calleeIds.filter { it.isNotBlank() && it != _state.value.user?.id }.distinct()
             if (cleanIds.isEmpty()) {
                 showNotice("اختر مستلمًا واحدًا على الأقل لبدء المكالمة")
                 return@launch
             }
+            val meshLimit = _state.value.providers.meshMaxParticipants
+            val chosenEngine = when {
+                preferredEngine.isNotBlank() -> preferredEngine
+                _state.value.providers.livekitConfigured && cleanIds.size + 1 > meshLimit -> "livekit"
+                else -> "webrtc_mesh"
+            }
             val body = JSONObject()
                 .put("type", type)
-                .put("engine", "webrtc")
+                .put("engine", chosenEngine)
                 .put("calleeIds", JSONArray(cleanIds))
             when (val r = api.request(s.serverUrl, "POST", "/calls/start", s.token, body)) {
                 is ApiResult.Ok -> {
                     val c = r.data.optJSONObject("call")?.let(::parseCall)
+                    val engine = r.data.optStr("engine", chosenEngine)
+                    val suggestLk = r.data.optBoolean("suggestLiveKit", false)
                     val servers = parseIceServers(r.data.optJSONArray("iceServers")).ifEmpty { cachedIceServers }
                     cachedIceServers = servers
+                    val initialPeers = cleanIds.map { id ->
+                        val name = _state.value.directoryUsers.find { it.id == id }?.displayName ?: "مشارك"
+                        id to name
+                    }
                     _state.update {
                         it.copy(
                             activeCall = c,
-                            livekitInfo = "WebRTC P2P • جارٍ الاتصال…"
+                            meshSuggestLiveKit = suggestLk,
+                            livekitInfo = if (engine == "livekit") "LiveKit SFU • جارٍ الاتصال…" else "WebRTC Mesh • جارٍ الاتصال…"
                         )
                     }
                     if (c != null) {
@@ -977,10 +1087,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             callId = c.id,
                             isCaller = true,
                             enableVideo = (type == "video"),
-                            iceServers = servers
+                            iceServers = servers,
+                            initialPeers = initialPeers,
+                            engine = engine
                         )
                     }
                     refreshCalls()
+                }
+                is ApiResult.Err -> showNotice(r.message)
+                else -> Unit
+            }
+        }
+
+        fun switchCallToLiveKit(callId: String) = viewModelScope.launch {
+            val s = _state.value.session
+            when (val r = api.request(s.serverUrl, "POST", "/calls/$callId/switch-engine", s.token, JSONObject().put("engine", "livekit"))) {
+                is ApiResult.Ok -> {
+                    webRtcManager.switchEngineLabel(true)
+                    _state.update {
+                        it.copy(
+                            activeCall = it.activeCall?.copy(engine = "livekit"),
+                            livekitInfo = "LiveKit SFU • مكالمة جماعية عالية السعة",
+                            meshSuggestLiveKit = false
+                        )
+                    }
+                    showNotice("تم التبديل إلى LiveKit SFU")
                 }
                 is ApiResult.Err -> showNotice(r.message)
                 else -> Unit
@@ -991,33 +1122,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val s = _state.value.session
             val targetCall = _state.value.incomingCall?.takeIf { it.id == callId }
                 ?: _state.value.activeCall?.takeIf { it.id == callId }
-            val r = api.request(s.serverUrl, "POST", "/calls/$callId/signal", s.token, JSONObject().put("action", action))
             if (action == "accept" && targetCall != null) {
+                val r = api.request(s.serverUrl, "POST", "/calls/$callId/join", s.token, JSONObject())
                 val servers = if (r is ApiResult.Ok) {
                     parseIceServers(r.data.optJSONArray("iceServers")).ifEmpty { cachedIceServers }
                 } else cachedIceServers
+                val engine = if (r is ApiResult.Ok) r.data.optStr("engine", targetCall.engine) else targetCall.engine
+                val suggestLk = if (r is ApiResult.Ok) r.data.optBoolean("suggestLiveKit", false) else false
+                val peerPairs = mutableListOf<Pair<String, String>>()
+                if (r is ApiResult.Ok) {
+                    r.data.optJSONArray("peers")?.let { pa ->
+                        for (i in 0 until pa.length()) {
+                            val po = pa.optJSONObject(i) ?: continue
+                            peerPairs.add(po.optStr("id") to po.optStr("displayName", "مشارك"))
+                        }
+                    }
+                }
                 cachedIceServers = servers
                 _state.update {
                     it.copy(
-                        activeCall = targetCall,
+                        activeCall = targetCall.copy(engine = engine),
                         incomingCall = null,
-                        livekitInfo = "WebRTC P2P • متصل"
+                        meshSuggestLiveKit = suggestLk,
+                        livekitInfo = if (engine == "livekit") "LiveKit SFU • متصل" else "WebRTC Mesh • متصل"
                     )
                 }
                 webRtcManager.startSession(
                     callId = targetCall.id,
                     isCaller = false,
                     enableVideo = (targetCall.type == "video"),
-                    iceServers = servers
+                    iceServers = servers,
+                    initialPeers = peerPairs,
+                    engine = engine
                 )
             } else {
+                api.request(s.serverUrl, "POST", "/calls/$callId/signal", s.token, JSONObject().put("action", action))
                 if (action in listOf("end", "reject", "busy")) {
                     webRtcManager.stopSession(sendEnd = false)
                 }
                 _state.update {
                     it.copy(
                         activeCall = if (it.activeCall?.id == callId) null else it.activeCall,
-                        incomingCall = if (it.incomingCall?.id == callId) null else it.incomingCall
+                        incomingCall = if (it.incomingCall?.id == callId) null else it.incomingCall,
+                        meshSuggestLiveKit = false
                     )
                 }
             }
@@ -1241,6 +1388,256 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun updateGroupPermissions(
+        chatId: String,
+        sendMessages: String,
+        editInfo: String,
+        addMembers: String,
+        approvalRequired: Boolean
+    ) = viewModelScope.launch {
+        val s = _state.value.session
+        val perms = JSONObject()
+            .put("sendMessages", sendMessages)
+            .put("editInfo", editInfo)
+            .put("addMembers", addMembers)
+            .put("approvalRequired", approvalRequired)
+        val body = JSONObject().put("permissions", perms)
+        when (val r = api.request(s.serverUrl, "PATCH", "/chats/$chatId", s.token, body)) {
+            is ApiResult.Ok -> {
+                refreshChats()
+                showNotice("تم حفظ صلاحيات المجموعة")
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun resetInviteCode(chatId: String) = viewModelScope.launch {
+        val s = _state.value.session
+        when (val r = api.request(s.serverUrl, "POST", "/chats/$chatId/invite/reset", s.token, JSONObject())) {
+            is ApiResult.Ok -> {
+                refreshChats()
+                showNotice("تم إعادة توليد رابط الدعوة بنجاح")
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun previewInviteCode(code: String) = viewModelScope.launch {
+        val clean = code.trim().substringAfterLast("/").uppercase()
+        if (clean.isBlank()) return@launch
+        val s = _state.value.session
+        when (val r = api.request(s.serverUrl, "GET", "/chats/invite/$clean", s.token)) {
+            is ApiResult.Ok -> {
+                val inv = r.data.optJSONObject("invite") ?: return@launch
+                _state.update {
+                    it.copy(
+                        lastInvitePreview = GroupInvitePreview(
+                            chatId = inv.optStr("chatId"),
+                            title = inv.optStr("title"),
+                            description = inv.optStr("description"),
+                            membersCount = inv.optInt("membersCount", 0),
+                            approvalRequired = inv.optBoolean("approvalRequired", false),
+                            isMember = inv.optBoolean("isMember", false),
+                            hasPendingRequest = inv.optBoolean("hasPendingRequest", false),
+                            inviteCode = inv.optStr("inviteCode", clean)
+                        )
+                    )
+                }
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun clearInvitePreview() {
+        _state.update { it.copy(lastInvitePreview = null) }
+    }
+
+    fun joinGroupByInvite(code: String) = viewModelScope.launch {
+        val clean = code.trim().substringAfterLast("/").uppercase()
+        val s = _state.value.session
+        when (val r = api.request(s.serverUrl, "POST", "/chats/invite/$clean/join", s.token, JSONObject())) {
+            is ApiResult.Ok -> {
+                val st = r.data.optStr("status")
+                clearInvitePreview()
+                refreshChats()
+                if (st == "pending") {
+                    showNotice("تم إرسال طلب الانضمام بانتظار موافقة المشرف")
+                } else {
+                    showNotice("تم الانضمام إلى المجموعة بنجاح!")
+                    r.data.optJSONObject("chat")?.optStr("id")?.takeIf { it.isNotBlank() }?.let(::openChat)
+                }
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun respondJoinRequest(chatId: String, userId: String, action: String) = viewModelScope.launch {
+        val s = _state.value.session
+        when (val r = api.request(s.serverUrl, "POST", "/chats/$chatId/join-requests/$userId", s.token, JSONObject().put("action", action))) {
+            is ApiResult.Ok -> {
+                refreshChats()
+                loadMessages(chatId)
+                showNotice(if (action == "approve") "تم قبول العضو الجديد" else "تم رفض الطلب")
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun uploadAndSendVoiceNote(
+        chatId: String,
+        fileName: String,
+        base64: String,
+        durationSec: Int,
+        replyTo: ReplyPreview? = null
+    ) = viewModelScope.launch {
+        val s = _state.value.session
+        val uploadBody = JSONObject()
+            .put("fileName", fileName)
+            .put("mimeType", "audio/mp4")
+            .put("dataBase64", base64)
+        when (val ur = api.request(s.serverUrl, "POST", "/uploads", s.token, uploadBody)) {
+            is ApiResult.Ok -> {
+                val url = ur.data.optStr("url")
+                sendMessage(chatId, "ملاحظة صوتية (${durationSec}ث)", "audio", url, "", replyTo, false, null, durationSec)
+            }
+            is ApiResult.Err -> {
+                // Graceful fallback if upload rejected
+                sendMessage(chatId, "ملاحظة صوتية (${durationSec}ث)", "audio", "", "", replyTo, false, null, durationSec)
+                showNotice("تعذّر رفع الصوت: ${ur.message}")
+            }
+            else -> Unit
+        }
+    }
+
+    fun refreshBusinessData() = viewModelScope.launch {
+        val s = _state.value.session
+        if (s.token.isBlank()) return@launch
+        (api.request(s.serverUrl, "GET", "/business/profile", s.token) as? ApiResult.Ok)?.let { r ->
+            r.data.optJSONObject("profile")?.let { p ->
+                _state.update {
+                    it.copy(
+                        businessProfile = BusinessProfile(
+                            userId = p.optStr("userId"),
+                            businessName = p.optStr("businessName"),
+                            category = p.optStr("category", "خدمات عامة"),
+                            description = p.optStr("description"),
+                            address = p.optStr("address"),
+                            website = p.optStr("website"),
+                            businessHours = p.optStr("businessHours"),
+                            greetingEnabled = p.optBoolean("greetingEnabled", false),
+                            greetingMessage = p.optStr("greetingMessage"),
+                            awayEnabled = p.optBoolean("awayEnabled", false),
+                            awayMessage = p.optStr("awayMessage")
+                        )
+                    )
+                }
+            }
+        }
+        (api.request(s.serverUrl, "GET", "/business/quick-replies", s.token) as? ApiResult.Ok)?.let { r ->
+            val arr = r.data.optJSONArray("quickReplies") ?: JSONArray()
+            val list = (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                QuickReplyItem(o.optStr("id"), o.optStr("shortcut"), o.optStr("message"), o.optLong("createdAt"))
+            }
+            _state.update { it.copy(quickReplies = list) }
+        }
+        (api.request(s.serverUrl, "GET", "/business/catalog", s.token) as? ApiResult.Ok)?.let { r ->
+            val arr = r.data.optJSONArray("items") ?: JSONArray()
+            val list = (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                CatalogItem(
+                    id = o.optStr("id"),
+                    title = o.optStr("title"),
+                    price = o.optDouble("price", 0.0),
+                    currency = o.optStr("currency", "ر.س"),
+                    description = o.optStr("description"),
+                    category = o.optStr("category", "عام"),
+                    inStock = o.optBoolean("inStock", true),
+                    createdAt = o.optLong("createdAt")
+                )
+            }
+            _state.update { it.copy(catalogItems = list) }
+        }
+    }
+
+    fun saveBusinessProfile(profile: BusinessProfile) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject()
+            .put("businessName", profile.businessName)
+            .put("category", profile.category)
+            .put("description", profile.description)
+            .put("address", profile.address)
+            .put("website", profile.website)
+            .put("businessHours", profile.businessHours)
+            .put("greetingEnabled", profile.greetingEnabled)
+            .put("greetingMessage", profile.greetingMessage)
+            .put("awayEnabled", profile.awayEnabled)
+            .put("awayMessage", profile.awayMessage)
+        when (val r = api.request(s.serverUrl, "PUT", "/business/profile", s.token, body)) {
+            is ApiResult.Ok -> {
+                _state.update { it.copy(businessProfile = profile) }
+                showNotice("تم حفظ ملف النشاط التجاري")
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun addQuickReply(shortcut: String, message: String) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject().put("shortcut", shortcut).put("message", message)
+        when (val r = api.request(s.serverUrl, "POST", "/business/quick-replies", s.token, body)) {
+            is ApiResult.Ok -> {
+                refreshBusinessData()
+                showNotice("تم إضافة الرد السريع /$shortcut")
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun deleteQuickReply(id: String) = viewModelScope.launch {
+        val s = _state.value.session
+        if (api.request(s.serverUrl, "DELETE", "/business/quick-replies/$id", s.token) is ApiResult.Ok) {
+            refreshBusinessData()
+        }
+    }
+
+    fun addCatalogItem(title: String, price: Double, currency: String, description: String, category: String) = viewModelScope.launch {
+        val s = _state.value.session
+        val body = JSONObject()
+            .put("title", title)
+            .put("price", price)
+            .put("currency", currency)
+            .put("description", description)
+            .put("category", category)
+        when (val r = api.request(s.serverUrl, "POST", "/business/catalog", s.token, body)) {
+            is ApiResult.Ok -> {
+                refreshBusinessData()
+                showNotice("تم إضافة «$title» إلى الكتالوج")
+            }
+            is ApiResult.Err -> showNotice(r.message)
+            else -> Unit
+        }
+    }
+
+    fun deleteCatalogItem(id: String) = viewModelScope.launch {
+        val s = _state.value.session
+        if (api.request(s.serverUrl, "DELETE", "/business/catalog/$id", s.token) is ApiResult.Ok) {
+            refreshBusinessData()
+        }
+    }
+
+    fun sendCatalogProduct(chatId: String, item: CatalogItem) {
+        val formatted = "🛍 ${item.title}\nالسعر: ${item.price} ${item.currency}${if (item.description.isNotBlank()) "\n${item.description}" else ""}"
+        sendMessage(chatId, formatted, "product")
+    }
+
     private fun parseIceServers(arr: JSONArray?): List<IceServerConfig> {
         if (arr == null) return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
@@ -1254,10 +1651,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         id = o.optStr("id"),
         roomName = o.optStr("roomName"),
         type = o.optStr("type", "audio"),
-        engine = o.optStr("engine", "webrtc"),
+        engine = o.optStr("engine", "webrtc_mesh"),
         callerId = o.optStr("callerId"),
         callerName = o.optStr("callerName"),
         participantIds = (0 until (o.optJSONArray("participantIds")?.length() ?: 0)).map { o.optJSONArray("participantIds")!!.optString(it) },
+        activeParticipantIds = (0 until (o.optJSONArray("activeParticipantIds")?.length() ?: 0)).map { o.optJSONArray("activeParticipantIds")!!.optString(it) },
         status = o.optStr("status", "ended"),
         createdAt = o.optLong("createdAt", 0L)
     )

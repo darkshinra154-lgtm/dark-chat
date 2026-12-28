@@ -329,24 +329,33 @@ function createHubRouter({ store, realtime }) {
   });
 
   router.post('/calls/start', auth, (req, res) => {
-    if (store.get('config').callsEnabled === false) {
+    const cfg = store.get('config');
+    if (cfg.callsEnabled === false) {
       return res.status(403).json({ error: 'CALLS_DISABLED', message: 'المكالمات متوقفة مؤقتًا من إدارة المنصة.' });
     }
     const type = req.body?.type === 'video' ? 'video' : 'audio';
     const calleeIds = [...new Set((Array.isArray(req.body?.calleeIds) ? req.body.calleeIds : [req.body?.calleeId]).filter(Boolean).map(String))]
       .filter((id) => id !== req.user.id);
+    const totalInvited = calleeIds.length + 1;
+    const meshLimit = Number(cfg.meshMaxParticipants || 4);
     const roomName = `dc_${newId('rm')}`;
-    const useLiveKit = isLiveKitConfigured() && req.body?.engine !== 'webrtc';
+    const livekitReady = isLiveKitConfigured();
+    const requestedEngine = sanitizeText(req.body?.engine || '', 24);
+    const useLiveKit = livekitReady && (requestedEngine === 'livekit' || totalInvited > meshLimit);
+    const engine = useLiveKit ? 'livekit' : 'webrtc_mesh';
+
     const call = {
       id: newId('cal'),
       roomName,
       type,
-      engine: useLiveKit ? 'livekit' : 'webrtc',
+      engine,
       callerId: req.user.id,
       callerName: req.user.displayName,
       participantIds: [...new Set([req.user.id, ...calleeIds])],
+      activeParticipantIds: [req.user.id],
       status: 'ringing',
       waitingRoom: Boolean(req.body?.waitingRoom),
+      meshLimit,
       createdAt: Date.now(),
       endedAt: null
     };
@@ -355,15 +364,110 @@ function createHubRouter({ store, realtime }) {
     store.save('calls', calls);
 
     const tokenInfo = useLiveKit ? mintLiveKitToken({ roomName, identity: req.user.id, name: req.user.displayName }) : null;
-    realtime.emitToUsers(calleeIds, 'incoming_call', { call, iceServers: buildIceServers() });
+    realtime.emitToUsers(calleeIds, 'incoming_call', { call, iceServers: buildIceServers(), livekitConfigured: livekitReady });
     res.status(201).json({
       call,
-      engine: call.engine,
+      engine,
+      meshLimit,
+      suggestLiveKit: !useLiveKit && totalInvited > meshLimit && livekitReady,
       webrtcSignaling: true,
       iceServers: buildIceServers(),
-      livekitConfigured: Boolean(tokenInfo),
+      livekitConfigured: livekitReady,
       livekit: tokenInfo
     });
+  });
+
+  router.post('/calls/:callId/join', auth, (req, res) => {
+    const calls = store.get('calls');
+    const call = calls.find((c) => c.id === req.params.callId);
+    if (!call || call.status === 'ended') {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'المكالمة غير موجودة أو انتهت.' });
+    }
+    const cfg = store.get('config');
+    const maxCall = Number(cfg.maxCallParticipants || 32);
+    const active = new Set(call.activeParticipantIds || [call.callerId]);
+    if (!active.has(req.user.id) && active.size >= maxCall) {
+      return res.status(403).json({ error: 'CALL_FULL', message: 'وصلت المكالمة للحد الأقصى للمشاركين.' });
+    }
+    const participantIds = new Set(call.participantIds || []);
+    participantIds.add(req.user.id);
+    const existingPeers = [...active].filter((id) => id !== req.user.id);
+    active.add(req.user.id);
+    call.participantIds = [...participantIds];
+    call.activeParticipantIds = [...active];
+    call.status = 'active';
+    if (!call.answeredAt) call.answeredAt = Date.now();
+    store.save('calls', calls);
+
+    const users = store.get('users');
+    const peerProfiles = existingPeers.map((id) => {
+      const u = users.find((x) => x.id === id);
+      return { id, displayName: u?.displayName || 'مشارك', avatarUrl: u?.avatarUrl || '' };
+    });
+
+    realtime.emitToUsers(existingPeers, 'call_peer_joined', {
+      callId: call.id,
+      peerId: req.user.id,
+      displayName: req.user.displayName,
+      avatarUrl: req.user.avatarUrl || '',
+      activeParticipantIds: call.activeParticipantIds,
+      engine: call.engine || 'webrtc_mesh'
+    });
+
+    const tokenInfo = call.engine === 'livekit' && isLiveKitConfigured()
+      ? mintLiveKitToken({ roomName: call.roomName, identity: req.user.id, name: req.user.displayName })
+      : null;
+
+    res.json({
+      call,
+      engine: call.engine || 'webrtc_mesh',
+      meshLimit: Number(cfg.meshMaxParticipants || 4),
+      suggestLiveKit: call.engine !== 'livekit' && active.size > Number(cfg.meshMaxParticipants || 4) && isLiveKitConfigured(),
+      peers: peerProfiles,
+      iceServers: buildIceServers(),
+      livekitConfigured: isLiveKitConfigured(),
+      livekit: tokenInfo
+    });
+  });
+
+  router.post('/calls/:callId/leave', auth, (req, res) => {
+    const calls = store.get('calls');
+    const call = calls.find((c) => c.id === req.params.callId);
+    if (!call) return res.status(404).json({ error: 'NOT_FOUND' });
+    const remaining = (call.activeParticipantIds || []).filter((id) => id !== req.user.id);
+    call.activeParticipantIds = remaining;
+    if (remaining.length === 0) {
+      call.status = 'ended';
+      call.endedAt = Date.now();
+    }
+    store.save('calls', calls);
+    realtime.emitToUsers(call.participantIds || [], 'call_peer_left', {
+      callId: call.id,
+      peerId: req.user.id,
+      activeParticipantIds: remaining,
+      callEnded: remaining.length === 0
+    });
+    res.json({ ok: true, call });
+  });
+
+  router.post('/calls/:callId/switch-engine', auth, (req, res) => {
+    const calls = store.get('calls');
+    const call = calls.find((c) => c.id === req.params.callId);
+    if (!call) return res.status(404).json({ error: 'NOT_FOUND' });
+    const targetEngine = req.body?.engine === 'livekit' ? 'livekit' : 'webrtc_mesh';
+    if (targetEngine === 'livekit' && !isLiveKitConfigured()) {
+      return res.status(400).json({ error: 'LIVEKIT_UNAVAILABLE', message: 'خادم LiveKit غير مضبوط على السيرفر حالياً.' });
+    }
+    call.engine = targetEngine;
+    store.save('calls', calls);
+    const tokenInfo = targetEngine === 'livekit'
+      ? mintLiveKitToken({ roomName: call.roomName, identity: req.user.id, name: req.user.displayName })
+      : null;
+    realtime.emitToUsers(call.participantIds || [], 'call_engine_switched', {
+      callId: call.id,
+      engine: targetEngine
+    });
+    res.json({ ok: true, engine: targetEngine, livekit: tokenInfo, call });
   });
 
   router.post('/calls/:callId/signal', auth, (req, res) => {
@@ -380,9 +484,13 @@ function createHubRouter({ store, realtime }) {
 
     if (['accept', 'reject', 'busy', 'end'].includes(action)) {
       call.status = action === 'accept' ? 'active' : (action === 'end' ? 'ended' : action);
-      if (call.status === 'active' && !call.answeredAt) call.answeredAt = Date.now();
+      if (action === 'accept') {
+        call.activeParticipantIds = [...new Set([...(call.activeParticipantIds || [call.callerId]), req.user.id])];
+        if (!call.answeredAt) call.answeredAt = Date.now();
+      }
       if (call.status === 'ended' || call.status === 'reject' || call.status === 'busy') {
         call.endedAt = Date.now();
+        call.activeParticipantIds = [];
       }
       store.save('calls', calls);
       realtime.emitToUsers(call.participantIds, 'call_signal', {
@@ -390,7 +498,7 @@ function createHubRouter({ store, realtime }) {
         action,
         fromUserId: req.user.id,
         status: call.status,
-        engine: call.engine || 'webrtc'
+        engine: call.engine || 'webrtc_mesh'
       });
     } else if (['webrtc_offer', 'webrtc_answer', 'webrtc_ice', 'media_state'].includes(action)) {
       const payload = req.body?.payload && typeof req.body.payload === 'object' ? req.body.payload : {};
@@ -398,11 +506,12 @@ function createHubRouter({ store, realtime }) {
         callId: call.id,
         action,
         fromUserId: req.user.id,
+        fromName: req.user.displayName,
         payload
       });
       return res.json({ ok: true, relayedTo: targets.length });
     }
-    const tokenInfo = action === 'accept' && isLiveKitConfigured()
+    const tokenInfo = action === 'accept' && call.engine === 'livekit' && isLiveKitConfigured()
       ? mintLiveKitToken({ roomName: call.roomName, identity: req.user.id, name: req.user.displayName })
       : null;
     res.json({

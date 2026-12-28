@@ -213,7 +213,7 @@ function createAdminRouter({ store, realtime }) {
   router.patch('/admin/config', ownerOnly, (req, res) => {
     const current = store.get('config');
     const allowedKeys = [
-      'maxGroupMembers', 'maxCommunityMembers', 'maxCallParticipants', 'maxBroadcastRecipients',
+      'maxGroupMembers', 'maxCommunityMembers', 'maxCallParticipants', 'meshMaxParticipants', 'maxBroadcastRecipients',
       'maxLinkedDevices', 'maxPinnedChats', 'maxPinnedMessages', 'aiEnabled', 'callsEnabled',
       'maintenanceMode', 'maintenanceMessage', 'announcementBanner'
     ];
@@ -299,6 +299,87 @@ function createAdminRouter({ store, realtime }) {
       summary: message ? `بث تنبيه عام: ${message}` : 'مسح شريط الإعلان العام'
     });
     res.json({ ok: true, announcementBanner: message, deliveredOnline: realtime.onlineCount() });
+  });
+
+  // Comprehensive Platform Analytics Dashboard
+  router.get('/admin/analytics', ownerOnly, (_req, res) => {
+    const users = store.get('users').filter((u) => !u.deleted);
+    const chats = store.get('chats');
+    const messages = store.get('messages').filter((m) => !m.deletedForEveryone);
+    const calls = store.get('calls');
+    const reports = store.get('reports');
+    const appeals = store.get('appeals');
+
+    const dayMs = 24 * 60 * 60 * 1000;
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const dailyMessages = [];
+    for (let i = 6; i >= 0; i--) {
+      const start = todayStart - i * dayMs;
+      const end = start + dayMs;
+      const d = new Date(start);
+      const label = `${d.getDate()}/${d.getMonth() + 1}`;
+      const count = messages.filter((m) => (m.createdAt || 0) >= start && (m.createdAt || 0) < end).length;
+      dailyMessages.push({ label, count, start });
+    }
+
+    const callsByEngine = {
+      webrtc_mesh: calls.filter((c) => !c.engine || c.engine === 'webrtc_mesh' || c.engine === 'webrtc').length,
+      livekit: calls.filter((c) => c.engine === 'livekit').length
+    };
+    const callsByType = {
+      audio: calls.filter((c) => c.type !== 'video').length,
+      video: calls.filter((c) => c.type === 'video').length
+    };
+
+    const msgCountByChat = {};
+    for (const m of messages) {
+      msgCountByChat[m.chatId] = (msgCountByChat[m.chatId] || 0) + 1;
+    }
+    const topGroups = chats
+      .filter((c) => c.type === 'group')
+      .map((g) => ({
+        id: g.id,
+        title: g.title || 'مجموعة',
+        membersCount: (g.memberIds || []).length,
+        messagesCount: msgCountByChat[g.id] || 0
+      }))
+      .sort((a, b) => b.messagesCount - a.messagesCount || b.membersCount - a.membersCount)
+      .slice(0, 5);
+
+    const reportCatMap = {};
+    for (const r of reports) {
+      const cat = (r.reason || 'أخرى').trim() || 'أخرى';
+      reportCatMap[cat] = (reportCatMap[cat] || 0) + 1;
+    }
+    const reportCategories = Object.entries(reportCatMap)
+      .map(([category, count]) => ({ category, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6);
+
+    const reviewedAppeals = appeals.filter((a) => a.status === 'approved' || a.status === 'rejected').length;
+    const appealResolutionRate = appeals.length > 0 ? Math.round((reviewedAppeals / appeals.length) * 100) : 100;
+
+    res.json({
+      analytics: {
+        dailyMessages,
+        callsByEngine,
+        callsByType,
+        topGroups,
+        reportCategories,
+        appealResolutionRate,
+        totalUsers: users.length,
+        activeUsers: users.filter((u) => u.status === 'active').length,
+        totalMessages: messages.length,
+        totalCalls: calls.length,
+        totalChannels: store.get('channels').length,
+        verifiedChannels: store.get('channels').filter((c) => c.verified).length,
+        totalQuickReplies: store.get('quick_replies').length,
+        totalCatalogItems: store.get('catalog_items').length,
+        businessProfilesCount: store.get('business_profiles').length,
+        meshMaxParticipants: Number(store.get('config').meshMaxParticipants || 4)
+      }
+    });
   });
 
   // Audit Logs

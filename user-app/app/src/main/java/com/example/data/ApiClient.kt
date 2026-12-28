@@ -68,6 +68,7 @@ class ApiClient {
             when (method.uppercase()) {
                 "GET" -> reqBuilder.get()
                 "POST" -> reqBuilder.post(reqBody ?: "{}".toRequestBody(jsonType))
+                "PUT" -> reqBuilder.put(reqBody ?: "{}".toRequestBody(jsonType))
                 "PATCH" -> reqBuilder.patch(reqBody ?: "{}".toRequestBody(jsonType))
                 "DELETE" -> if (reqBody != null) reqBuilder.delete(reqBody) else reqBuilder.delete()
                 else -> reqBuilder.get()
@@ -228,6 +229,22 @@ class ApiClient {
             val tags = mutableMapOf<String, String>()
             tagsObj?.keys()?.forEach { k -> tags[k] = tagsObj.optStr(k) }
 
+            val perms = obj.optJSONObject("permissions")
+            val jrArr = obj.optJSONArray("joinRequests") ?: JSONArray()
+            val joinReqs = mutableListOf<JoinRequestItem>()
+            for (i in 0 until jrArr.length()) {
+                val jr = jrArr.optJSONObject(i) ?: continue
+                joinReqs.add(
+                    JoinRequestItem(
+                        userId = jr.optStr("userId"),
+                        displayName = jr.optStr("displayName", "مستخدم"),
+                        username = jr.optStr("username"),
+                        avatarUrl = jr.optStr("avatarUrl"),
+                        requestedAt = jr.optLong("requestedAt", 0L)
+                    )
+                )
+            }
+
             return ChatItem(
                 id = obj.optStr("id"),
                 type = obj.optStr("type", "direct"),
@@ -241,7 +258,11 @@ class ApiClient {
                 inviteCode = obj.optStr("inviteCode"),
                 disappearingSeconds = obj.optInt("disappearingSeconds", 0),
                 advancedPrivacy = obj.optBoolean("advancedPrivacy", false),
-                sendMessagesPerm = obj.optJSONObject("permissions")?.optStr("sendMessages", "all") ?: "all",
+                sendMessagesPerm = perms?.optStr("sendMessages", "all") ?: "all",
+                editInfoPerm = perms?.optStr("editInfo", "admins") ?: "admins",
+                addMembersPerm = perms?.optStr("addMembers", "all") ?: "all",
+                approvalRequired = perms?.optBoolean("approvalRequired", false) ?: false,
+                joinRequests = joinReqs,
                 lastMessage = lm?.let {
                     LastMessagePreview(
                         id = it.optStr("id"),

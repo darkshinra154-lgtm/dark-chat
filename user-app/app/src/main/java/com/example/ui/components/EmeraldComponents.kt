@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.VoiceNotePlayer
 import com.example.data.MessageItem
 import com.example.ui.theme.LocalChatPalette
 import java.text.SimpleDateFormat
@@ -64,14 +65,7 @@ fun EmeraldAvatar(
                 .fillMaxSize()
                 .then(ringModifier)
                 .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                        )
-                    )
-                ),
+                .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
             if (imageUrl.isNotBlank()) {
@@ -85,11 +79,11 @@ fun EmeraldAvatar(
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (isGroup) {
-                Icon(Icons.Rounded.Groups, contentDescription = name, tint = Color.White, modifier = Modifier.size(size * 0.52f))
+                Icon(Icons.Rounded.Groups, contentDescription = name, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(size * 0.52f))
             } else {
                 Text(
                     text = initial,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
                     fontSize = (size.value * 0.38f).sp
                 )
@@ -127,93 +121,94 @@ fun FloatingEmeraldBottomNav(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalChatPalette.current
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
+    Surface(
+        color = palette.pillNavBg,
+        tonalElevation = 0.dp,
+        modifier = modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .shadow(14.dp, RoundedCornerShape(28.dp), ambientColor = Color.Black.copy(alpha = 0.35f))
-                .clip(RoundedCornerShape(28.dp))
-                .background(palette.pillNavBg.copy(alpha = 0.96f))
-                .border(1.dp, palette.divider, RoundedCornerShape(28.dp))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            tabs.forEach { tab ->
-                val selected = tab.id == activeTab
-                val bg by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
-                    animationSpec = spring(stiffness = 500f),
-                    label = "tabBg"
-                )
-                val tint by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary else palette.mutedText,
-                    animationSpec = spring(stiffness = 500f),
-                    label = "tabTint"
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(bg)
-                        .clickable { onSelect(tab.id) }
-                        .testTag("nav_tab_${tab.id}")
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box {
-                        Icon(
-                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.label,
-                            tint = tint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        if (tab.badgeCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 8.dp, y = (-5).dp)
-                                    .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .padding(horizontal = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (tab.badgeCount > 99) "99+" else tab.badgeCount.toString(),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold
+        Column {
+            HorizontalDivider(color = palette.divider, thickness = 0.7.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEach { tab ->
+                    val selected = tab.id == activeTab
+                    val pillBg by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+                        animationSpec = spring(stiffness = 500f),
+                        label = "tabBg"
+                    )
+                    val tint by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primary else palette.mutedText,
+                        animationSpec = spring(stiffness = 500f),
+                        label = "tabTint"
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { onSelect(tab.id) }
+                            .testTag("nav_tab_${tab.id}")
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(pillBg)
+                                .padding(horizontal = 18.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = tab.label,
+                                tint = tint,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            if (tab.badgeCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 10.dp, y = (-4).dp)
+                                        .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (tab.badgeCount > 99) "99+" else tab.badgeCount.toString(),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else if (tab.showDot) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 5.dp, y = (-2).dp)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
                                 )
                             }
-                        } else if (tab.showDot) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 4.dp, y = (-2).dp)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
                         }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface else palette.mutedText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = tab.label,
-                        color = tint,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
@@ -456,34 +451,56 @@ fun MessageBubbleCard(
                         }
                         msg.type == "audio" -> {
                             var speed by remember { mutableStateOf("1×") }
+                            var isPlaying by remember { mutableStateOf(false) }
+                            val durLabel = if (msg.durationSec > 0) "%d:%02d".format(msg.durationSec / 60, msg.durationSec % 60) else "0:05"
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.widthIn(min = 190.dp).padding(vertical = 3.dp)
+                                modifier = Modifier.widthIn(min = 205.dp).padding(vertical = 3.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
+                                        .minimumInteractiveComponentSize()
                                         .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .clickable {
+                                            if (msg.mediaUrl.isNotBlank()) {
+                                                isPlaying = VoiceNotePlayer.togglePlay(absoluteUrl(msg.mediaUrl)) {
+                                                    isPlaying = false
+                                                }
+                                            } else {
+                                                isPlaying = !isPlaying
+                                            }
+                                        },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "تشغيل", tint = MaterialTheme.colorScheme.onPrimary)
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (isPlaying) "إيقاف" else "تشغيل",
+                                        tint = MaterialTheme.colorScheme.onPrimary
+                                    )
                                 }
                                 Spacer(Modifier.width(10.dp))
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    listOf(10, 18, 12, 24, 16, 20, 11, 22, 14, 18, 9, 15).forEach { h ->
-                                        Box(
-                                            modifier = Modifier
-                                                .width(3.dp)
-                                                .height(h.dp)
-                                                .clip(RoundedCornerShape(2.dp))
-                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
-                                        )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        listOf(10, 18, 12, 22, 16, 20, 11, 21, 14, 17, 9, 15).forEach { h ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(3.dp)
+                                                    .height(h.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(
+                                                        if (isPlaying) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                                    )
+                                            )
+                                        }
                                     }
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(durLabel, style = MaterialTheme.typography.labelSmall, color = palette.mutedText)
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Text(
@@ -493,7 +510,7 @@ fun MessageBubbleCard(
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color.Black.copy(alpha = 0.16f))
+                                        .background(Color.Black.copy(alpha = if (palette.isDark) 0.2f else 0.06f))
                                         .clickable {
                                             speed = when (speed) {
                                                 "1×" -> "1.5×"
@@ -503,6 +520,27 @@ fun MessageBubbleCard(
                                         }
                                         .padding(horizontal = 6.dp, vertical = 3.dp)
                                 )
+                            }
+                        }
+                        msg.type == "product" -> {
+                            Surface(
+                                color = Color.Black.copy(alpha = if (palette.isDark) 0.2f else 0.04f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = androidx.compose.foundation.BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("بطاقة منتج", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(
+                                        text = msg.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (isMine) palette.outgoingBubbleText else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                         msg.type == "video_note" -> {
@@ -521,14 +559,18 @@ fun MessageBubbleCard(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text(msg.mediaName.ifEmpty { msg.text.ifEmpty { "مستند" } }, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    msg.mediaName.ifEmpty { msg.text.ifEmpty { "مستند" } },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (isMine) palette.outgoingBubbleText else MaterialTheme.colorScheme.onSurface
+                                )
                             }
                         }
                         else -> {
                             Text(
                                 text = msg.text.ifEmpty { msg.caption },
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = if (isMine && msg.type != "ai") palette.outgoingBubbleText else MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }

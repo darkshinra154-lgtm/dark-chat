@@ -18,6 +18,7 @@ const { createAuthRouter, publicConfig } = require('./routes/auth');
 const { createSocialRouter } = require('./routes/social');
 const { createHubRouter } = require('./routes/hub');
 const { createAdminRouter } = require('./routes/admin');
+const { createBusinessRouter } = require('./routes/business');
 
 function createApp(options = {}) {
   const dataDir = options.dataDir || process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -48,14 +49,14 @@ function createApp(options = {}) {
     res.json({
       ok: true,
       name: 'Digital Chat Server',
-      version: '3.0.0',
+      version: '3.1.0',
       auth: 'passport.js',
       database: 'json-atomic',
       googleAuth: isGoogleStrategyConfigured(),
       aiConfigured: isAiConfigured(),
       livekitConfigured: isLiveKitConfigured(),
       webrtcSignaling: true,
-      callEngine: isLiveKitConfigured() ? 'webrtc+livekit' : 'webrtc',
+      callEngine: isLiveKitConfigured() ? 'webrtc_mesh+livekit' : 'webrtc_mesh',
       onlineUsers: realtime.onlineCount(),
       config: publicConfig(store.get('config'))
     });
@@ -72,10 +73,12 @@ function createApp(options = {}) {
   const socialRouter = createSocialRouter({ store, realtime });
   const hubRouter = createHubRouter({ store, realtime });
   const adminRouter = createAdminRouter({ store, realtime });
+  const businessRouter = createBusinessRouter({ store });
 
   app.use('/api', authRouter);
   app.use('/api', socialRouter);
   app.use('/api', hubRouter);
+  app.use('/api', businessRouter);
   app.use('/api', adminRouter);
 
   // Start background jobs (scheduled msgs, 24h status expiry, disappearing msgs, auto-unfreeze)

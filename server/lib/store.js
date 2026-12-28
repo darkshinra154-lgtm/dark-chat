@@ -10,6 +10,7 @@ const DEFAULT_CONFIG = {
   maxCommunityMembers: 2000,
   maxCommunityGroups: 100,
   maxCallParticipants: 32,
+  meshMaxParticipants: 4,
   maxBroadcastRecipients: 256,
   maxLinkedDevices: 4,
   maxPinnedChats: 3,
@@ -62,6 +63,9 @@ const COLLECTION_DEFAULTS = {
   audit_logs: [],
   stickers: [],
   broadcasts: [],
+  quick_replies: [],
+  catalog_items: [],
+  business_profiles: [],
   config: DEFAULT_CONFIG
 };
 

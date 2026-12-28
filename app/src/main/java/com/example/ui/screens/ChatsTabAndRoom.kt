@@ -28,20 +28,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.VoiceNoteRecorder
 import com.example.data.*
 import com.example.ui.components.ConnectionBanner
 import com.example.ui.components.EmeraldAvatar
 import com.example.ui.components.MessageBubbleCard
 import com.example.ui.components.formatClock
 import com.example.ui.theme.LocalChatPalette
+import com.example.ui.theme.WallpaperOptions
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +72,13 @@ fun ChatsTabScreen(
     onCreateList: (name: String, chatIds: List<String>) -> Unit,
     onCreateBroadcast: (name: String, recipientIds: List<String>) -> Unit = { _, _ -> },
     onSendBroadcast: (broadcastId: String, text: String) -> Unit = { _, _ -> },
+    onOpenVault: () -> Unit = {},
+    onOpenThemes: () -> Unit = {},
+    onOpenBusiness: () -> Unit = {},
+    invitePreview: GroupInvitePreview? = null,
+    onPreviewInvite: (String) -> Unit = {},
+    onJoinInvite: (String) -> Unit = {},
+    onDismissInvite: () -> Unit = {},
     onChatOption: (chatId: String, key: String, value: Any) -> Unit
 ) {
     val palette = LocalChatPalette.current
@@ -72,9 +88,11 @@ fun ChatsTabScreen(
     var showNewGroupDialog by remember { mutableStateOf(false) }
     var showNewListDialog by remember { mutableStateOf(false) }
     var showBroadcastDialog by remember { mutableStateOf(false) }
+    var showJoinInviteDialog by remember { mutableStateOf(false) }
     var contextChat by remember { mutableStateOf<ChatItem?>(null) }
 
-    val archivedChats = chats.filter { it.archived }
+    val archivedChats = chats.filter { it.archived && !it.locked }
+    val lockedCount = chats.count { it.locked }
     val visibleChats = remember(chats, activeFilter, showArchived, customLists) {
         val pool = if (showArchived) archivedChats else chats.filter { !it.archived && !it.locked }
         when (activeFilter) {
@@ -120,8 +138,12 @@ fun ChatsTabScreen(
                     }
                     DropdownMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
                         DropdownMenuItem(text = { Text("مجموعة جديدة") }, leadingIcon = { Icon(Icons.Rounded.GroupAdd, null) }, onClick = { showOverflow = false; showNewGroupDialog = true })
+                        DropdownMenuItem(text = { Text("الانضمام برابط دعوة") }, leadingIcon = { Icon(Icons.Rounded.Link, null) }, onClick = { showOverflow = false; showJoinInviteDialog = true })
                         DropdownMenuItem(text = { Text("رسالة بث جماعي") }, leadingIcon = { Icon(Icons.Rounded.Campaign, null) }, onClick = { showOverflow = false; showBroadcastDialog = true })
                         DropdownMenuItem(text = { Text("قائمة مخصصة جديدة") }, leadingIcon = { Icon(Icons.Rounded.FilterList, null) }, onClick = { showOverflow = false; showNewListDialog = true })
+                        DropdownMenuItem(text = { Text("المحادثات المقفلة ($lockedCount)") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, onClick = { showOverflow = false; onOpenVault() })
+                        DropdownMenuItem(text = { Text("الثيمات والفقاعات") }, leadingIcon = { Icon(Icons.Rounded.Palette, null) }, onClick = { showOverflow = false; onOpenThemes() })
+                        DropdownMenuItem(text = { Text("أدوات الأعمال والكتالوج") }, leadingIcon = { Icon(Icons.Rounded.Storefront, null) }, onClick = { showOverflow = false; onOpenBusiness() })
                         DropdownMenuItem(text = { Text("الرسائل المميزة") }, leadingIcon = { Icon(Icons.Rounded.Star, null) }, onClick = { showOverflow = false; onOpenStarred() })
                         DropdownMenuItem(text = { Text("الإعدادات") }, leadingIcon = { Icon(Icons.Rounded.Settings, null) }, onClick = { showOverflow = false; onOpenSettings() })
                     }
@@ -206,6 +228,22 @@ fun ChatsTabScreen(
                 }
             } else {
                 LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
+                    if (!showArchived && lockedCount > 0) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenVault() }
+                                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(14.dp))
+                                Text("المحادثات المقفلة", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                Text("$lockedCount", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
                     if (!showArchived && archivedChats.isNotEmpty()) {
                         item {
                             Row(
@@ -339,12 +377,50 @@ fun ChatsTabScreen(
                 Text(c.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 ListItem(headlineContent = { Text(if (c.pinned) "إلغاء التثبيت" else "تثبيت المحادثة") }, leadingContent = { Icon(Icons.Rounded.PushPin, null) }, modifier = Modifier.clickable { onChatOption(c.id, "pinned", !c.pinned); contextChat = null })
+                ListItem(headlineContent = { Text(if (c.locked) "إلغاء قفل المحادثة" else "قفل في الخزنة") }, leadingContent = { Icon(Icons.Rounded.Lock, null) }, modifier = Modifier.clickable { onChatOption(c.id, "locked", !c.locked); contextChat = null })
                 ListItem(headlineContent = { Text(if (c.favorite) "إزالة من المفضلة" else "إضافة إلى المفضلة") }, leadingContent = { Icon(Icons.Rounded.Favorite, null) }, modifier = Modifier.clickable { onChatOption(c.id, "favorite", !c.favorite); contextChat = null })
                 ListItem(headlineContent = { Text(if (c.archived) "إلغاء الأرشفة" else "أرشفة المحادثة") }, leadingContent = { Icon(Icons.Rounded.Archive, null) }, modifier = Modifier.clickable { onChatOption(c.id, "archived", !c.archived); contextChat = null })
                 ListItem(headlineContent = { Text(if (c.mutedUntil > 0L) "إلغاء الكتم" else "كتم 8 ساعات") }, leadingContent = { Icon(Icons.Rounded.VolumeOff, null) }, modifier = Modifier.clickable { onChatOption(c.id, "mutedUntil", if (c.mutedUntil > 0L) 0L else System.currentTimeMillis() + 8 * 3600_000L); contextChat = null })
                 Spacer(Modifier.height(14.dp))
             }
         }
+    }
+
+    if (showJoinInviteDialog || invitePreview != null) {
+        var code by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showJoinInviteDialog = false; onDismissInvite() },
+            title = { Text("الانضمام إلى مجموعة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it },
+                        label = { Text("كود أو رابط الدعوة") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (invitePreview != null) {
+                        Surface(color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(invitePreview.title, fontWeight = FontWeight.Bold)
+                                Text("${invitePreview.membersCount} عضو${if (invitePreview.approvalRequired) " • يتطلب موافقة المشرف" else ""}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (invitePreview != null) {
+                    Button(onClick = { onJoinInvite(invitePreview.inviteCode); showJoinInviteDialog = false }) {
+                        Text(if (invitePreview.approvalRequired) "إرسال طلب انضمام" else "انضمام الآن")
+                    }
+                } else {
+                    Button(onClick = { if (code.isNotBlank()) onPreviewInvite(code) }) { Text("معاينة") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { showJoinInviteDialog = false; onDismissInvite() }) { Text("إلغاء") } }
+        )
     }
 
     if (showNewGroupDialog) {
@@ -470,38 +546,71 @@ fun ChatRoomScreen(
     onVotePoll: (pollId: String, optId: String) -> Unit,
     onCreateEvent: (title: String, location: String, desc: String) -> Unit,
     onRsvp: (eventId: String, status: String) -> Unit,
-    onCreateCustomSticker: (label: String, bg: String, onDone: (StickerItem) -> Unit) -> Unit
+    onCreateCustomSticker: (label: String, bg: String, onDone: (StickerItem) -> Unit) -> Unit,
+    quickReplies: List<QuickReplyItem> = emptyList(),
+    catalogItems: List<CatalogItem> = emptyList(),
+    onSendVoiceNote: (fileName: String, base64: String, durationSec: Int, replyTo: ReplyPreview?) -> Unit = { _, _, _, _ -> },
+    onSendCatalogProduct: (CatalogItem) -> Unit = {}
 ) {
     BackHandler { onBack() }
     val palette = LocalChatPalette.current
+    val context = LocalContext.current
     var draft by remember { mutableStateOf("") }
     var replyTo by remember { mutableStateOf<ReplyPreview?>(null) }
     var editingMsg by remember { mutableStateOf<MessageItem?>(null) }
     var selectedMsg by remember { mutableStateOf<MessageItem?>(null) }
     var showStickerSheet by remember { mutableStateOf(false) }
     var showAttachSheet by remember { mutableStateOf(false) }
+    var showCatalogSheet by remember { mutableStateOf(false) }
     var showPollDialog by remember { mutableStateOf(false) }
     var showEventDialog by remember { mutableStateOf(false) }
     var showScheduleDialog by remember { mutableStateOf(false) }
     var showCustomStickerDialog by remember { mutableStateOf(false) }
+    var isRecording by remember { mutableStateOf(false) }
+    var recordingSec by remember { mutableStateOf(0) }
+    val recorder = remember { VoiceNoteRecorder(context) }
     val listState = rememberLazyListState()
+
+    val audioPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && recorder.start()) {
+            isRecording = true
+            recordingSec = 0
+        }
+    }
+
+    LaunchedEffect(isRecording) {
+        if (isRecording) {
+            while (isRecording) {
+                delay(1000)
+                recordingSec += 1
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { recorder.stopAndDiscard() }
+    }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Subtle geometric emerald wallpaper
-        val wpPreview = if (LocalInspectionMode.current) painterResource(R.drawable.img_emerald_wallpaper) else null
-        AsyncImage(
-            model = R.drawable.img_emerald_wallpaper,
-            contentDescription = null,
-            placeholder = wpPreview,
-            error = wpPreview,
-            contentScale = ContentScale.Crop,
-            alpha = if (palette.isDark) 0.55f else 0.12f,
-            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-        )
+    val wpSpec = WallpaperOptions.find { it.id == palette.chatWallpaper } ?: WallpaperOptions.first()
+    val wpBgColor = if (palette.isDark) wpSpec.tintDark else wpSpec.tintLight
+
+    Box(modifier = Modifier.fillMaxSize().background(wpBgColor)) {
+        if (wpSpec.usesPattern) {
+            val wpPreview = if (LocalInspectionMode.current) painterResource(R.drawable.img_emerald_wallpaper) else null
+            AsyncImage(
+                model = R.drawable.img_emerald_wallpaper,
+                contentDescription = null,
+                placeholder = wpPreview,
+                error = wpPreview,
+                contentScale = ContentScale.Crop,
+                alpha = palette.wallpaperOpacity,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         Column(modifier = Modifier.fillMaxSize().imePadding()) {
             // Chat Room Top Bar
@@ -595,7 +704,29 @@ fun ChatRoomScreen(
                 }
             }
 
-            // @ai quick mention chip for groups
+            // Quick replies slash-autocomplete strip
+            val matchingReplies = remember(draft, quickReplies) {
+                if (draft.startsWith("/")) {
+                    val q = draft.removePrefix("/").trim().lowercase()
+                    quickReplies.filter { q.isEmpty() || it.shortcut.lowercase().contains(q) }
+                } else emptyList()
+            }
+            if (matchingReplies.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    matchingReplies.forEach { qr ->
+                        AssistChip(
+                            onClick = { draft = qr.message },
+                            label = { Text("/${qr.shortcut}", style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = { Icon(Icons.Rounded.Bolt, null, modifier = Modifier.size(14.dp)) }
+                        )
+                    }
+                }
+            }
+
+            // @ai quick mention chip
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -605,9 +736,16 @@ fun ChatRoomScreen(
                     label = { Text("@ai المساعد", style = MaterialTheme.typography.labelSmall) },
                     leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(14.dp)) }
                 )
+                if (quickReplies.isNotEmpty() && !draft.startsWith("/")) {
+                    AssistChip(
+                        onClick = { draft = "/" },
+                        label = { Text("الردود السريعة", style = MaterialTheme.typography.labelSmall) },
+                        leadingIcon = { Icon(Icons.Rounded.Bolt, null, modifier = Modifier.size(14.dp)) }
+                    )
+                }
             }
 
-            // Composer Bar
+            // Composer Bar or Live Voice Note Recorder Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -616,66 +754,122 @@ fun ChatRoomScreen(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(26.dp),
-                    tonalElevation = 2.dp,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
-                        IconButton(onClick = { showStickerSheet = true }, modifier = Modifier.testTag("sticker_picker_btn")) {
-                            Icon(Icons.Rounded.SentimentSatisfiedAlt, contentDescription = "ملصقات", tint = palette.mutedText)
-                        }
-                        TextField(
-                            value = draft,
-                            onValueChange = {
-                                draft = it
-                                onTyping(it.isNotBlank())
-                            },
-                            placeholder = { Text("اكتب رسالة…", color = palette.mutedText) },
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
-                            ),
-                            maxLines = 5,
-                            modifier = Modifier.weight(1f).testTag("message_input")
-                        )
-                        IconButton(onClick = { showAttachSheet = true }, modifier = Modifier.testTag("attach_btn")) {
-                            Icon(Icons.Rounded.AttachFile, contentDescription = "مرفقات", tint = palette.mutedText)
-                        }
-                        IconButton(onClick = { showScheduleDialog = true }, modifier = Modifier.testTag("schedule_btn")) {
-                            Icon(Icons.Rounded.ScheduleSend, contentDescription = "جدولة", tint = palette.mutedText)
+                if (isRecording) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(26.dp),
+                        modifier = Modifier.weight(1f).height(50.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(palette.danger))
+                            Text(
+                                "جارٍ التسجيل %d:%02d".format(recordingSec / 60, recordingSec % 60),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                recorder.stopAndDiscard()
+                                isRecording = false
+                                recordingSec = 0
+                            }) { Text("إلغاء", color = palette.danger) }
                         }
                     }
-                }
-                FloatingActionButton(
-                    onClick = {
-                        val t = draft.trim()
-                        if (t.isNotEmpty()) {
-                            if (editingMsg != null) {
-                                onEdit(editingMsg!!.id, t)
-                                editingMsg = null
-                            } else {
-                                onSend(t, "text", "", replyTo, false, null)
+                    FloatingActionButton(
+                        onClick = {
+                            val recorded = recorder.stopAndRead()
+                            isRecording = false
+                            recordingSec = 0
+                            if (recorded != null) {
+                                onSendVoiceNote(recorded.fileName, recorded.base64, recorded.durationSec, replyTo)
                                 replyTo = null
+                            } else {
+                                onSend("رسالة صوتية", "audio", "", replyTo, false, null)
                             }
-                            draft = ""
-                            onTyping(false)
-                        } else {
-                            onSend("رسالة صوتية", "audio", "", replyTo, false, null)
+                        },
+                        shape = CircleShape,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(50.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "إرسال التسجيل")
+                    }
+                } else {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(26.dp),
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+                            IconButton(onClick = { showStickerSheet = true }, modifier = Modifier.testTag("sticker_picker_btn")) {
+                                Icon(Icons.Rounded.SentimentSatisfiedAlt, contentDescription = "ملصقات", tint = palette.mutedText)
+                            }
+                            TextField(
+                                value = draft,
+                                onValueChange = {
+                                    draft = it
+                                    onTyping(it.isNotBlank())
+                                },
+                                placeholder = { Text("اكتب رسالة…", color = palette.mutedText) },
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent
+                                ),
+                                maxLines = 5,
+                                modifier = Modifier.weight(1f).testTag("message_input")
+                            )
+                            IconButton(onClick = { showAttachSheet = true }, modifier = Modifier.testTag("attach_btn")) {
+                                Icon(Icons.Rounded.AttachFile, contentDescription = "مرفقات", tint = palette.mutedText)
+                            }
+                            IconButton(onClick = { showScheduleDialog = true }, modifier = Modifier.testTag("schedule_btn")) {
+                                Icon(Icons.Rounded.ScheduleSend, contentDescription = "جدولة", tint = palette.mutedText)
+                            }
                         }
-                    },
-                    shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(50.dp).testTag("send_message_btn")
-                ) {
-                    Icon(
-                        imageVector = if (draft.isNotBlank()) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
-                        contentDescription = if (draft.isNotBlank()) "إرسال" else "تسجيل صوتي"
-                    )
+                    }
+                    FloatingActionButton(
+                        onClick = {
+                            val t = draft.trim()
+                            if (t.isNotEmpty()) {
+                                if (editingMsg != null) {
+                                    onEdit(editingMsg!!.id, t)
+                                    editingMsg = null
+                                } else {
+                                    onSend(t, "text", "", replyTo, false, null)
+                                    replyTo = null
+                                }
+                                draft = ""
+                                onTyping(false)
+                            } else {
+                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                if (granted) {
+                                    if (recorder.start()) {
+                                        isRecording = true
+                                        recordingSec = 0
+                                    } else {
+                                        onSend("رسالة صوتية", "audio", "", replyTo, false, null)
+                                    }
+                                } else {
+                                    audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        },
+                        shape = CircleShape,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(50.dp).testTag("send_message_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (draft.isNotBlank()) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
+                            contentDescription = if (draft.isNotBlank()) "إرسال" else "تسجيل صوتي"
+                        )
+                    }
                 }
             }
         }
@@ -760,10 +954,35 @@ fun ChatRoomScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     AttachChip("استطلاع", Icons.Rounded.Poll) { showAttachSheet = false; showPollDialog = true }
                     AttachChip("حدث", Icons.Rounded.Event) { showAttachSheet = false; showEventDialog = true }
+                    AttachChip("منتج", Icons.Rounded.Storefront) { showAttachSheet = false; showCatalogSheet = true }
                     AttachChip("فيديو دائري", Icons.Rounded.RadioButtonChecked) { showAttachSheet = false; onSend("فيديو دائري", "video_note", "", null, false, null) }
                     AttachChip("عرض مرة", Icons.Rounded.LooksOne) { showAttachSheet = false; onSend("صورة لمرة واحدة", "view_once", "", null, true, null) }
                 }
                 Spacer(Modifier.height(18.dp))
+            }
+        }
+    }
+
+    if (showCatalogSheet) {
+        ModalBottomSheet(onDismissRequest = { showCatalogSheet = false }) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(max = 360.dp)) {
+                Text("مشاركة منتج من الكتالوج", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                if (catalogItems.isEmpty()) {
+                    Text("الكتالوج فارغ — يمكنك إضافة منتجات من أدوات الأعمال.", color = palette.mutedText, modifier = Modifier.padding(vertical = 16.dp))
+                } else {
+                    LazyColumn {
+                        items(catalogItems, key = { it.id }) { item ->
+                            ListItem(
+                                headlineContent = { Text(item.title, fontWeight = FontWeight.SemiBold) },
+                                supportingContent = { Text("${item.price} ${item.currency} • ${item.category}", color = MaterialTheme.colorScheme.primary) },
+                                leadingContent = { Icon(Icons.Rounded.Storefront, null, tint = MaterialTheme.colorScheme.primary) },
+                                modifier = Modifier.clickable { onSendCatalogProduct(item); showCatalogSheet = false }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
             }
         }
     }

@@ -47,12 +47,23 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(intent) { handleDeepLink(intent, vm) }
 
             val dir = if (st.session.language == "en") LayoutDirection.Ltr else LayoutDirection.Rtl
-            DigitalChatTheme(themeMode = st.session.themeMode) {
+            DigitalChatTheme(
+                themeMode = st.session.themeMode,
+                themePreset = st.session.themePreset,
+                bubbleColor = st.session.bubbleColor,
+                chatWallpaper = st.session.chatWallpaper,
+                wallpaperOpacity = st.session.wallpaperOpacity
+            ) {
                 CompositionLocalProvider(LocalLayoutDirection provides dir) {
                     AppRoot(vm)
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        vmRef?.lockVault()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -182,7 +193,52 @@ private fun AppRoot(vm: AppViewModel) {
                         onCancelScheduled = { vm.cancelScheduled(it) },
                         onUnblockUser = { vm.unblockUser(it) },
                         onSetAppLockPin = { vm.setAppLockPin(it) },
+                        onOpenThemes = { subRoute = "themes" },
+                        onOpenVault = { subRoute = "vault" },
+                        onOpenBusiness = { subRoute = "business" },
                         onLogout = { vm.logout() }
+                    )
+                }
+                subRoute == "themes" -> {
+                    ThemeCustomizerScreen(
+                        themeMode = st.session.themeMode,
+                        themePreset = st.session.themePreset,
+                        bubbleColor = st.session.bubbleColor,
+                        chatWallpaper = st.session.chatWallpaper,
+                        wallpaperOpacity = st.session.wallpaperOpacity,
+                        onBack = { subRoute = null },
+                        onSetThemeMode = { vm.setThemeMode(it) },
+                        onSetThemePreset = { vm.setThemePreset(it) },
+                        onSetBubbleColor = { vm.setBubbleColor(it) },
+                        onSetChatWallpaper = { vm.setChatWallpaper(it) },
+                        onSetWallpaperOpacity = { vm.setWallpaperOpacity(it) }
+                    )
+                }
+                subRoute == "vault" -> {
+                    LockedChatsVaultScreen(
+                        lockedChats = st.chats.filter { it.locked },
+                        vaultPinSet = st.session.vaultPin.isNotBlank(),
+                        unlocked = st.vaultUnlocked,
+                        onUnlock = { vm.unlockVault(it) },
+                        onLockAgain = { vm.lockVault() },
+                        onSetPin = { vm.setVaultPin(it) },
+                        onOpenChat = { id -> subRoute = null; vm.openChat(id) },
+                        onUnlockChat = { id -> vm.updateChatOption(id, "locked", false) },
+                        onBack = { subRoute = null }
+                    )
+                }
+                subRoute == "business" -> {
+                    LaunchedEffect(Unit) { vm.refreshBusinessData() }
+                    BusinessToolsScreen(
+                        profile = st.businessProfile,
+                        quickReplies = st.quickReplies,
+                        catalogItems = st.catalogItems,
+                        onBack = { subRoute = null },
+                        onSaveProfile = { vm.saveBusinessProfile(it) },
+                        onAddQuickReply = { sc, msg -> vm.addQuickReply(sc, msg) },
+                        onDeleteQuickReply = { vm.deleteQuickReply(it) },
+                        onAddCatalogItem = { t, p, cur, d, cat -> vm.addCatalogItem(t, p, cur, d, cat) },
+                        onDeleteCatalogItem = { vm.deleteCatalogItem(it) }
                     )
                 }
                 subRoute == "search" -> {
@@ -208,9 +264,14 @@ private fun AppRoot(vm: AppViewModel) {
                     if (c != null) {
                         ChatInfoScreen(
                             chat = c,
+                            myUserId = st.user?.id.orEmpty(),
                             onBack = { subRoute = null },
                             onSetDisappearing = { sec -> vm.updateChatOption(c.id, "disappearingSeconds", sec) },
                             onToggleAdvancedPrivacy = { en -> vm.updateChatOption(c.id, "advancedPrivacy", en) },
+                            onToggleLockChat = { locked -> vm.updateChatOption(c.id, "locked", locked) },
+                            onUpdateGroupPerms = { send, edit, add, approval -> vm.updateGroupPermissions(c.id, send, edit, add, approval) },
+                            onResetInviteCode = { vm.resetInviteCode(c.id) },
+                            onRespondJoinRequest = { uid, act -> vm.respondJoinRequest(c.id, uid, act) },
                             onExportChat = {
                                 val txt = vm.buildChatExportText(c.id)
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -228,6 +289,7 @@ private fun AppRoot(vm: AppViewModel) {
                 st.activeChatId != null -> {
                     val chat = st.chats.find { it.id == st.activeChatId }
                     if (chat != null) {
+                        LaunchedEffect(chat.id) { vm.refreshBusinessData() }
                         ChatRoomScreen(
                             chat = chat,
                             myUserId = st.user?.id.orEmpty(),
@@ -252,7 +314,11 @@ private fun AppRoot(vm: AppViewModel) {
                             onVotePoll = { pid, oid -> vm.votePoll(pid, oid) },
                             onCreateEvent = { t, l, d -> vm.createEvent(chat.id, t, l, d) },
                             onRsvp = { eid, s -> vm.rsvpEvent(eid, s) },
-                            onCreateCustomSticker = { lbl, bg, done -> vm.createCustomSticker(lbl, bg, done) }
+                            onCreateCustomSticker = { lbl, bg, done -> vm.createCustomSticker(lbl, bg, done) },
+                            quickReplies = st.quickReplies,
+                            catalogItems = st.catalogItems,
+                            onSendVoiceNote = { fn, b64, dur, rep -> vm.uploadAndSendVoiceNote(chat.id, fn, b64, dur, rep) },
+                            onSendCatalogProduct = { item -> vm.sendCatalogProduct(chat.id, item) }
                         )
                     } else { vm.closeChat() }
                 }
@@ -309,6 +375,13 @@ private fun AppRoot(vm: AppViewModel) {
                                 onCreateList = { n, ids -> vm.createCustomList(n, ids) },
                                 onCreateBroadcast = { n, ids -> vm.createBroadcast(n, ids) },
                                 onSendBroadcast = { id, text -> vm.sendBroadcast(id, text) },
+                                onOpenVault = { subRoute = "vault" },
+                                onOpenThemes = { subRoute = "themes" },
+                                onOpenBusiness = { subRoute = "business" },
+                                invitePreview = st.lastInvitePreview,
+                                onPreviewInvite = { vm.previewInviteCode(it) },
+                                onJoinInvite = { vm.joinGroupByInvite(it) },
+                                onDismissInvite = { vm.clearInvitePreview() },
                                 onChatOption = { id, k, v -> vm.updateChatOption(id, k, v) }
                             )
                         }
@@ -354,6 +427,8 @@ private fun AppRoot(vm: AppViewModel) {
                     infoText = st.livekitInfo,
                     rtcState = rtcState,
                     eglContext = vm.webRtcManager.eglBase.eglBaseContext,
+                    suggestLiveKit = st.meshSuggestLiveKit && st.providers.livekitConfigured,
+                    onSwitchToLiveKit = { vm.switchCallToLiveKit(active.id) },
                     onAccept = {},
                     onDecline = {},
                     onHangup = { vm.signalCall(active.id, "end") },

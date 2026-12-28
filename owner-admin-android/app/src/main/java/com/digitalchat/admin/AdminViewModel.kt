@@ -28,6 +28,7 @@ data class AdminUiState(
     val channels: List<AdminChannelRow> = emptyList(),
     val calls: List<AdminCallRow> = emptyList(),
     val audits: List<AdminAuditRow> = emptyList(),
+    val analytics: AdminAnalytics = AdminAnalytics(),
     val config: AdminConfigState = AdminConfigState()
 )
 
@@ -193,6 +194,52 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
             }
             _state.update { it.copy(audits = list) }
         }
+        (api.call(s.serverUrl, "GET", "/admin/analytics", s.token) as? AdminRes.Ok)?.let { r ->
+            val a = r.data.optJSONObject("analytics") ?: return@let
+            val dailyArr = a.optJSONArray("dailyMessages") ?: JSONArray()
+            val daily = (0 until dailyArr.length()).mapNotNull { i ->
+                dailyArr.optJSONObject(i)?.let { DailyMessageBucket(it.optString("label"), it.optInt("count", 0)) }
+            }
+            val eng = a.optJSONObject("callsByEngine")
+            val typ = a.optJSONObject("callsByType")
+            val grpArr = a.optJSONArray("topGroups") ?: JSONArray()
+            val topGroups = (0 until grpArr.length()).mapNotNull { i ->
+                grpArr.optJSONObject(i)?.let {
+                    TopGroupMetric(
+                        id = it.optString("id"),
+                        title = it.optString("title", "مجموعة"),
+                        membersCount = it.optInt("membersCount", 0),
+                        messagesCount = it.optInt("messagesCount", 0)
+                    )
+                }
+            }
+            val catArr = a.optJSONArray("reportCategories") ?: JSONArray()
+            val cats = (0 until catArr.length()).mapNotNull { i ->
+                catArr.optJSONObject(i)?.let {
+                    ReportCategoryMetric(it.optString("category", "أخرى"), it.optInt("count", 0))
+                }
+            }
+            _state.update {
+                it.copy(
+                    analytics = AdminAnalytics(
+                        dailyMessages = daily,
+                        callsWebRtcMesh = eng?.optInt("webrtc_mesh", 0) ?: 0,
+                        callsLiveKit = eng?.optInt("livekit", 0) ?: 0,
+                        callsAudio = typ?.optInt("audio", 0) ?: 0,
+                        callsVideo = typ?.optInt("video", 0) ?: 0,
+                        topGroups = topGroups,
+                        reportCategories = cats,
+                        appealResolutionRate = a.optInt("appealResolutionRate", 100),
+                        totalChannels = a.optInt("totalChannels", 0),
+                        verifiedChannels = a.optInt("verifiedChannels", 0),
+                        totalQuickReplies = a.optInt("totalQuickReplies", 0),
+                        totalCatalogItems = a.optInt("totalCatalogItems", 0),
+                        businessProfilesCount = a.optInt("businessProfilesCount", 0),
+                        meshMaxParticipants = a.optInt("meshMaxParticipants", 4)
+                    )
+                )
+            }
+        }
     }
 
     private fun applyOverview(data: JSONObject) {
@@ -225,6 +272,7 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
                 config = if (cfg != null) AdminConfigState(
                     maxGroupMembers = cfg.optInt("maxGroupMembers", 1024),
                     maxCallParticipants = cfg.optInt("maxCallParticipants", 32),
+                    meshMaxParticipants = cfg.optInt("meshMaxParticipants", 4),
                     aiEnabled = cfg.optBoolean("aiEnabled", true),
                     callsEnabled = cfg.optBoolean("callsEnabled", true),
                     maintenanceMode = cfg.optBoolean("maintenanceMode", false),
@@ -316,6 +364,7 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
         val body = JSONObject()
             .put("maxGroupMembers", cfg.maxGroupMembers)
             .put("maxCallParticipants", cfg.maxCallParticipants)
+            .put("meshMaxParticipants", cfg.meshMaxParticipants)
             .put("aiEnabled", cfg.aiEnabled)
             .put("callsEnabled", cfg.callsEnabled)
             .put("maintenanceMode", cfg.maintenanceMode)
