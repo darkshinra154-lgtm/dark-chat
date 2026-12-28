@@ -75,9 +75,15 @@ data class AdminStats(
     val messagesCount: Int = 0,
     val pendingAppeals: Int = 0,
     val openReports: Int = 0,
+    val activeCalls: Int = 0,
+    val totalCalls: Int = 0,
+    val broadcastsCount: Int = 0,
+    val statusesCount: Int = 0,
+    val scheduledCount: Int = 0,
     val googleAuth: Boolean = false,
     val geminiAi: Boolean = false,
-    val livekit: Boolean = false
+    val livekit: Boolean = false,
+    val webrtcSignaling: Boolean = true
 )
 
 data class AdminUserRow(
@@ -114,6 +120,24 @@ data class AdminGroupRow(
     val id: String,
     val title: String,
     val membersCount: Int
+)
+
+data class AdminChannelRow(
+    val id: String,
+    val name: String,
+    val handle: String,
+    val followersCount: Int,
+    val verified: Boolean
+)
+
+data class AdminCallRow(
+    val id: String,
+    val callerName: String,
+    val type: String,
+    val engine: String,
+    val status: String,
+    val participantsCount: Int,
+    val createdAt: Long
 )
 
 data class AdminAuditRow(

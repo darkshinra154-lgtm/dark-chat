@@ -189,6 +189,25 @@ function createHubRouter({ store, realtime }) {
     res.status(201).json({ post });
   });
 
+  router.post('/channels/:id/posts/:postId/react', auth, (req, res) => {
+    const emoji = sanitizeText(req.body?.emoji || '❤️', 16);
+    const posts = store.get('channel_posts');
+    const post = posts.find((p) => p.id === req.params.postId && p.channelId === req.params.id);
+    if (!post) return res.status(404).json({ error: 'NOT_FOUND', message: 'المنشور غير موجود.' });
+    if (!post.reactions) post.reactions = {};
+    const cur = post.reactions[emoji] || [];
+    if (cur.includes(req.user.id)) {
+      post.reactions[emoji] = cur.filter((id) => id !== req.user.id);
+      if (post.reactions[emoji].length === 0) delete post.reactions[emoji];
+    } else {
+      post.reactions[emoji] = [...cur, req.user.id];
+    }
+    store.save('channel_posts', posts);
+    const ch = store.get('channels').find((x) => x.id === req.params.id);
+    if (ch) realtime.emitToUsers(ch.followerIds, 'channel_post', { channelId: ch.id, post });
+    res.json({ post });
+  });
+
   // ===== BROADCAST LISTS (up to 256 recipients) =====
   router.get('/broadcasts', auth, (req, res) => {
     const list = store.get('broadcasts').filter((b) => b.ownerId === req.user.id);
@@ -209,23 +228,120 @@ function createHubRouter({ store, realtime }) {
     res.status(201).json({ broadcast: b });
   });
 
-  // ===== CALLS & CALL LINKS (1:1 + Group up to 32 via LiveKit) =====
+  router.post('/broadcasts/:id/send', auth, (req, res) => {
+    const text = sanitizeText(req.body?.text, 4096);
+    if (!text) return res.status(400).json({ error: 'EMPTY_TEXT', message: 'اكتب نص رسالة البث أولًا.' });
+    const b = store.get('broadcasts').find((x) => x.id === req.params.id && x.ownerId === req.user.id);
+    if (!b) return res.status(404).json({ error: 'NOT_FOUND', message: 'قائمة البث غير موجودة.' });
+    const chats = store.get('chats');
+    const messages = store.get('messages');
+    let sentCount = 0;
+    const now = Date.now();
+    for (const rid of b.recipientIds) {
+      if (rid === req.user.id) continue;
+      let chat = chats.find((c) => c.type === 'direct' && c.memberIds.length === 2 && c.memberIds.includes(req.user.id) && c.memberIds.includes(rid));
+      if (!chat) {
+        chat = {
+          id: newId('cht'),
+          type: 'direct',
+          title: '',
+          avatarUrl: '',
+          memberIds: [req.user.id, rid],
+          adminIds: [req.user.id],
+          ownerId: req.user.id,
+          userStates: {},
+          createdAt: now,
+          updatedAt: now
+        };
+        chats.push(chat);
+      }
+      const msg = {
+        id: newId('msg'),
+        chatId: chat.id,
+        senderId: req.user.id,
+        senderName: req.user.displayName || req.user.username,
+        senderAvatar: req.user.avatarUrl || '',
+        type: 'text',
+        text,
+        mediaUrl: '',
+        mediaName: '',
+        durationSec: 0,
+        caption: '',
+        viewOnce: false,
+        viewedBy: [],
+        replyTo: null,
+        forwarded: false,
+        meta: { broadcastId: b.id, broadcastName: b.name },
+        status: 'sent',
+        deliveredTo: realtime.isOnline(rid) ? [rid] : [],
+        readBy: [req.user.id],
+        edited: false,
+        deletedForEveryone: false,
+        deletedFor: [],
+        starredBy: [],
+        pinned: false,
+        kept: false,
+        reactions: {},
+        createdAt: now
+      };
+      messages.push(msg);
+      chat.lastMessage = { id: msg.id, type: 'text', text, senderId: msg.senderId, senderName: msg.senderName, createdAt: now };
+      chat.updatedAt = now;
+      realtime.emitToUsers(chat.memberIds, 'message', { chatId: chat.id, message: msg });
+      sentCount += 1;
+    }
+    store.save('chats', chats);
+    store.save('messages', messages);
+    res.json({ ok: true, sentCount });
+  });
+
+  function buildIceServers() {
+    const servers = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ];
+    if (process.env.TURN_URL) {
+      servers.push({
+        urls: process.env.TURN_URL,
+        username: process.env.TURN_USERNAME || '',
+        credential: process.env.TURN_CREDENTIAL || ''
+      });
+    }
+    return servers;
+  }
+
+  // ===== CALLS & CALL LINKS (WebRTC P2P + optional LiveKit SFU up to 32) =====
+  router.get('/calls/ice-servers', auth, (_req, res) => {
+    res.json({ iceServers: buildIceServers(), webrtcSignaling: true, livekitConfigured: isLiveKitConfigured() });
+  });
+
   router.get('/calls', auth, (req, res) => {
     const calls = store.get('calls')
       .filter((c) => c.callerId === req.user.id || (c.participantIds || []).includes(req.user.id))
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, 80);
-    res.json({ calls, livekitConfigured: isLiveKitConfigured() });
+    res.json({
+      calls,
+      webrtcSignaling: true,
+      livekitConfigured: isLiveKitConfigured(),
+      iceServers: buildIceServers()
+    });
   });
 
   router.post('/calls/start', auth, (req, res) => {
+    if (store.get('config').callsEnabled === false) {
+      return res.status(403).json({ error: 'CALLS_DISABLED', message: 'المكالمات متوقفة مؤقتًا من إدارة المنصة.' });
+    }
     const type = req.body?.type === 'video' ? 'video' : 'audio';
-    const calleeIds = [...new Set((Array.isArray(req.body?.calleeIds) ? req.body.calleeIds : [req.body?.calleeId]).filter(Boolean).map(String))];
+    const calleeIds = [...new Set((Array.isArray(req.body?.calleeIds) ? req.body.calleeIds : [req.body?.calleeId]).filter(Boolean).map(String))]
+      .filter((id) => id !== req.user.id);
     const roomName = `dc_${newId('rm')}`;
+    const useLiveKit = isLiveKitConfigured() && req.body?.engine !== 'webrtc';
     const call = {
       id: newId('cal'),
       roomName,
       type,
+      engine: useLiveKit ? 'livekit' : 'webrtc',
       callerId: req.user.id,
       callerName: req.user.displayName,
       participantIds: [...new Set([req.user.id, ...calleeIds])],
@@ -238,10 +354,13 @@ function createHubRouter({ store, realtime }) {
     calls.unshift(call);
     store.save('calls', calls);
 
-    const tokenInfo = mintLiveKitToken({ roomName, identity: req.user.id, name: req.user.displayName });
-    realtime.emitToUsers(calleeIds, 'incoming_call', { call });
+    const tokenInfo = useLiveKit ? mintLiveKitToken({ roomName, identity: req.user.id, name: req.user.displayName }) : null;
+    realtime.emitToUsers(calleeIds, 'incoming_call', { call, iceServers: buildIceServers() });
     res.status(201).json({
       call,
+      engine: call.engine,
+      webrtcSignaling: true,
+      iceServers: buildIceServers(),
       livekitConfigured: Boolean(tokenInfo),
       livekit: tokenInfo
     });
@@ -251,19 +370,48 @@ function createHubRouter({ store, realtime }) {
     const calls = store.get('calls');
     const call = calls.find((c) => c.id === req.params.callId);
     if (!call) return res.status(404).json({ error: 'NOT_FOUND', message: 'المكالمة غير موجودة.' });
-    const action = sanitizeText(req.body?.action, 24);
+    if (!(call.participantIds || []).includes(req.user.id) && req.user.role !== 'owner') {
+      return res.status(403).json({ error: 'FORBIDDEN', message: 'غير مصرح لك بإرسال إشارة لهذه المكالمة.' });
+    }
+    const action = sanitizeText(req.body?.action, 32);
+    const others = (call.participantIds || []).filter((id) => id !== req.user.id);
+    const targetUserId = sanitizeText(req.body?.targetUserId, 64);
+    const targets = targetUserId && others.includes(targetUserId) ? [targetUserId] : others;
+
     if (['accept', 'reject', 'busy', 'end'].includes(action)) {
       call.status = action === 'accept' ? 'active' : (action === 'end' ? 'ended' : action);
+      if (call.status === 'active' && !call.answeredAt) call.answeredAt = Date.now();
       if (call.status === 'ended' || call.status === 'reject' || call.status === 'busy') {
         call.endedAt = Date.now();
       }
       store.save('calls', calls);
-      realtime.emitToUsers(call.participantIds, 'call_signal', { callId: call.id, action, fromUserId: req.user.id, status: call.status });
+      realtime.emitToUsers(call.participantIds, 'call_signal', {
+        callId: call.id,
+        action,
+        fromUserId: req.user.id,
+        status: call.status,
+        engine: call.engine || 'webrtc'
+      });
+    } else if (['webrtc_offer', 'webrtc_answer', 'webrtc_ice', 'media_state'].includes(action)) {
+      const payload = req.body?.payload && typeof req.body.payload === 'object' ? req.body.payload : {};
+      realtime.emitToUsers(targets, 'webrtc_signal', {
+        callId: call.id,
+        action,
+        fromUserId: req.user.id,
+        payload
+      });
+      return res.json({ ok: true, relayedTo: targets.length });
     }
-    const tokenInfo = action === 'accept'
+    const tokenInfo = action === 'accept' && isLiveKitConfigured()
       ? mintLiveKitToken({ roomName: call.roomName, identity: req.user.id, name: req.user.displayName })
       : null;
-    res.json({ call, livekitConfigured: isLiveKitConfigured(), livekit: tokenInfo });
+    res.json({
+      call,
+      webrtcSignaling: true,
+      iceServers: buildIceServers(),
+      livekitConfigured: isLiveKitConfigured(),
+      livekit: tokenInfo
+    });
   });
 
   router.post('/calls/links', auth, (req, res) => {

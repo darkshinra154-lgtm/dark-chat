@@ -25,6 +25,8 @@ data class AdminUiState(
     val appeals: List<AdminAppealRow> = emptyList(),
     val reports: List<AdminReportRow> = emptyList(),
     val groups: List<AdminGroupRow> = emptyList(),
+    val channels: List<AdminChannelRow> = emptyList(),
+    val calls: List<AdminCallRow> = emptyList(),
     val audits: List<AdminAuditRow> = emptyList(),
     val config: AdminConfigState = AdminConfigState()
 )
@@ -153,7 +155,36 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
             val list = (0 until arr.length()).mapNotNull { i ->
                 arr.optJSONObject(i)?.let { AdminGroupRow(it.optString("id"), it.optString("title"), it.optInt("membersCount")) }
             }
-            _state.update { it.copy(groups = list) }
+            val chArr = r.data.optJSONArray("channels") ?: JSONArray()
+            val chList = (0 until chArr.length()).mapNotNull { i ->
+                chArr.optJSONObject(i)?.let {
+                    AdminChannelRow(
+                        id = it.optString("id"),
+                        name = it.optString("name"),
+                        handle = it.optString("handle"),
+                        followersCount = it.optJSONArray("followerIds")?.length() ?: it.optInt("followersCount", 0),
+                        verified = it.optBoolean("verified", false)
+                    )
+                }
+            }
+            _state.update { it.copy(groups = list, channels = chList) }
+        }
+        (api.call(s.serverUrl, "GET", "/admin/calls", s.token) as? AdminRes.Ok)?.let { r ->
+            val arr = r.data.optJSONArray("calls") ?: JSONArray()
+            val list = (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let {
+                    AdminCallRow(
+                        id = it.optString("id"),
+                        callerName = it.optString("callerName"),
+                        type = it.optString("type", "audio"),
+                        engine = it.optString("engine", "webrtc"),
+                        status = it.optString("status", "ended"),
+                        participantsCount = it.optJSONArray("participantIds")?.length() ?: 1,
+                        createdAt = it.optLong("createdAt", 0L)
+                    )
+                }
+            }
+            _state.update { it.copy(calls = list) }
         }
         (api.call(s.serverUrl, "GET", "/admin/audit", s.token) as? AdminRes.Ok)?.let { r ->
             val arr = r.data.optJSONArray("logs") ?: JSONArray()
@@ -181,9 +212,15 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
                     messagesCount = st?.optInt("messagesCount") ?: 0,
                     pendingAppeals = st?.optInt("pendingAppeals") ?: 0,
                     openReports = st?.optInt("openReports") ?: 0,
+                    activeCalls = st?.optInt("activeCalls") ?: 0,
+                    totalCalls = st?.optInt("totalCalls") ?: 0,
+                    broadcastsCount = st?.optInt("broadcastsCount") ?: 0,
+                    statusesCount = st?.optInt("statusesCount") ?: 0,
+                    scheduledCount = st?.optInt("scheduledCount") ?: 0,
                     googleAuth = ig?.optBoolean("passportGoogle") ?: false,
                     geminiAi = ig?.optBoolean("geminiAi") ?: false,
-                    livekit = ig?.optBoolean("livekitCalls") ?: false
+                    livekit = ig?.optBoolean("livekitCalls") ?: false,
+                    webrtcSignaling = ig?.optBoolean("webrtcSignaling", true) ?: true
                 ),
                 config = if (cfg != null) AdminConfigState(
                     maxGroupMembers = cfg.optInt("maxGroupMembers", 1024),
@@ -234,6 +271,44 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value.session
         api.call(s.serverUrl, "DELETE", "/admin/chats/$id", s.token)
         refreshAll()
+    }
+
+    fun toggleChannelVerified(channelId: String, verified: Boolean) = viewModelScope.launch {
+        val s = _state.value.session
+        when (val r = api.call(s.serverUrl, "PATCH", "/admin/channels/$channelId/verify", s.token, JSONObject().put("verified", verified))) {
+            is AdminRes.Ok -> {
+                _state.update { it.copy(toast = if (verified) "تم توثيق القناة" else "تم إلغاء توثيق القناة") }
+                refreshAll()
+            }
+            is AdminRes.Err -> _state.update { it.copy(toast = r.message) }
+        }
+    }
+
+    fun forceEndCall(callId: String) = viewModelScope.launch {
+        val s = _state.value.session
+        when (val r = api.call(s.serverUrl, "POST", "/admin/calls/$callId/end", s.token)) {
+            is AdminRes.Ok -> {
+                _state.update { it.copy(toast = "تم إنهاء المكالمة إداريًا") }
+                refreshAll()
+            }
+            is AdminRes.Err -> _state.update { it.copy(toast = r.message) }
+        }
+    }
+
+    fun sendBroadcastNotice(message: String) = viewModelScope.launch {
+        val s = _state.value.session
+        when (val r = api.call(s.serverUrl, "POST", "/admin/broadcast-notice", s.token, JSONObject().put("message", message.trim()))) {
+            is AdminRes.Ok -> {
+                val delivered = r.data.optInt("deliveredOnline", 0)
+                _state.update {
+                    it.copy(
+                        config = it.config.copy(announcementBanner = message.trim()),
+                        toast = "تم بث التنبيه لحظيًا ($delivered متصل)"
+                    )
+                }
+            }
+            is AdminRes.Err -> _state.update { it.copy(toast = r.message) }
+        }
     }
 
     fun saveConfig(cfg: AdminConfigState) = viewModelScope.launch {

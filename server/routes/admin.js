@@ -32,12 +32,17 @@ function createAdminRouter({ store, realtime }) {
         messagesCount: messages.length,
         pendingAppeals: appeals.filter((a) => a.status === 'pending').length,
         openReports: reports.filter((r) => r.status === 'open').length,
-        activeCalls: calls.filter((c) => c.status === 'active' || c.status === 'ringing').length
+        activeCalls: calls.filter((c) => c.status === 'active' || c.status === 'ringing').length,
+        totalCalls: calls.length,
+        broadcastsCount: store.get('broadcasts').length,
+        statusesCount: store.get('statuses').length,
+        scheduledCount: store.get('scheduled').filter((s) => s.status === 'pending').length
       },
       integrations: {
         passportGoogle: isGoogleStrategyConfigured(),
         geminiAi: isAiConfigured(),
         livekitCalls: isLiveKitConfigured(),
+        webrtcSignaling: true,
         databaseEngine: 'JSON-Atomic'
       },
       config: store.get('config')
@@ -227,6 +232,73 @@ function createAdminRouter({ store, realtime }) {
       summary: 'تحديث إعدادات وحدود المنصة'
     });
     res.json({ config: next });
+  });
+
+  // Calls Monitor (WebRTC + LiveKit)
+  router.get('/admin/calls', ownerOnly, (_req, res) => {
+    const calls = store.get('calls').slice(0, 100);
+    res.json({ calls, webrtcSignaling: true, livekitConfigured: isLiveKitConfigured() });
+  });
+
+  router.post('/admin/calls/:callId/end', ownerOnly, (req, res) => {
+    const calls = store.get('calls');
+    const call = calls.find((c) => c.id === req.params.callId);
+    if (!call) return res.status(404).json({ error: 'NOT_FOUND', message: 'المكالمة غير موجودة.' });
+    call.status = 'ended';
+    call.endedAt = Date.now();
+    store.save('calls', calls);
+    realtime.emitToUsers(call.participantIds || [], 'call_signal', {
+      callId: call.id,
+      action: 'end',
+      fromUserId: 'admin',
+      status: 'ended'
+    });
+    store.addAudit({
+      actorId: req.user.id,
+      actorEmail: req.user.email,
+      action: 'force_end_call',
+      targetType: 'call',
+      targetId: call.id,
+      summary: `إنهاء مكالمة ${call.callerName} إداريًا`
+    });
+    res.json({ ok: true, call });
+  });
+
+  // Channel verification toggle
+  router.patch('/admin/channels/:channelId/verify', ownerOnly, (req, res) => {
+    const channels = store.get('channels');
+    const ch = channels.find((c) => c.id === req.params.channelId);
+    if (!ch) return res.status(404).json({ error: 'NOT_FOUND', message: 'القناة غير موجودة.' });
+    ch.verified = req.body?.verified !== undefined ? Boolean(req.body.verified) : !ch.verified;
+    store.save('channels', channels);
+    store.addAudit({
+      actorId: req.user.id,
+      actorEmail: req.user.email,
+      action: ch.verified ? 'verify_channel' : 'unverify_channel',
+      targetType: 'channel',
+      targetId: ch.id,
+      summary: `${ch.verified ? 'توثيق' : 'إلغاء توثيق'} قناة «${ch.name}»`
+    });
+    res.json({ channel: ch });
+  });
+
+  // Real-time system broadcast notice to all online users
+  router.post('/admin/broadcast-notice', ownerOnly, (req, res) => {
+    const message = sanitizeText(req.body?.message, 280);
+    const current = store.get('config');
+    current.announcementBanner = message;
+    store.save('config', current);
+    realtime.broadcast('config_updated', { announcementBanner: message, maintenanceMode: current.maintenanceMode });
+    realtime.broadcast('owner_notice', { message, ts: Date.now() });
+    store.addAudit({
+      actorId: req.user.id,
+      actorEmail: req.user.email,
+      action: 'broadcast_notice',
+      targetType: 'config',
+      targetId: 'global',
+      summary: message ? `بث تنبيه عام: ${message}` : 'مسح شريط الإعلان العام'
+    });
+    res.json({ ok: true, announcementBanner: message, deliveredOnline: realtime.onlineCount() });
   });
 
   // Audit Logs

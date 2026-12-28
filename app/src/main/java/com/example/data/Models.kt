@@ -187,6 +187,14 @@ data class ChannelPost(
     val channelId: String,
     val text: String,
     val views: Int = 0,
+    val reactions: Map<String, List<String>> = emptyMap(),
+    val createdAt: Long = 0L
+)
+
+data class BroadcastListItem(
+    val id: String,
+    val name: String,
+    val recipientIds: List<String> = emptyList(),
     val createdAt: Long = 0L
 )
 
@@ -194,6 +202,7 @@ data class CallItem(
     val id: String,
     val roomName: String,
     val type: String, // audio, video
+    val engine: String = "webrtc",
     val callerId: String,
     val callerName: String,
     val participantIds: List<String> = emptyList(),
@@ -240,6 +249,8 @@ data class ServerProviders(
     val phoneOptional: Boolean = true,
     val aiConfigured: Boolean = false,
     val livekitConfigured: Boolean = false,
+    val webrtcSignaling: Boolean = true,
+    val callEngine: String = "webrtc",
     val announcementBanner: String = ""
 )
 

@@ -1,10 +1,14 @@
 package com.example
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -15,9 +19,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.UiNotice
@@ -68,7 +74,40 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppRoot(vm: AppViewModel) {
     val st by vm.state.collectAsStateWithLifecycle()
+    val rtcState by vm.webRtcState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    var pendingCallAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val mediaPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val micGranted = results[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (micGranted) {
+            pendingCallAction?.invoke()
+        } else {
+            vm.showNotice("يرجى منح إذن الميكروفون لبدء مكالمة WebRTC.")
+        }
+        pendingCallAction = null
+    }
+
+    fun launchWithCallPermissions(isVideo: Boolean, action: () -> Unit) {
+        val needed = buildList {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                add(Manifest.permission.RECORD_AUDIO)
+            }
+            if (isVideo && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                add(Manifest.permission.CAMERA)
+            }
+        }
+        if (needed.isEmpty()) {
+            action()
+        } else {
+            pendingCallAction = action
+            mediaPermLauncher.launch(needed.toTypedArray())
+        }
+    }
 
     var showWelcome by remember { mutableStateOf(true) }
     var activeTab by remember { mutableStateOf("chats") }
@@ -133,12 +172,15 @@ private fun AppRoot(vm: AppViewModel) {
                         themeMode = st.session.themeMode,
                         sessions = st.sessions,
                         scheduledItems = st.scheduledItems,
+                        blockedIds = st.blockedIds,
                         onBack = { subRoute = null },
                         onSetTheme = { vm.setThemeMode(it) },
                         onUpdateProfile = { n, a, p -> vm.updateProfile(n, a, p) },
                         onUpdatePrivacy = { k, v -> vm.updatePrivacy(k, v) },
                         onToggle2fa = { en, pin -> vm.toggle2fa(en, pin) },
                         onRevokeSession = { vm.revokeSession(it) },
+                        onCancelScheduled = { vm.cancelScheduled(it) },
+                        onUnblockUser = { vm.unblockUser(it) },
                         onSetAppLockPin = { vm.setAppLockPin(it) },
                         onLogout = { vm.logout() }
                     )
@@ -169,6 +211,15 @@ private fun AppRoot(vm: AppViewModel) {
                             onBack = { subRoute = null },
                             onSetDisappearing = { sec -> vm.updateChatOption(c.id, "disappearingSeconds", sec) },
                             onToggleAdvancedPrivacy = { en -> vm.updateChatOption(c.id, "advancedPrivacy", en) },
+                            onExportChat = {
+                                val txt = vm.buildChatExportText(c.id)
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, c.title)
+                                    putExtra(Intent.EXTRA_TEXT, txt.ifBlank { "لا توجد رسائل لتصديرها." })
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, "تصدير المحادثة"))
+                            },
                             onBlock = { c.peer?.let { vm.blockUser(it.id) } },
                             onReport = { reason -> vm.report("chat", c.id, reason) }
                         )
@@ -186,7 +237,11 @@ private fun AppRoot(vm: AppViewModel) {
                             absoluteUrl = { vm.absoluteUrl(it) },
                             onBack = { vm.closeChat() },
                             onOpenInfo = { subRoute = "info" },
-                            onStartCall = { type -> vm.startCall(chat.memberIds.filter { it != st.user?.id }, type) },
+                            onStartCall = { type ->
+                                launchWithCallPermissions(type == "video") {
+                                    vm.startCall(chat.memberIds.filter { it != st.user?.id }, type)
+                                }
+                            },
                             onSend = { text, type, url, rep, vo, sch -> vm.sendMessage(chat.id, text, type, url, "", rep, vo, sch) },
                             onTyping = { vm.sendTyping(chat.id, it) },
                             onReact = { id, e -> vm.reactToMessage(id, e) },
@@ -212,10 +267,12 @@ private fun AppRoot(vm: AppViewModel) {
                                 onPostStatus = { t, bg -> vm.postStatus(t, bg) },
                                 onLikeStatus = { vm.likeStatus(it) },
                                 onViewStatus = { vm.viewStatus(it) },
+                                onDeleteStatus = { vm.deleteStatus(it) },
                                 onCreateChannel = { n, d -> vm.createChannel(n, d) },
                                 onToggleFollow = { vm.toggleFollowChannel(it) },
                                 onLoadChannelPosts = { vm.loadChannelPosts(it) },
-                                onPostToChannel = { id, t -> vm.postToChannel(id, t) }
+                                onPostToChannel = { id, t -> vm.postToChannel(id, t) },
+                                onReactChannelPost = { cid, pid, e -> vm.reactToChannelPost(cid, pid, e) }
                             )
                             "communities" -> CommunitiesTabScreen(
                                 communities = st.communities,
@@ -226,14 +283,20 @@ private fun AppRoot(vm: AppViewModel) {
                                 lastCallLink = st.lastCallLink,
                                 directoryUsers = st.directoryUsers,
                                 livekitConfigured = st.providers.livekitConfigured,
+                                webrtcSignaling = st.providers.webrtcSignaling,
                                 onCreateLink = { vm.createCallLink(it) },
-                                onStartCall = { ids, t -> vm.startCall(ids, t) }
+                                onStartCall = { ids, t ->
+                                    launchWithCallPermissions(t == "video") {
+                                        vm.startCall(ids, t)
+                                    }
+                                }
                             )
                             else -> ChatsTabScreen(
                                 connected = st.connected,
                                 banner = st.providers.announcementBanner,
                                 chats = st.chats,
                                 customLists = st.customLists,
+                                broadcasts = st.broadcasts,
                                 activeFilter = st.activeFilter,
                                 directoryUsers = st.directoryUsers,
                                 onFilter = { vm.setFilter(it) },
@@ -244,6 +307,8 @@ private fun AppRoot(vm: AppViewModel) {
                                 onStartDirect = { vm.startDirectChat(it) {} },
                                 onCreateGroup = { t, d, m -> vm.createGroup(t, d, m) {} },
                                 onCreateList = { n, ids -> vm.createCustomList(n, ids) },
+                                onCreateBroadcast = { n, ids -> vm.createBroadcast(n, ids) },
+                                onSendBroadcast = { id, text -> vm.sendBroadcast(id, text) },
                                 onChatOption = { id, k, v -> vm.updateChatOption(id, k, v) }
                             )
                         }
@@ -264,7 +329,7 @@ private fun AppRoot(vm: AppViewModel) {
                 }
             }
 
-            // Full-screen Incoming / Active Call Overlay
+            // Full-screen Incoming / Active WebRTC Call Overlay
             val incoming = st.incomingCall
             val active = st.activeCall
             if (incoming != null && active == null) {
@@ -272,7 +337,13 @@ private fun AppRoot(vm: AppViewModel) {
                     call = incoming,
                     isIncoming = true,
                     infoText = "",
-                    onAccept = { vm.signalCall(incoming.id, "accept") },
+                    rtcState = rtcState,
+                    eglContext = vm.webRtcManager.eglBase.eglBaseContext,
+                    onAccept = {
+                        launchWithCallPermissions(incoming.type == "video") {
+                            vm.signalCall(incoming.id, "accept")
+                        }
+                    },
                     onDecline = { vm.signalCall(incoming.id, "reject") },
                     onHangup = { vm.signalCall(incoming.id, "end") }
                 )
@@ -281,9 +352,15 @@ private fun AppRoot(vm: AppViewModel) {
                     call = active,
                     isIncoming = false,
                     infoText = st.livekitInfo,
+                    rtcState = rtcState,
+                    eglContext = vm.webRtcManager.eglBase.eglBaseContext,
                     onAccept = {},
                     onDecline = {},
-                    onHangup = { vm.signalCall(active.id, "end") }
+                    onHangup = { vm.signalCall(active.id, "end") },
+                    onToggleMic = { vm.toggleCallMic() },
+                    onToggleCamera = { vm.toggleCallCamera() },
+                    onSwitchCamera = { vm.switchCallCamera() },
+                    onToggleSpeaker = { vm.toggleCallSpeaker() }
                 )
             }
         }

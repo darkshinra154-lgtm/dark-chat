@@ -28,12 +28,15 @@ fun SettingsScreen(
     themeMode: String,
     sessions: List<DeviceSession>,
     scheduledItems: List<ScheduledItem>,
+    blockedIds: List<String> = emptyList(),
     onBack: () -> Unit,
     onSetTheme: (String) -> Unit,
     onUpdateProfile: (name: String, about: String, phone: String) -> Unit,
     onUpdatePrivacy: (key: String, value: Any) -> Unit,
     onToggle2fa: (enabled: Boolean, pin: String) -> Unit,
     onRevokeSession: (String) -> Unit,
+    onCancelScheduled: (String) -> Unit = {},
+    onUnblockUser: (String) -> Unit = {},
     onSetAppLockPin: (String) -> Unit,
     onLogout: () -> Unit
 ) {
@@ -130,7 +133,27 @@ fun SettingsScreen(
                     ListItem(
                         headlineContent = { Text(it.text, maxLines = 1) },
                         supportingContent = { Text("تُرسل: ${formatClock(it.sendAt)}") },
-                        leadingContent = { Icon(Icons.Rounded.ScheduleSend, null) }
+                        leadingContent = { Icon(Icons.Rounded.ScheduleSend, null) },
+                        trailingContent = {
+                            TextButton(onClick = { onCancelScheduled(it.id) }) {
+                                Text("إلغاء", color = palette.danger)
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (blockedIds.isNotEmpty()) {
+                item {
+                    Text("جهات الاتصال المحظورة (${blockedIds.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp))
+                }
+                items(blockedIds, key = { it }) { bid ->
+                    ListItem(
+                        headlineContent = { Text(bid) },
+                        leadingContent = { Icon(Icons.Rounded.Block, null, tint = palette.danger) },
+                        trailingContent = {
+                            TextButton(onClick = { onUnblockUser(bid) }) { Text("إلغاء الحظر") }
+                        }
                     )
                 }
             }
@@ -251,6 +274,7 @@ fun ChatInfoScreen(
     onBack: () -> Unit,
     onSetDisappearing: (Int) -> Unit,
     onToggleAdvancedPrivacy: (Boolean) -> Unit,
+    onExportChat: () -> Unit = {},
     onBlock: () -> Unit,
     onReport: (String) -> Unit
 ) {
@@ -302,6 +326,17 @@ fun ChatInfoScreen(
                 }
             }
             item {
+                if (!chat.advancedPrivacy) {
+                    OutlinedButton(
+                        onClick = onExportChat,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("تصدير ومشاركة المحادثة (.txt)")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
                 Button(
                     onClick = { onReport("إساءة استخدام") },
                     colors = ButtonDefaults.buttonColors(containerColor = palette.warning.copy(alpha = 0.2f), contentColor = palette.warning),

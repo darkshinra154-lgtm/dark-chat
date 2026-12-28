@@ -98,7 +98,18 @@ private fun AdminAppRoot(vm: AdminViewModel = viewModel()) {
                         when (tab) {
                             "users" -> UsersTab(st.users, vm::setUserStatus, vm::revokeUserSessions)
                             "appeals" -> AppealsAndReportsTab(st.appeals, st.reports, vm::reviewAppeal, vm::resolveReport)
-                            "system" -> SystemConfigTab(st.config, st.groups, st.audits, vm::saveConfig, vm::deleteGroup)
+                            "system" -> SystemConfigTab(
+                                config = st.config,
+                                groups = st.groups,
+                                channels = st.channels,
+                                calls = st.calls,
+                                audits = st.audits,
+                                onSaveConfig = vm::saveConfig,
+                                onBroadcastNotice = vm::sendBroadcastNotice,
+                                onDeleteGroup = vm::deleteGroup,
+                                onToggleVerify = vm::toggleChannelVerified,
+                                onForceEndCall = vm::forceEndCall
+                            )
                             else -> OverviewTab(st.stats)
                         }
                     }
@@ -204,7 +215,13 @@ private fun OverviewTab(stats: AdminStats) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 KpiCard("الرسائل", "${stats.messagesCount}", Icons.Rounded.Forum, AdminEmerald, Modifier.weight(1f))
-                KpiCard("المجموعات / القنوات", "${stats.groupsCount + stats.channelsCount}", Icons.Rounded.Groups, AdminMint, Modifier.weight(1f))
+                KpiCard("مكالمات نشطة / الكل", "${stats.activeCalls} / ${stats.totalCalls}", Icons.Rounded.Call, AdminMint, Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                KpiCard("المجموعات / القنوات", "${stats.groupsCount + stats.channelsCount}", Icons.Rounded.Groups, AdminEmerald, Modifier.weight(1f))
+                KpiCard("الحالات / البث", "${stats.statusesCount} / ${stats.broadcastsCount}", Icons.Rounded.Campaign, AdminMint, Modifier.weight(1f))
             }
         }
         item {
@@ -213,9 +230,10 @@ private fun OverviewTab(stats: AdminStats) {
                     Text("حالة التكاملات على الخادم", style = MaterialTheme.typography.titleMedium)
                     StatusBadgeRow("قاعدة بيانات JSON الذرية", true)
                     StatusBadgeRow("مصادقة Passport.js Local + JWT", true)
+                    StatusBadgeRow("مكالمات WebRTC P2P المباشرة", stats.webrtcSignaling)
                     StatusBadgeRow("تسجيل Google OAuth2", stats.googleAuth)
                     StatusBadgeRow("الذكاء الاصطناعي @ai (Gemini)", stats.geminiAi)
-                    StatusBadgeRow("مكالمات LiveKit", stats.livekit)
+                    StatusBadgeRow("مكالمات LiveKit SFU (اختياري)", stats.livekit)
                 }
             }
         }
@@ -249,11 +267,26 @@ private fun UsersTab(
     onRevoke: (userId: String) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("all") }
     var targetUser by remember { mutableStateOf<AdminUserRow?>(null) }
-    val filtered = users.filter { query.isBlank() || it.displayName.contains(query, true) || it.email.contains(query, true) }
+    val filtered = users.filter { u ->
+        val matchesText = query.isBlank() || u.displayName.contains(query, true) || itEmailMatches(u, query)
+        val matchesStatus = when (statusFilter) {
+            "online" -> u.isOnline
+            "suspended" -> u.status == "suspended" || u.status == "frozen"
+            "banned" -> u.status == "banned"
+            else -> true
+        }
+        matchesText && matchesStatus
+    }
 
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("بحث بالاسم أو البريد…") }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().padding(14.dp))
+        OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("بحث بالاسم أو البريد…") }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp))
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("all" to "الكل", "online" to "متصل", "suspended" to "مجمّد", "banned" to "محظور").forEach { (k, label) ->
+                FilterChip(selected = statusFilter == k, onClick = { statusFilter = k }, label = { Text(label) })
+            }
+        }
         LazyColumn(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(filtered, key = { it.id }) { u ->
                 val color = when (u.status) {
@@ -343,18 +376,28 @@ private fun AppealsAndReportsTab(
     }
 }
 
+private fun itEmailMatches(u: AdminUserRow, q: String): Boolean =
+    u.email.contains(q, true) || u.username.contains(q, true)
+
 @Composable
 private fun SystemConfigTab(
     config: AdminConfigState,
     groups: List<AdminGroupRow>,
+    channels: List<AdminChannelRow>,
+    calls: List<AdminCallRow>,
     audits: List<AdminAuditRow>,
     onSaveConfig: (AdminConfigState) -> Unit,
-    onDeleteGroup: (String) -> Unit
+    onBroadcastNotice: (String) -> Unit,
+    onDeleteGroup: (String) -> Unit,
+    onToggleVerify: (String, Boolean) -> Unit,
+    onForceEndCall: (String) -> Unit
 ) {
     var banner by remember(config.announcementBanner) { mutableStateOf(config.announcementBanner) }
     var aiOn by remember(config.aiEnabled) { mutableStateOf(config.aiEnabled) }
     var callsOn by remember(config.callsEnabled) { mutableStateOf(config.callsEnabled) }
     var maint by remember(config.maintenanceMode) { mutableStateOf(config.maintenanceMode) }
+    var maxGrp by remember(config.maxGroupMembers) { mutableStateOf(config.maxGroupMembers.toString()) }
+    var maxCall by remember(config.maxCallParticipants) { mutableStateOf(config.maxCallParticipants.toString()) }
 
     LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -362,12 +405,21 @@ private fun SystemConfigTab(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("الإعدادات الحية والحدود", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(value = banner, onValueChange = { banner = it }, label = { Text("شريط إعلان عام داخل تطبيق المستخدم") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(onClick = { onBroadcastNotice(banner) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.Campaign, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("بث التنبيه لحظيًا لجميع المتصلين")
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = maxGrp, onValueChange = { maxGrp = it.filter(Char::isDigit) }, label = { Text("حد أعضاء المجموعة") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = maxCall, onValueChange = { maxCall = it.filter(Char::isDigit) }, label = { Text("حد مشاركي المكالمة") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("تفعيل المساعد الذكي @ai")
                         Switch(checked = aiOn, onCheckedChange = { aiOn = it })
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("تفعيل المكالمات")
+                        Text("تفعيل مكالمات WebRTC")
                         Switch(checked = callsOn, onCheckedChange = { callsOn = it })
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -375,10 +427,50 @@ private fun SystemConfigTab(
                         Switch(checked = maint, onCheckedChange = { maint = it })
                     }
                     Button(
-                        onClick = { onSaveConfig(config.copy(announcementBanner = banner.trim(), aiEnabled = aiOn, callsEnabled = callsOn, maintenanceMode = maint)) },
+                        onClick = {
+                            onSaveConfig(
+                                config.copy(
+                                    announcementBanner = banner.trim(),
+                                    maxGroupMembers = maxGrp.toIntOrNull()?.coerceIn(10, 5000) ?: config.maxGroupMembers,
+                                    maxCallParticipants = maxCall.toIntOrNull()?.coerceIn(2, 128) ?: config.maxCallParticipants,
+                                    aiEnabled = aiOn,
+                                    callsEnabled = callsOn,
+                                    maintenanceMode = maint
+                                )
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("حفظ الإعدادات") }
                 }
+            }
+        }
+        item { Text("مراقبة مكالمات WebRTC (${calls.size})", style = MaterialTheme.typography.titleMedium) }
+        if (calls.isEmpty()) item { Text("لا توجد مكالمات مسجلة.", color = AdminTextMuted) }
+        items(calls.take(15), key = { it.id }) { c ->
+            Surface(color = AdminSurfaceHigh, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                ListItem(
+                    headlineContent = { Text("${c.callerName} • ${if (c.type == "video") "فيديو" else "صوتية"}") },
+                    supportingContent = { Text("${c.engine.uppercase()} • ${c.participantsCount} مشارك • ${c.status}") },
+                    trailingContent = {
+                        if (c.status == "active" || c.status == "ringing") {
+                            TextButton(onClick = { onForceEndCall(c.id) }) { Text("إنهاء", color = AdminDanger) }
+                        }
+                    }
+                )
+            }
+        }
+        item { Text("القنوات وتوثيقها (${channels.size})", style = MaterialTheme.typography.titleMedium) }
+        items(channels, key = { it.id }) { ch ->
+            Surface(color = AdminSurfaceHigh, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                ListItem(
+                    headlineContent = { Text("${ch.name} (@${ch.handle})") },
+                    supportingContent = { Text("${ch.followersCount} متابع") },
+                    trailingContent = {
+                        TextButton(onClick = { onToggleVerify(ch.id, !ch.verified) }) {
+                            Text(if (ch.verified) "إلغاء التوثيق" else "توثيق ✓", color = if (ch.verified) AdminAmber else AdminEmerald)
+                        }
+                    }
+                )
             }
         }
         item { Text("المجموعات (${groups.size})", style = MaterialTheme.typography.titleMedium) }

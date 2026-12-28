@@ -50,6 +50,7 @@ fun ChatsTabScreen(
     banner: String,
     chats: List<ChatItem>,
     customLists: List<CustomList>,
+    broadcasts: List<BroadcastListItem> = emptyList(),
     activeFilter: String,
     directoryUsers: List<UserProfile>,
     onFilter: (String) -> Unit,
@@ -60,6 +61,8 @@ fun ChatsTabScreen(
     onStartDirect: (String) -> Unit,
     onCreateGroup: (title: String, desc: String, members: List<String>) -> Unit,
     onCreateList: (name: String, chatIds: List<String>) -> Unit,
+    onCreateBroadcast: (name: String, recipientIds: List<String>) -> Unit = { _, _ -> },
+    onSendBroadcast: (broadcastId: String, text: String) -> Unit = { _, _ -> },
     onChatOption: (chatId: String, key: String, value: Any) -> Unit
 ) {
     val palette = LocalChatPalette.current
@@ -68,6 +71,7 @@ fun ChatsTabScreen(
     var showNewChatSheet by remember { mutableStateOf(false) }
     var showNewGroupDialog by remember { mutableStateOf(false) }
     var showNewListDialog by remember { mutableStateOf(false) }
+    var showBroadcastDialog by remember { mutableStateOf(false) }
     var contextChat by remember { mutableStateOf<ChatItem?>(null) }
 
     val archivedChats = chats.filter { it.archived }
@@ -116,6 +120,7 @@ fun ChatsTabScreen(
                     }
                     DropdownMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
                         DropdownMenuItem(text = { Text("مجموعة جديدة") }, leadingIcon = { Icon(Icons.Rounded.GroupAdd, null) }, onClick = { showOverflow = false; showNewGroupDialog = true })
+                        DropdownMenuItem(text = { Text("رسالة بث جماعي") }, leadingIcon = { Icon(Icons.Rounded.Campaign, null) }, onClick = { showOverflow = false; showBroadcastDialog = true })
                         DropdownMenuItem(text = { Text("قائمة مخصصة جديدة") }, leadingIcon = { Icon(Icons.Rounded.FilterList, null) }, onClick = { showOverflow = false; showNewListDialog = true })
                         DropdownMenuItem(text = { Text("الرسائل المميزة") }, leadingIcon = { Icon(Icons.Rounded.Star, null) }, onClick = { showOverflow = false; onOpenStarred() })
                         DropdownMenuItem(text = { Text("الإعدادات") }, leadingIcon = { Icon(Icons.Rounded.Settings, null) }, onClick = { showOverflow = false; onOpenSettings() })
@@ -371,6 +376,74 @@ fun ChatsTabScreen(
                 Button(onClick = { if (name.isNotBlank()) { onCreateList(name.trim(), emptyList()); showNewListDialog = false } }) { Text("حفظ") }
             },
             dismissButton = { TextButton(onClick = { showNewListDialog = false }) { Text("إلغاء") } }
+        )
+    }
+
+    if (showBroadcastDialog) {
+        var bName by remember { mutableStateOf("") }
+        var bMessage by remember { mutableStateOf("") }
+        var selectedIds by remember { mutableStateOf(setOf<String>()) }
+        var activeBroadcastId by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showBroadcastDialog = false },
+            title = { Text("قوائم البث الجماعي") },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (broadcasts.isNotEmpty()) {
+                        Text("القوائم المحفوظة:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        broadcasts.forEach { b ->
+                            Surface(
+                                color = if (activeBroadcastId == b.id) MaterialTheme.colorScheme.primaryContainer else palette.surfaceElevated,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().clickable { activeBroadcastId = b.id }
+                            ) {
+                                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("${b.name} (${b.recipientIds.size})", style = MaterialTheme.typography.bodyMedium)
+                                    Icon(Icons.Rounded.Campaign, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                        if (activeBroadcastId != null) {
+                            OutlinedTextField(value = bMessage, onValueChange = { bMessage = it }, label = { Text("رسالة البث") }, modifier = Modifier.fillMaxWidth())
+                            Button(onClick = {
+                                if (bMessage.isNotBlank()) {
+                                    onSendBroadcast(activeBroadcastId!!, bMessage.trim())
+                                    showBroadcastDialog = false
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("إرسال للبث") }
+                        }
+                        HorizontalDivider(color = palette.divider)
+                    }
+                    Text("إنشاء قائمة جديدة:", style = MaterialTheme.typography.labelLarge)
+                    OutlinedTextField(value = bName, onValueChange = { bName = it }, label = { Text("اسم القائمة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LazyColumn(modifier = Modifier.heightIn(max = 120.dp)) {
+                        items(directoryUsers.take(15), key = { it.id }) { u ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    selectedIds = if (u.id in selectedIds) selectedIds - u.id else selectedIds + u.id
+                                }.padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(checked = u.id in selectedIds, onCheckedChange = {
+                                    selectedIds = if (it) selectedIds + u.id else selectedIds - u.id
+                                })
+                                Text(u.displayName, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (bName.isNotBlank() && selectedIds.isNotEmpty()) {
+                        onCreateBroadcast(bName.trim(), selectedIds.toList())
+                        bName = ""
+                        selectedIds = emptySet()
+                    }
+                }) { Text("إنشاء قائمة") }
+            },
+            dismissButton = { TextButton(onClick = { showBroadcastDialog = false }) { Text("إغلاق") } }
         )
     }
 }

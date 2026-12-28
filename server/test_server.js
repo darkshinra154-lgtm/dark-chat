@@ -132,9 +132,56 @@ async function runTests() {
     const overview = await req('GET', '/admin/overview', null, ownerToken);
     assert.equal(overview.status, 200);
     assert.equal(overview.data.stats.totalUsers, 2);
+    assert.equal(overview.data.integrations.webrtcSignaling, true);
+
+    // 11) WebRTC ICE servers & signaling relay
+    const ice = await req('GET', '/calls/ice-servers', null, saraToken);
+    assert.equal(ice.status, 200);
+    assert.equal(ice.data.webrtcSignaling, true);
+    assert.ok(Array.isArray(ice.data.iceServers) && ice.data.iceServers.length >= 2);
+
+    const callStart = await req('POST', '/calls/start', { type: 'video', calleeIds: [ownerSetup.data.user.id], engine: 'webrtc' }, saraToken);
+    assert.equal(callStart.status, 201);
+    assert.equal(callStart.data.engine, 'webrtc');
+    const offerRelay = await req('POST', `/calls/${callStart.data.call.id}/signal`, {
+      action: 'webrtc_offer',
+      payload: { sdp: 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\n' }
+    }, saraToken);
+    assert.equal(offerRelay.status, 200);
+    assert.equal(offerRelay.data.relayedTo, 1);
+
+    // 12) Admin calls monitor + force end call
+    const adminCalls = await req('GET', '/admin/calls', null, ownerToken);
+    assert.equal(adminCalls.status, 200);
+    assert.ok(adminCalls.data.calls.length >= 1);
+    const forceEnd = await req('POST', `/admin/calls/${callStart.data.call.id}/end`, {}, ownerToken);
+    assert.equal(forceEnd.status, 200);
+    assert.equal(forceEnd.data.call.status, 'ended');
+
+    // 13) Broadcast list create & send
+    const brd = await req('POST', '/broadcasts', { name: 'قائمة الأخبار', recipientIds: [ownerSetup.data.user.id] }, saraToken);
+    assert.equal(brd.status, 201);
+    const brdSend = await req('POST', `/broadcasts/${brd.data.broadcast.id}/send`, { text: 'أهلاً بالجميع' }, saraToken);
+    assert.equal(brdSend.status, 200);
+    assert.equal(brdSend.data.sentCount, 1);
+
+    // 14) Channel post reaction + owner verification
+    const post = await req('POST', `/channels/${ch.data.channel.id}/posts`, { text: 'منشور تجريبي' }, saraToken);
+    assert.equal(post.status, 201);
+    const react = await req('POST', `/channels/${ch.data.channel.id}/posts/${post.data.post.id}/react`, { emoji: '🔥' }, saraToken);
+    assert.equal(react.status, 200);
+    assert.deepEqual(react.data.post.reactions['🔥'], [saraId]);
+    const verify = await req('PATCH', `/admin/channels/${ch.data.channel.id}/verify`, { verified: true }, ownerToken);
+    assert.equal(verify.status, 200);
+    assert.equal(verify.data.channel.verified, true);
+
+    // 15) System broadcast notice
+    const notice = await req('POST', '/admin/broadcast-notice', { message: 'مرحبًا بكم في التحديث الجديد' }, ownerToken);
+    assert.equal(notice.status, 200);
+    assert.equal(notice.data.announcementBanner, 'مرحبًا بكم في التحديث الجديد');
 
     await store.flushAll();
-    console.log('ALL_SERVER_TESTS_PASSED (10/10)');
+    console.log('ALL_SERVER_TESTS_PASSED (15/15)');
   } finally {
     stopJobs();
     server.close();

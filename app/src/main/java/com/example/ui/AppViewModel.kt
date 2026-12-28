@@ -3,6 +3,9 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.IceServerConfig
+import com.example.core.WebRtcCallManager
+import com.example.core.WebRtcCallUiState
 import com.example.data.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +43,7 @@ data class AppUiState(
     val channels: List<ChannelItem> = emptyList(),
     val channelPosts: Map<String, List<ChannelPost>> = emptyMap(),
     val calls: List<CallItem> = emptyList(),
+    val broadcasts: List<BroadcastListItem> = emptyList(),
     val activeCall: CallItem? = null,
     val incomingCall: CallItem? = null,
     val livekitInfo: String = "",
@@ -59,8 +63,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SessionStore(app.applicationContext)
     val api = ApiClient()
 
+    private var cachedIceServers: List<IceServerConfig> = emptyList()
+
+    val webRtcManager = WebRtcCallManager(app.applicationContext) { callId, action, payload ->
+        sendWebRtcSignal(callId, action, payload)
+    }
+    val webRtcState: StateFlow<WebRtcCallUiState> = webRtcManager.state
+
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
+
+    override fun onCleared() {
+        super.onCleared()
+        webRtcManager.release()
+    }
 
     init {
         viewModelScope.launch {
@@ -129,6 +145,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             phoneOptional = cfg?.optBoolean("phoneOptional", true) ?: true,
                             aiConfigured = r.data.optBoolean("aiConfigured", false),
                             livekitConfigured = r.data.optBoolean("livekitConfigured", false),
+                            webrtcSignaling = r.data.optBoolean("webrtcSignaling", true),
+                            callEngine = r.data.optStr("callEngine", "webrtc"),
                             announcementBanner = cfg?.optStr("announcementBanner").orEmpty()
                         )
                     )
@@ -304,6 +322,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val s = _state.value.session
             api.closeEventStream()
+            webRtcManager.stopSession(sendEnd = false)
             if (s.token.isNotBlank()) {
                 api.request(s.serverUrl, "POST", "/auth/logout", s.token)
             }
@@ -359,12 +378,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     "incoming_call" -> {
                         val c = data.optJSONObject("call") ?: return@openEventStream
+                        parseIceServers(data.optJSONArray("iceServers")).takeIf { it.isNotEmpty() }?.let { cachedIceServers = it }
                         _state.update { it.copy(incomingCall = parseCall(c)) }
+                    }
+                    "webrtc_signal" -> {
+                        val cid = data.optStr("callId")
+                        val act = data.optStr("action")
+                        val payload = data.optJSONObject("payload") ?: JSONObject()
+                        webRtcManager.handleSignal(cid, act, payload)
                     }
                     "call_signal" -> {
                         val cid = data.optStr("callId")
                         val status = data.optStr("status")
                         if (status in listOf("ended", "reject", "busy")) {
+                            if (_state.value.activeCall?.id == cid || _state.value.incomingCall?.id == cid) {
+                                webRtcManager.stopSession(sendEnd = false)
+                            }
                             _state.update {
                                 it.copy(
                                     activeCall = if (it.activeCall?.id == cid) null else it.activeCall,
@@ -378,6 +407,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     "channel_post" -> {
                         val chId = data.optStr("channelId")
                         if (chId.isNotBlank()) loadChannelPosts(chId)
+                    }
+                    "owner_notice" -> {
+                        val msg = data.optStr("message")
+                        if (msg.isNotBlank()) {
+                            _state.update { it.copy(providers = it.providers.copy(announcementBanner = msg)) }
+                            showNotice("تنبيه الإدارة: $msg")
+                        }
                     }
                     "force_logout" -> {
                         val reason = data.optStr("reason")
@@ -423,6 +459,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshStarred()
         refreshSessions()
         refreshScheduled()
+        refreshBroadcasts()
+        refreshBlocked()
     }
 
     fun refreshChats() = viewModelScope.launch {
@@ -726,6 +764,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         api.request(s.serverUrl, "POST", "/statuses/$id/view", s.token)
     }
 
+    fun deleteStatus(id: String) = viewModelScope.launch {
+        val s = _state.value.session
+        if (api.request(s.serverUrl, "DELETE", "/statuses/$id", s.token) is ApiResult.Ok) {
+            refreshStatuses()
+            showNotice("تم حذف الحالة")
+        }
+    }
+
     fun refreshCommunities() = viewModelScope.launch {
         val s = _state.value.session
         val r = api.request(s.serverUrl, "GET", "/communities", s.token)
@@ -802,79 +848,196 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val r = api.request(s.serverUrl, "GET", "/channels/$id/posts", s.token)
         if (r is ApiResult.Ok) {
             val arr = r.data.optJSONArray("posts") ?: JSONArray()
-            val list = mutableListOf<ChannelPost>()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                list.add(ChannelPost(o.optStr("id"), o.optStr("channelId"), o.optStr("text"), o.optInt("views"), o.optLong("createdAt")))
-            }
-            _state.update { it.copy(channelPosts = it.channelPosts + (id to list)) }
-        }
-    }
-
-    fun postToChannel(channelId: String, text: String) = viewModelScope.launch {
-        val s = _state.value.session
-        if (api.request(s.serverUrl, "POST", "/channels/$channelId/posts", s.token, JSONObject().put("text", text)) is ApiResult.Ok) {
-            loadChannelPosts(channelId)
-        }
-    }
-
-    fun refreshCalls() = viewModelScope.launch {
-        val s = _state.value.session
-        val r = api.request(s.serverUrl, "GET", "/calls", s.token)
-        if (r is ApiResult.Ok) {
-            val arr = r.data.optJSONArray("calls") ?: JSONArray()
-            val list = mutableListOf<CallItem>()
-            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(parseCall(it)) }
-            _state.update {
-                it.copy(
-                    calls = list,
-                    providers = it.providers.copy(livekitConfigured = r.data.optBoolean("livekitConfigured", it.providers.livekitConfigured))
-                )
+                val list = mutableListOf<ChannelPost>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val reactObj = o.optJSONObject("reactions")
+                    val reactions = mutableMapOf<String, List<String>>()
+                    if (reactObj != null) {
+                        val keys = reactObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val ra = reactObj.optJSONArray(k) ?: JSONArray()
+                            reactions[k] = (0 until ra.length()).map { ra.optString(it) }
+                        }
+                    }
+                    list.add(ChannelPost(o.optStr("id"), o.optStr("channelId"), o.optStr("text"), o.optInt("views"), reactions, o.optLong("createdAt")))
+                }
+                _state.update { it.copy(channelPosts = it.channelPosts + (id to list)) }
             }
         }
-    }
 
-    fun startCall(calleeIds: List<String>, type: String) = viewModelScope.launch {
-        val s = _state.value.session
-        val body = JSONObject().put("type", type).put("calleeIds", JSONArray(calleeIds))
-        when (val r = api.request(s.serverUrl, "POST", "/calls/start", s.token, body)) {
-            is ApiResult.Ok -> {
-                val c = r.data.optJSONObject("call")?.let(::parseCall)
-                val lk = r.data.optBoolean("livekitConfigured", false)
+        fun reactToChannelPost(channelId: String, postId: String, emoji: String) = viewModelScope.launch {
+            val s = _state.value.session
+            val body = JSONObject().put("emoji", emoji)
+            if (api.request(s.serverUrl, "POST", "/channels/$channelId/posts/$postId/react", s.token, body) is ApiResult.Ok) {
+                loadChannelPosts(channelId)
+            }
+        }
+
+        fun postToChannel(channelId: String, text: String) = viewModelScope.launch {
+            val s = _state.value.session
+            if (api.request(s.serverUrl, "POST", "/channels/$channelId/posts", s.token, JSONObject().put("text", text)) is ApiResult.Ok) {
+                loadChannelPosts(channelId)
+            }
+        }
+
+        fun refreshBroadcasts() = viewModelScope.launch {
+            val s = _state.value.session
+            val r = api.request(s.serverUrl, "GET", "/broadcasts", s.token)
+            if (r is ApiResult.Ok) {
+                val arr = r.data.optJSONArray("broadcasts") ?: JSONArray()
+                val list = mutableListOf<BroadcastListItem>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val ra = o.optJSONArray("recipientIds") ?: JSONArray()
+                    list.add(BroadcastListItem(o.optStr("id"), o.optStr("name"), (0 until ra.length()).map { ra.optString(it) }, o.optLong("createdAt")))
+                }
+                _state.update { it.copy(broadcasts = list) }
+            }
+        }
+
+        fun createBroadcast(name: String, recipientIds: List<String>) = viewModelScope.launch {
+            val s = _state.value.session
+            val body = JSONObject().put("name", name).put("recipientIds", JSONArray(recipientIds))
+            when (val r = api.request(s.serverUrl, "POST", "/broadcasts", s.token, body)) {
+                is ApiResult.Ok -> {
+                    refreshBroadcasts()
+                    showNotice("تم إنشاء قائمة البث «$name»")
+                }
+                is ApiResult.Err -> showNotice(r.message)
+                else -> Unit
+            }
+        }
+
+        fun sendBroadcast(id: String, text: String) = viewModelScope.launch {
+            val s = _state.value.session
+            when (val r = api.request(s.serverUrl, "POST", "/broadcasts/$id/send", s.token, JSONObject().put("text", text))) {
+                is ApiResult.Ok -> {
+                    val count = r.data.optInt("sentCount", 0)
+                    refreshChats()
+                    showNotice("تم إرسال البث إلى $count محادثة")
+                }
+                is ApiResult.Err -> showNotice(r.message)
+                else -> Unit
+            }
+        }
+
+        fun refreshCalls() = viewModelScope.launch {
+            val s = _state.value.session
+            val r = api.request(s.serverUrl, "GET", "/calls", s.token)
+            if (r is ApiResult.Ok) {
+                val arr = r.data.optJSONArray("calls") ?: JSONArray()
+                val list = mutableListOf<CallItem>()
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(parseCall(it)) }
+                parseIceServers(r.data.optJSONArray("iceServers")).takeIf { it.isNotEmpty() }?.let { cachedIceServers = it }
                 _state.update {
                     it.copy(
-                        activeCall = c,
-                        livekitInfo = if (lk) "متصل بغرفة صوت/فيديو حقيقية" else "تم إرسال الرنين — أضف بيانات LiveKit في الخادم لفتح الصوت/الفيديو الفعلي."
+                        calls = list,
+                        providers = it.providers.copy(
+                            webrtcSignaling = r.data.optBoolean("webrtcSignaling", true),
+                            livekitConfigured = r.data.optBoolean("livekitConfigured", it.providers.livekitConfigured)
+                        )
                     )
                 }
-                refreshCalls()
             }
-            is ApiResult.Err -> showNotice(r.message)
-            else -> Unit
         }
-    }
 
-    fun signalCall(callId: String, action: String) = viewModelScope.launch {
-        val s = _state.value.session
-        api.request(s.serverUrl, "POST", "/calls/$callId/signal", s.token, JSONObject().put("action", action))
-        _state.update {
-            it.copy(
-                activeCall = if (action == "accept") it.incomingCall ?: it.activeCall else if (it.activeCall?.id == callId) null else it.activeCall,
-                incomingCall = if (it.incomingCall?.id == callId) null else it.incomingCall
-            )
+        private fun sendWebRtcSignal(callId: String, action: String, payload: JSONObject) = viewModelScope.launch {
+            val s = _state.value.session
+            if (s.token.isBlank()) return@launch
+            val body = JSONObject().put("action", action).put("payload", payload)
+            api.request(s.serverUrl, "POST", "/calls/$callId/signal", s.token, body)
         }
-        refreshCalls()
-    }
 
-    fun createCallLink(type: String) = viewModelScope.launch {
-        val s = _state.value.session
-        val r = api.request(s.serverUrl, "POST", "/calls/links", s.token, JSONObject().put("type", type))
-        if (r is ApiResult.Ok) {
-            val url = r.data.optStr("url")
-            _state.update { it.copy(lastCallLink = url) }
-            showNotice("تم إنشاء رابط المكالمة بنجاح")
+        fun startCall(calleeIds: List<String>, type: String) = viewModelScope.launch {
+            val s = _state.value.session
+            val cleanIds = calleeIds.filter { it.isNotBlank() && it != _state.value.user?.id }
+            if (cleanIds.isEmpty()) {
+                showNotice("اختر مستلمًا واحدًا على الأقل لبدء المكالمة")
+                return@launch
+            }
+            val body = JSONObject()
+                .put("type", type)
+                .put("engine", "webrtc")
+                .put("calleeIds", JSONArray(cleanIds))
+            when (val r = api.request(s.serverUrl, "POST", "/calls/start", s.token, body)) {
+                is ApiResult.Ok -> {
+                    val c = r.data.optJSONObject("call")?.let(::parseCall)
+                    val servers = parseIceServers(r.data.optJSONArray("iceServers")).ifEmpty { cachedIceServers }
+                    cachedIceServers = servers
+                    _state.update {
+                        it.copy(
+                            activeCall = c,
+                            livekitInfo = "WebRTC P2P • جارٍ الاتصال…"
+                        )
+                    }
+                    if (c != null) {
+                        webRtcManager.startSession(
+                            callId = c.id,
+                            isCaller = true,
+                            enableVideo = (type == "video"),
+                            iceServers = servers
+                        )
+                    }
+                    refreshCalls()
+                }
+                is ApiResult.Err -> showNotice(r.message)
+                else -> Unit
+            }
         }
-    }
+
+        fun signalCall(callId: String, action: String) = viewModelScope.launch {
+            val s = _state.value.session
+            val targetCall = _state.value.incomingCall?.takeIf { it.id == callId }
+                ?: _state.value.activeCall?.takeIf { it.id == callId }
+            val r = api.request(s.serverUrl, "POST", "/calls/$callId/signal", s.token, JSONObject().put("action", action))
+            if (action == "accept" && targetCall != null) {
+                val servers = if (r is ApiResult.Ok) {
+                    parseIceServers(r.data.optJSONArray("iceServers")).ifEmpty { cachedIceServers }
+                } else cachedIceServers
+                cachedIceServers = servers
+                _state.update {
+                    it.copy(
+                        activeCall = targetCall,
+                        incomingCall = null,
+                        livekitInfo = "WebRTC P2P • متصل"
+                    )
+                }
+                webRtcManager.startSession(
+                    callId = targetCall.id,
+                    isCaller = false,
+                    enableVideo = (targetCall.type == "video"),
+                    iceServers = servers
+                )
+            } else {
+                if (action in listOf("end", "reject", "busy")) {
+                    webRtcManager.stopSession(sendEnd = false)
+                }
+                _state.update {
+                    it.copy(
+                        activeCall = if (it.activeCall?.id == callId) null else it.activeCall,
+                        incomingCall = if (it.incomingCall?.id == callId) null else it.incomingCall
+                    )
+                }
+            }
+            refreshCalls()
+        }
+
+        fun toggleCallMic() = webRtcManager.toggleMic()
+        fun toggleCallCamera() = webRtcManager.toggleCamera()
+        fun switchCallCamera() = webRtcManager.switchCamera()
+        fun toggleCallSpeaker() = webRtcManager.toggleSpeaker()
+
+        fun createCallLink(type: String) = viewModelScope.launch {
+            val s = _state.value.session
+            val r = api.request(s.serverUrl, "POST", "/calls/links", s.token, JSONObject().put("type", type))
+            if (r is ApiResult.Ok) {
+                val url = r.data.optStr("url")
+                _state.update { it.copy(lastCallLink = url) }
+                showNotice("تم إنشاء رابط المكالمة بنجاح")
+            }
+        }
 
     fun refreshStickers() = viewModelScope.launch {
         val s = _state.value.session
@@ -975,6 +1138,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun cancelScheduled(id: String) = viewModelScope.launch {
+        val s = _state.value.session
+        if (api.request(s.serverUrl, "DELETE", "/scheduled/$id", s.token) is ApiResult.Ok) {
+            refreshScheduled()
+            showNotice("تم إلغاء الرسالة المجدولة")
+        }
+    }
+
     fun updateProfile(displayName: String, about: String, phone: String) = viewModelScope.launch {
         val s = _state.value.session
         val body = JSONObject().put("displayName", displayName).put("about", about).put("phone", phone)
@@ -1040,16 +1211,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun refreshBlocked() = viewModelScope.launch {
+        val s = _state.value.session
+        val r = api.request(s.serverUrl, "GET", "/blocks", s.token)
+        if (r is ApiResult.Ok) {
+            val arr = r.data.optJSONArray("blockedIds") ?: JSONArray()
+            _state.update { it.copy(blockedIds = (0 until arr.length()).map { idx -> arr.optString(idx) }) }
+        }
+    }
+
     fun blockUser(targetId: String) = viewModelScope.launch {
         val s = _state.value.session
         api.request(s.serverUrl, "POST", "/blocks/$targetId", s.token)
+        refreshBlocked()
         showNotice("تم حظر جهة الاتصال")
+    }
+
+    fun unblockUser(targetId: String) = viewModelScope.launch {
+        val s = _state.value.session
+        api.request(s.serverUrl, "DELETE", "/blocks/$targetId", s.token)
+        refreshBlocked()
+        showNotice("تم إلغاء حظر جهة الاتصال")
+    }
+
+    fun buildChatExportText(chatId: String): String {
+        val msgs = _state.value.messagesByChat[chatId].orEmpty()
+        return msgs.joinToString("\n") { m ->
+            "[${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(m.createdAt))}] ${m.senderName}: ${m.text.ifBlank { m.type }}"
+        }
+    }
+
+    private fun parseIceServers(arr: JSONArray?): List<IceServerConfig> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val urls = o.optStr("urls")
+            if (urls.isBlank()) null else IceServerConfig(urls, o.optStr("username"), o.optStr("credential"))
+        }
     }
 
     private fun parseCall(o: JSONObject): CallItem = CallItem(
         id = o.optStr("id"),
         roomName = o.optStr("roomName"),
         type = o.optStr("type", "audio"),
+        engine = o.optStr("engine", "webrtc"),
         callerId = o.optStr("callerId"),
         callerName = o.optStr("callerName"),
         participantIds = (0 until (o.optJSONArray("participantIds")?.length() ?: 0)).map { o.optJSONArray("participantIds")!!.optString(it) },

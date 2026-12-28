@@ -54,6 +54,8 @@ function createApp(options = {}) {
       googleAuth: isGoogleStrategyConfigured(),
       aiConfigured: isAiConfigured(),
       livekitConfigured: isLiveKitConfigured(),
+      webrtcSignaling: true,
+      callEngine: isLiveKitConfigured() ? 'webrtc+livekit' : 'webrtc',
       onlineUsers: realtime.onlineCount(),
       config: publicConfig(store.get('config'))
     });
