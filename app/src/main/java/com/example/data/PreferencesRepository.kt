@@ -59,6 +59,20 @@ class PreferencesRepository(private val context: Context) {
         val PER_CHAT_THEMES_JSON = stringPreferencesKey("per_chat_themes_json")
         val PER_CHAT_NOTIFS_JSON = stringPreferencesKey("per_chat_notifs_json")
         val DEFAULT_DISAPPEARING_HOURS = stringPreferencesKey("default_disappearing_hours")
+        val CHAT_TASKS_JSON = stringPreferencesKey("chat_tasks_json")
+        val NOTIFICATION_CENTER_JSON = stringPreferencesKey("notification_center_json")
+        val AVATAR_IDENTITY_JSON = stringPreferencesKey("avatar_identity_json")
+        val SCHEDULED_CALLS_JSON = stringPreferencesKey("scheduled_calls_json")
+        val DATA_ACCESSIBILITY_JSON = stringPreferencesKey("data_accessibility_json")
+        val SECURITY_AUDIT_JSON = stringPreferencesKey("security_audit_json")
+        val SAVED_ACCOUNTS_JSON = stringPreferencesKey("saved_accounts_json")
+        val REACTION_PALETTE_JSON = stringPreferencesKey("reaction_palette_json")
+        val RESTRICTED_CHAT_IDS = stringPreferencesKey("restricted_chat_ids")
+        val TRUSTED_CHAT_IDS = stringPreferencesKey("trusted_chat_ids")
+        val MUTED_STATUS_UIDS = stringPreferencesKey("muted_status_uids")
+        val PERSONAL_NOTES_JSON = stringPreferencesKey("personal_notes_json")
+        val MESSAGE_SNIPPETS_JSON = stringPreferencesKey("message_snippets_json")
+        val FOCUS_MOOD_JSON = stringPreferencesKey("focus_mood_json")
     }
 
     val themeMode: Flow<ThemeMode> = context.darkChatDataStore.data.map { prefs ->
@@ -446,18 +460,142 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    val chatTasks: Flow<List<ChatTaskItem>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeChatTasks(prefs[Keys.CHAT_TASKS_JSON].orEmpty())
+    }
+
+    suspend fun saveChatTasks(items: List<ChatTaskItem>) {
+        context.darkChatDataStore.edit { it[Keys.CHAT_TASKS_JSON] = WorkspaceCodecs.encodeChatTasks(items) }
+    }
+
+    val notificationCenter: Flow<NotificationCenterConfig> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeNotificationCenter(prefs[Keys.NOTIFICATION_CENTER_JSON].orEmpty())
+    }
+
+    suspend fun saveNotificationCenter(cfg: NotificationCenterConfig) {
+        context.darkChatDataStore.edit { it[Keys.NOTIFICATION_CENTER_JSON] = WorkspaceCodecs.encodeNotificationCenter(cfg) }
+    }
+
+    val avatarIdentity: Flow<AvatarIdentityConfig> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeAvatarIdentity(prefs[Keys.AVATAR_IDENTITY_JSON].orEmpty())
+    }
+
+    suspend fun saveAvatarIdentity(cfg: AvatarIdentityConfig) {
+        context.darkChatDataStore.edit { it[Keys.AVATAR_IDENTITY_JSON] = WorkspaceCodecs.encodeAvatarIdentity(cfg) }
+    }
+
+    val scheduledCalls: Flow<List<ScheduledCallItem>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeScheduledCalls(prefs[Keys.SCHEDULED_CALLS_JSON].orEmpty())
+    }
+
+    suspend fun saveScheduledCalls(items: List<ScheduledCallItem>) {
+        context.darkChatDataStore.edit { it[Keys.SCHEDULED_CALLS_JSON] = WorkspaceCodecs.encodeScheduledCalls(items) }
+    }
+
+    val dataAccessibility: Flow<DataAndAccessibilityConfig> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeDataAccessibility(prefs[Keys.DATA_ACCESSIBILITY_JSON].orEmpty())
+    }
+
+    suspend fun saveDataAccessibility(cfg: DataAndAccessibilityConfig) {
+        context.darkChatDataStore.edit { it[Keys.DATA_ACCESSIBILITY_JSON] = WorkspaceCodecs.encodeDataAccessibility(cfg) }
+    }
+
+    val securityAudit: Flow<List<SecurityAuditEntry>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeSecurityAudit(prefs[Keys.SECURITY_AUDIT_JSON].orEmpty())
+    }
+
+    suspend fun appendSecurityAudit(action: String, detail: String = "") {
+        context.darkChatDataStore.edit { prefs ->
+            val current = WorkspaceCodecs.decodeSecurityAudit(prefs[Keys.SECURITY_AUDIT_JSON].orEmpty())
+            val next = listOf(
+                SecurityAuditEntry(
+                    id = "sec_${System.currentTimeMillis()}_${action.hashCode()}",
+                    action = action,
+                    detail = detail,
+                    timestampMillis = System.currentTimeMillis()
+                )
+            ) + current
+            prefs[Keys.SECURITY_AUDIT_JSON] = WorkspaceCodecs.encodeSecurityAudit(next.take(50))
+        }
+    }
+
+    suspend fun clearSecurityAudit() {
+        context.darkChatDataStore.edit { it.remove(Keys.SECURITY_AUDIT_JSON) }
+    }
+
+    val savedAccounts: Flow<List<SavedAccountBookmark>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeSavedAccounts(prefs[Keys.SAVED_ACCOUNTS_JSON].orEmpty())
+    }
+
+    suspend fun saveAccountsRegistry(items: List<SavedAccountBookmark>) {
+        context.darkChatDataStore.edit { it[Keys.SAVED_ACCOUNTS_JSON] = WorkspaceCodecs.encodeSavedAccounts(items) }
+    }
+
+    val reactionPalette: Flow<List<String>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeReactionPalette(prefs[Keys.REACTION_PALETTE_JSON].orEmpty())
+    }
+
+    suspend fun saveReactionPalette(items: List<String>) {
+        context.darkChatDataStore.edit { it[Keys.REACTION_PALETTE_JSON] = WorkspaceCodecs.encodeReactionPalette(items) }
+    }
+
+    val restrictedChatIds: Flow<Set<String>> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.RESTRICTED_CHAT_IDS].orEmpty().split(",").filter { it.isNotBlank() }.toSet()
+    }
+
+    suspend fun setRestrictedChatIds(ids: Set<String>) {
+        context.darkChatDataStore.edit { it[Keys.RESTRICTED_CHAT_IDS] = ids.joinToString(",") }
+    }
+
+    val trustedChatIds: Flow<Set<String>> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.TRUSTED_CHAT_IDS].orEmpty().split(",").filter { it.isNotBlank() }.toSet()
+    }
+
+    suspend fun setTrustedChatIds(ids: Set<String>) {
+        context.darkChatDataStore.edit { it[Keys.TRUSTED_CHAT_IDS] = ids.joinToString(",") }
+    }
+
+    val mutedStatusUids: Flow<Set<String>> = context.darkChatDataStore.data.map { prefs ->
+        prefs[Keys.MUTED_STATUS_UIDS].orEmpty().split(",").filter { it.isNotBlank() }.toSet()
+    }
+
+    suspend fun setMutedStatusUids(uids: Set<String>) {
+        context.darkChatDataStore.edit { it[Keys.MUTED_STATUS_UIDS] = uids.joinToString(",") }
+    }
+
+    val personalNotes: Flow<List<PersonalNoteItem>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodePersonalNotes(prefs[Keys.PERSONAL_NOTES_JSON].orEmpty())
+    }
+
+    suspend fun savePersonalNotes(items: List<PersonalNoteItem>) {
+        context.darkChatDataStore.edit { it[Keys.PERSONAL_NOTES_JSON] = WorkspaceCodecs.encodePersonalNotes(items) }
+    }
+
+    val messageSnippets: Flow<List<MessageSnippetItem>> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeMessageSnippets(prefs[Keys.MESSAGE_SNIPPETS_JSON].orEmpty())
+    }
+
+    suspend fun saveMessageSnippets(items: List<MessageSnippetItem>) {
+        context.darkChatDataStore.edit { it[Keys.MESSAGE_SNIPPETS_JSON] = WorkspaceCodecs.encodeMessageSnippets(items) }
+    }
+
+    val focusMood: Flow<FocusMoodConfig> = context.darkChatDataStore.data.map { prefs ->
+        WorkspaceCodecs.decodeFocusMood(prefs[Keys.FOCUS_MOOD_JSON].orEmpty())
+    }
+
+    suspend fun saveFocusMood(cfg: FocusMoodConfig) {
+        context.darkChatDataStore.edit { it[Keys.FOCUS_MOOD_JSON] = WorkspaceCodecs.encodeFocusMood(cfg) }
+    }
+
     /**
-     * Exports a portable local workspace backup (preferences, custom lists, labels,
-     * quick replies, business profile/catalog/automation, status privacy, call favorites,
-     * broadcast lists, scheduled reminders, per-chat themes, per-chat notifications,
-     * and default disappearing timer).
+     * Exports a portable local workspace backup (v5).
      * Never exports auth tokens or PIN hashes.
      */
     suspend fun exportLocalBackupJson(): String {
         var snapshot = org.json.JSONObject()
         context.darkChatDataStore.edit { prefs ->
             snapshot = org.json.JSONObject().apply {
-                put("schemaVersion", 3)
+                put("schemaVersion", 5)
                 put("exportedAt", System.currentTimeMillis())
                 put("themeMode", prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name)
                 put("language", prefs[Keys.LANGUAGE] ?: AppLanguage.AR.name)
@@ -479,6 +617,18 @@ class PreferencesRepository(private val context: Context) {
                 put("perChatThemesJson", prefs[Keys.PER_CHAT_THEMES_JSON].orEmpty())
                 put("perChatNotifsJson", prefs[Keys.PER_CHAT_NOTIFS_JSON].orEmpty())
                 put("defaultDisappearingHours", prefs[Keys.DEFAULT_DISAPPEARING_HOURS]?.toLongOrNull() ?: 0L)
+                put("chatTasksJson", prefs[Keys.CHAT_TASKS_JSON].orEmpty())
+                put("notificationCenterJson", prefs[Keys.NOTIFICATION_CENTER_JSON].orEmpty())
+                put("avatarIdentityJson", prefs[Keys.AVATAR_IDENTITY_JSON].orEmpty())
+                put("scheduledCallsJson", prefs[Keys.SCHEDULED_CALLS_JSON].orEmpty())
+                put("dataAccessibilityJson", prefs[Keys.DATA_ACCESSIBILITY_JSON].orEmpty())
+                put("reactionPaletteJson", prefs[Keys.REACTION_PALETTE_JSON].orEmpty())
+                put("restrictedChatIds", prefs[Keys.RESTRICTED_CHAT_IDS].orEmpty())
+                put("trustedChatIds", prefs[Keys.TRUSTED_CHAT_IDS].orEmpty())
+                put("mutedStatusUids", prefs[Keys.MUTED_STATUS_UIDS].orEmpty())
+                put("personalNotesJson", prefs[Keys.PERSONAL_NOTES_JSON].orEmpty())
+                put("messageSnippetsJson", prefs[Keys.MESSAGE_SNIPPETS_JSON].orEmpty())
+                put("focusMoodJson", prefs[Keys.FOCUS_MOOD_JSON].orEmpty())
             }
         }
         return snapshot.toString(2)
@@ -510,6 +660,18 @@ class PreferencesRepository(private val context: Context) {
             obj.optString("perChatThemesJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.PER_CHAT_THEMES_JSON] = it; restoredKeys++ }
             obj.optString("perChatNotifsJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.PER_CHAT_NOTIFS_JSON] = it; restoredKeys++ }
             if (obj.has("defaultDisappearingHours")) { prefs[Keys.DEFAULT_DISAPPEARING_HOURS] = obj.optLong("defaultDisappearingHours", 0L).toString(); restoredKeys++ }
+            obj.optString("chatTasksJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.CHAT_TASKS_JSON] = it; restoredKeys++ }
+            obj.optString("notificationCenterJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.NOTIFICATION_CENTER_JSON] = it; restoredKeys++ }
+            obj.optString("avatarIdentityJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.AVATAR_IDENTITY_JSON] = it; restoredKeys++ }
+            obj.optString("scheduledCallsJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.SCHEDULED_CALLS_JSON] = it; restoredKeys++ }
+            obj.optString("dataAccessibilityJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.DATA_ACCESSIBILITY_JSON] = it; restoredKeys++ }
+            obj.optString("reactionPaletteJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.REACTION_PALETTE_JSON] = it; restoredKeys++ }
+            if (obj.has("restrictedChatIds")) { prefs[Keys.RESTRICTED_CHAT_IDS] = obj.optString("restrictedChatIds"); restoredKeys++ }
+            if (obj.has("trustedChatIds")) { prefs[Keys.TRUSTED_CHAT_IDS] = obj.optString("trustedChatIds"); restoredKeys++ }
+            if (obj.has("mutedStatusUids")) { prefs[Keys.MUTED_STATUS_UIDS] = obj.optString("mutedStatusUids"); restoredKeys++ }
+            obj.optString("personalNotesJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.PERSONAL_NOTES_JSON] = it; restoredKeys++ }
+            obj.optString("messageSnippetsJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.MESSAGE_SNIPPETS_JSON] = it; restoredKeys++ }
+            obj.optString("focusMoodJson").takeIf { it.isNotBlank() }?.let { prefs[Keys.FOCUS_MOOD_JSON] = it; restoredKeys++ }
         }
         restoredKeys
     }

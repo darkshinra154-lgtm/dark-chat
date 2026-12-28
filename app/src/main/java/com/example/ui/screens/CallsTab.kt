@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.Call
@@ -56,7 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.CallLog
 import com.example.data.PublicProfile
+import com.example.data.ScheduledCallItem
 import com.example.data.UiState
+import com.example.ui.components.CallRemindersDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ErrorRetryPanel
 import com.example.ui.components.InitialsAvatar
@@ -77,7 +80,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.platform.LocalContext
 import com.example.ui.theme.DarkChatThemeDefaults
 
-private enum class CallFilter { ALL, VOICE, VIDEO }
+private enum class CallFilter { ALL, MISSED, VOICE, VIDEO, FAVORITES }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 
@@ -94,7 +97,9 @@ fun CallsTab(
     onOpenNewCallDialog: () -> Unit,
     serverApi: com.example.core.ServerApiClient? = null,
     favoriteUids: Set<String> = emptySet(),
-    onToggleFavoriteUid: (String) -> Unit = {}
+    onToggleFavoriteUid: (String) -> Unit = {},
+    scheduledCalls: List<ScheduledCallItem> = emptyList(),
+    onSaveScheduledCalls: (List<ScheduledCallItem>) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -103,14 +108,21 @@ fun CallsTab(
     var filter by remember { mutableStateOf(CallFilter.ALL) }
     var selectedLogForActions by remember { mutableStateOf<CallLog?>(null) }
     var showCallLinksDialog by remember { mutableStateOf(false) }
+    var showCallRemindersDialog by remember { mutableStateOf(false) }
 
     val allLogs = (callLogsState as? UiState.Success)?.data ?: emptyList()
-    val filtered by remember(allLogs, filter) {
+    val filtered by remember(allLogs, filter, favoriteUids) {
         derivedStateOf {
             when (filter) {
                 CallFilter.ALL -> allLogs
+                CallFilter.MISSED -> allLogs.filter {
+                    it.statusLabel.contains("miss", ignoreCase = true) ||
+                        it.statusLabel.contains("reject", ignoreCase = true) ||
+                        it.statusLabel.contains("فائت", ignoreCase = true)
+                }
                 CallFilter.VOICE -> allLogs.filter { it.callType != "video" }
                 CallFilter.VIDEO -> allLogs.filter { it.callType == "video" }
+                CallFilter.FAVORITES -> allLogs.filter { it.peerUid in favoriteUids }
             }
         }
     }
@@ -120,6 +132,59 @@ fun CallsTab(
         contentPadding = PaddingValues(bottom = 104.dp)
     ) {
         // Authentic WhatsApp flat "Create call link" action row
+        item(key = "calls_summary_strip") {
+            val missedCount = allLogs.count {
+                it.statusLabel.contains("miss", ignoreCase = true) ||
+                    it.statusLabel.contains("reject", ignoreCase = true) ||
+                    it.statusLabel.contains("فائت", ignoreCase = true)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(allLogs.size.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                        Text(if (isAr) "المكالمات" else "Total", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (missedCount > 0) 0.55f else 0.25f),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(missedCount.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.error)
+                        Text(if (isAr) "فائتة" else "Missed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f).clickable { showCallRemindersDialog = true }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(scheduledCalls.size.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.secondary)
+                        Text(if (isAr) "مجدولة" else "Scheduled", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
         item(key = "create_call_link") {
             Row(
                 modifier = Modifier
@@ -183,6 +248,67 @@ fun CallsTab(
                 ) {
                     Icon(Icons.Outlined.Share, contentDescription = if (isAr) "مشاركة الرابط" else "Share link", tint = MaterialTheme.colorScheme.primary)
                 }
+            }
+            WhatsAppHairlineDivider(startIndent = 78.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showCallRemindersDialog = true }
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag("schedule_call_reminder_row"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Event,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isAr) "جدولة وتذكيرات المكالمات" else "Schedule call reminder",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (scheduledCalls.isEmpty()) (if (isAr) "تنظيم مكالماتك القادمة بسهولة" else "Keep upcoming calls organized")
+                        else (if (isAr) "${scheduledCalls.size} مكالمة مجدولة" else "${scheduledCalls.size} upcoming reminders"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (scheduledCalls.isNotEmpty()) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                        Text(
+                            text = "${scheduledCalls.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+            if (showCallRemindersDialog) {
+                CallRemindersDialog(
+                    items = scheduledCalls,
+                    directory = directory,
+                    isAr = isAr,
+                    onSaveItems = onSaveScheduledCalls,
+                    onStartCallNow = { item ->
+                        onStartLiveCall(item.peerName.ifBlank { item.title }, item.callType, "", item.peerUid)
+                    },
+                    onDismiss = { showCallRemindersDialog = false }
+                )
             }
         }
 
@@ -257,25 +383,34 @@ fun CallsTab(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        CallFilter.ALL to strings.callFilterAll,
-                        CallFilter.VOICE to strings.callFilterVoice,
-                        CallFilter.VIDEO to strings.callFilterVideo
-                    ).forEach { (f, label) ->
-                        FilterChip(
-                            selected = filter == f,
-                            onClick = { filter = f },
-                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                            shape = RoundedCornerShape(999.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = extras.searchPill,
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            border = null
-                        )
-                    }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    CallFilter.ALL to strings.callFilterAll,
+                    CallFilter.MISSED to (if (isAr) "الفائتة" else "Missed"),
+                    CallFilter.VOICE to strings.callFilterVoice,
+                    CallFilter.VIDEO to strings.callFilterVideo,
+                    CallFilter.FAVORITES to (if (isAr) "المفضلة" else "Favorites")
+                ).forEach { (f, label) ->
+                    FilterChip(
+                        selected = filter == f,
+                        onClick = { filter = f },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = extras.searchPill,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        border = null
+                    )
                 }
             }
         }

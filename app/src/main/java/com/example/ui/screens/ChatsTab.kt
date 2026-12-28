@@ -140,7 +140,18 @@ fun ChatsTab(
     onDeleteConversation: (Conversation) -> Unit,
     onReportConversation: (Conversation) -> Unit,
     onOpenJoinInvite: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    activeTasksCount: Int = 0,
+    notesCount: Int = 0,
+    dndActiveNow: Boolean = false,
+    focusMoodEmoji: String = "🟢",
+    focusMoodLabel: String = "",
+    onOpenPersonalNotes: () -> Unit = {},
+    onOpenChatTasks: () -> Unit = {},
+    onOpenNotificationCenter: () -> Unit = {},
+    onOpenInsights: () -> Unit = {},
+    onOpenFocusMood: () -> Unit = {},
+    onQuickChatWithContact: (PublicProfile) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isAr = strings.filterAll == "الكل"
@@ -464,6 +475,139 @@ fun ChatsTab(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 104.dp)
                 ) {
+                    // Online Now Story-Style Strip (100% real directory onlineState)
+                    val onlinePeople = directory.filter { it.onlineState.equals("online", ignoreCase = true) && it.userId != currentUserId }
+                    if (onlinePeople.isNotEmpty() && searchQuery.isBlank() && activeCustomList == null) {
+                        item(key = "online_now_strip") {
+                            Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp)) {
+                                Text(
+                                    text = if (isAr) "متصلون الآن (${onlinePeople.size})" else "Online now (${onlinePeople.size})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = extras.onlineDot,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    onlinePeople.take(16).forEach { person ->
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .width(58.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { onQuickChatWithContact(person) }
+                                                .padding(vertical = 4.dp)
+                                        ) {
+                                            InitialsAvatar(
+                                                name = person.displayName,
+                                                colorHex = person.avatarColorHex,
+                                                size = 46.dp,
+                                                onlineDot = true,
+                                                ringColor = extras.onlineDot.copy(alpha = 0.7f)
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                text = person.displayName.substringBefore(" "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Sleek Personal Workspace Quick Dock (100% real actions & live badges)
+                    if (searchQuery.isBlank() && activeCustomList == null && activeFilter == ChatFilter.ALL) {
+                        item(key = "workspace_quick_dock") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { onOpenFocusMood() }
+                                ) {
+                                    Text(
+                                        text = if (focusMoodLabel.isNotBlank()) "$focusMoodEmoji $focusMoodLabel" else "$focusMoodEmoji",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { onOpenPersonalNotes() }
+                                ) {
+                                    Text(
+                                        text = if (notesCount > 0) (if (isAr) "📝 ملاحظات ($notesCount)" else "📝 Notes ($notesCount)")
+                                        else (if (isAr) "📝 ملاحظاتي" else "📝 Notes"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (activeTasksCount > 0) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { onOpenChatTasks() }
+                                ) {
+                                    Text(
+                                        text = if (activeTasksCount > 0) (if (isAr) "✅ مهام ($activeTasksCount)" else "✅ Tasks ($activeTasksCount)")
+                                        else (if (isAr) "✅ المهام" else "✅ Tasks"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
+                                if (dndActiveNow) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { onOpenNotificationCenter() }
+                                    ) {
+                                        Text(
+                                            text = if (isAr) "🌙 وضع الهدوء" else "🌙 DND Active",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { onOpenInsights() }
+                                ) {
+                                    Text(
+                                        text = if (isAr) "📊 الإحصائيات" else "📊 Insights",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Authentic flat WhatsApp Locked Chats inline row
                     if (countLocked > 0 && searchQuery.isBlank() && activeCustomList == null) {
                         item(key = "locked_chats_banner") {

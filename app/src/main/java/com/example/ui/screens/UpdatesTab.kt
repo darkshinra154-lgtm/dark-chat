@@ -3,9 +3,11 @@ package com.example.ui.screens
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,9 +32,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
@@ -83,6 +87,7 @@ import com.example.data.UiState
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InitialsAvatar
 import com.example.ui.components.LoadingStatePanel
+import com.example.ui.components.StatusTemplatesDialog
 import com.example.ui.components.WhatsAppBubbleShape
 import com.example.ui.components.WhatsAppHairlineDivider
 import com.example.ui.components.WhatsAppSectionGap
@@ -92,6 +97,7 @@ import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.DarkChatThemeDefaults
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun UpdatesTab(
     statusesState: UiState<List<StatusUpdate>>,
@@ -115,22 +121,31 @@ fun UpdatesTab(
     onTogglePinPost: (channelId: String, postId: String, pinned: Boolean) -> Unit = { _, _, _ -> },
     onOpenStatusViewer: ((List<StatusUpdate>, Int) -> Unit)? = null,
     statusPrivacyLabel: String = "",
-    onOpenStatusPrivacy: () -> Unit = {}
+    onOpenStatusPrivacy: () -> Unit = {},
+    mutedStatusUids: Set<String> = emptySet(),
+    onToggleMuteStatusUid: (String) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val extras = DarkChatThemeDefaults.colors
     val isAr = strings.filterAll == "الكل"
     val rawStatuses = (statusesState as? UiState.Success)?.data ?: emptyList()
 
-    // Order unviewed statuses first, then viewed, keeping user's own status accessible
-    val statuses by remember(rawStatuses, currentUserId) {
+    // Order unviewed statuses first, separating muted authors cleanly
+    val activeStatuses by remember(rawStatuses, currentUserId, mutedStatusUids) {
         derivedStateOf {
-            rawStatuses.sortedWith(
-                compareByDescending<StatusUpdate> { it.authorUid != currentUserId && currentUserId !in it.viewerUids }
-                    .thenByDescending { it.authorUid == currentUserId }
-            )
+            rawStatuses.filter { it.authorUid == currentUserId || it.authorUid !in mutedStatusUids }
+                .sortedWith(
+                    compareByDescending<StatusUpdate> { it.authorUid != currentUserId && currentUserId !in it.viewerUids }
+                        .thenByDescending { it.authorUid == currentUserId }
+                )
         }
     }
+    val mutedStatuses by remember(rawStatuses, currentUserId, mutedStatusUids) {
+        derivedStateOf {
+            rawStatuses.filter { it.authorUid != currentUserId && it.authorUid in mutedStatusUids }
+        }
+    }
+    val statuses = activeStatuses
     val myLatestStatus = remember(rawStatuses, currentUserId) {
         rawStatuses.firstOrNull { it.authorUid == currentUserId }
     }
@@ -138,6 +153,8 @@ fun UpdatesTab(
     var viewingStatusIndex by remember { mutableIntStateOf(-1) }
     var channelSearch by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("ALL") }
+    var showTemplatesDialog by remember { mutableStateOf(false) }
+    var showMutedStatuses by remember { mutableStateOf(false) }
 
     val selectedChannel = (channelsState as? UiState.Success)?.data?.firstOrNull { it.id == selectedChannelId }
     if (selectedChannel != null) {
@@ -193,6 +210,28 @@ fun UpdatesTab(
                     fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { showTemplatesDialog = true }
+                            .testTag("updates_status_templates_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                            Text(
+                                text = if (isAr) "قوالب" else "Templates",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -341,11 +380,18 @@ fun UpdatesTab(
                                 shape = RoundedCornerShape(16.dp)
                             )
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable {
-                                if (onOpenStatusViewer != null) onOpenStatusViewer(statuses, idx)
-                                else viewingStatusIndex = idx
-                                onViewStatus(status, false)
-                            }
+                            .combinedClickable(
+                                onClick = {
+                                    if (onOpenStatusViewer != null) onOpenStatusViewer(statuses, idx)
+                                    else viewingStatusIndex = idx
+                                    onViewStatus(status, false)
+                                },
+                                onLongClick = {
+                                    if (status.authorUid != currentUserId) {
+                                        onToggleMuteStatusUid(status.authorUid)
+                                    }
+                                }
+                            )
                             .testTag("status_card_${status.id}")
                     ) {
                         Box(
@@ -388,6 +434,54 @@ fun UpdatesTab(
                 }
             }
 
+            if (mutedStatuses.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showMutedStatuses = !showMutedStatuses }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Outlined.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = if (isAr) "التحديثات المكتومة (${mutedStatuses.size})" else "Muted updates (${mutedStatuses.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = if (showMutedStatuses) (if (isAr) "إخفاء" else "Hide") else (if (isAr) "عرض" else "Show"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (showMutedStatuses) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        mutedStatuses.forEach { ms ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        if (onOpenStatusViewer != null) onOpenStatusViewer(mutedStatuses, mutedStatuses.indexOf(ms))
+                                        onViewStatus(ms, false)
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                InitialsAvatar(name = ms.authorName, colorHex = ms.bgColorHex, size = 34.dp)
+                                Text(ms.authorName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { onToggleMuteStatusUid(ms.authorUid) }) {
+                                    Text(if (isAr) "إلغاء الكتم" else "Unmute")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if ((statusesState as? UiState.Success)?.data?.isEmpty() == true) {
                 Text(
                     text = strings.noStatuses,
@@ -397,6 +491,12 @@ fun UpdatesTab(
                 )
             } else {
                 Spacer(Modifier.height(14.dp))
+            }
+            if (showTemplatesDialog) {
+                StatusTemplatesDialog(
+                    isAr = isAr,
+                    onDismiss = { showTemplatesDialog = false }
+                )
             }
             WhatsAppSectionGap()
         }

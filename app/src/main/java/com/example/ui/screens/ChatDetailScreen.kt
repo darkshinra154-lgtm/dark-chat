@@ -85,8 +85,11 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Add
@@ -181,6 +184,7 @@ import com.example.data.TypingEntry
 import com.example.data.UiState
 import com.example.data.VoiceChatState
 import com.example.data.ChatNotificationPref
+import com.example.data.WorkspaceCodecs
 import com.example.ui.PendingOutboxItem
 import com.example.ui.components.ChatExportDialog
 import com.example.ui.components.ChatNotificationsDialog
@@ -267,7 +271,17 @@ fun ChatDetailScreen(
     chatThemeKey: String = "classic",
     onChangeChatTheme: (String) -> Unit = {},
     chatNotificationPref: ChatNotificationPref = ChatNotificationPref(conversation.id),
-    onSaveChatNotificationPref: (ChatNotificationPref) -> Unit = {}
+    onSaveChatNotificationPref: (ChatNotificationPref) -> Unit = {},
+    reactionPalette: List<String> = WorkspaceCodecs.DEFAULT_REACTIONS,
+    isRestrictedChat: Boolean = false,
+    isTrustedChat: Boolean = false,
+    onToggleRestrictedChat: (Boolean) -> Unit = {},
+    onToggleTrustedChat: (Boolean) -> Unit = {},
+    onAddTaskFromMessage: (ChatMessage) -> Unit = {},
+    compactBubbles: Boolean = false,
+    onOpenSnippets: () -> Unit = {},
+    pendingComposerInsert: String? = null,
+    onConsumedComposerInsert: () -> Unit = {}
 ) {
     BackHandler { onBack() }
 
@@ -284,6 +298,12 @@ fun ChatDetailScreen(
     LaunchedEffect(conversation.id, composerText, editingMessage) {
         if (editingMessage == null) {
             ChatDraftStore.saveDraft(context, conversation.id, composerText)
+        }
+    }
+    LaunchedEffect(pendingComposerInsert) {
+        if (!pendingComposerInsert.isNullOrBlank()) {
+            composerText = if (composerText.isBlank()) pendingComposerInsert else "$composerText\n$pendingComposerInsert"
+            onConsumedComposerInsert()
         }
     }
     var editingPollMessage by remember { mutableStateOf<ChatMessage?>(null) }
@@ -552,6 +572,21 @@ fun ChatDetailScreen(
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+                                    if (isRestrictedChat) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Shield,
+                                            contentDescription = if (isAr) "محادثة مقيدة" else "Restricted chat",
+                                            modifier = Modifier.size(12.dp),
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    } else if (isTrustedChat) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.VerifiedUser,
+                                            contentDescription = if (isAr) "جهة موثوقة" else "Trusted sender",
+                                            modifier = Modifier.size(12.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -668,7 +703,56 @@ fun ChatDetailScreen(
                                     leadingIcon = { Icon(Icons.Outlined.Description, null) },
                                     modifier = Modifier.testTag("chat_export_menu_item"),
                                     onClick = {
-                                        showExportChatDialog = true
+                                        showOverflowMenu = false
+                                        if (isRestrictedChat) {
+                                            Toast.makeText(
+                                                context,
+                                                if (isAr) "المحادثة مقيدة — التصدير معطّل لحماية الخصوصية"
+                                                else "Restricted chat — export is disabled",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } else {
+                                            showExportChatDialog = true
+                                        }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (isRestrictedChat) (if (isAr) "إلغاء تقييد المحادثة" else "Disable restricted mode")
+                                            else (if (isAr) "تقييد المحادثة (منع التصدير)" else "Restrict chat (block export)")
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Outlined.Shield,
+                                            null,
+                                            tint = if (isRestrictedChat) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("chat_restrict_menu_item"),
+                                    onClick = {
+                                        onToggleRestrictedChat(!isRestrictedChat)
+                                        showOverflowMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (isTrustedChat) (if (isAr) "إزالة من الموثوقين" else "Remove trusted badge")
+                                            else (if (isAr) "تمييز كجهة موثوقة" else "Mark sender trusted")
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Outlined.VerifiedUser,
+                                            null,
+                                            tint = if (isTrustedChat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("chat_trust_menu_item"),
+                                    onClick = {
+                                        onToggleTrustedChat(!isTrustedChat)
                                         showOverflowMenu = false
                                     }
                                 )
@@ -1123,6 +1207,8 @@ fun ChatDetailScreen(
                                             isStarred = currentUserId in msg.starredBy,
                                             isKept = currentUserId in msg.keptBy,
                                             isHighlighted = msg.id == highlightedMessageId,
+                                            isTrustedSender = isTrustedChat,
+                                            compactBubbles = compactBubbles,
                                             currentUserId = currentUserId,
                                             sentBubbleOverride = customSentBubble,
                                             onVotePoll = { optIdx -> onVotePoll(msg, optIdx) },
@@ -1262,6 +1348,10 @@ fun ChatDetailScreen(
                             FilterChip(shape = RoundedCornerShape(999.dp), selected = false, onClick = { composerText += "_italic_" }, label = { Text("I", fontStyle = FontStyle.Italic) })
                             FilterChip(shape = RoundedCornerShape(999.dp), selected = false, onClick = { composerText += "~strike~" }, label = { Text("S") })
                             FilterChip(shape = RoundedCornerShape(999.dp), selected = false, onClick = { composerText += "`code`" }, label = { Text("<>", fontFamily = JetBrainsMonoFamily) })
+                            FilterChip(shape = RoundedCornerShape(999.dp), selected = false, onClick = { composerText += "```block```" }, label = { Text("{ }", fontFamily = JetBrainsMonoFamily) })
+                            FilterChip(shape = RoundedCornerShape(999.dp), selected = false, onClick = { composerText += (if (composerText.isEmpty() || composerText.endsWith("\n")) "> " else "\n> ") }, label = { Text("❝") })
+                            FilterChip(shape = RoundedCornerShape(999.dp), selected = false, onClick = { composerText += (if (composerText.isEmpty() || composerText.endsWith("\n")) "• " else "\n• ") }, label = { Text("• List") })
+                            FilterChip(shape = RoundedCornerShape(999.dp), selected = false, onClick = { composerText += (if (composerText.isEmpty() || composerText.endsWith("\n")) "1. " else "\n1. ") }, label = { Text("1.") })
                         }
                     }
                 }
@@ -1316,6 +1406,23 @@ fun ChatDetailScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { onOpenSnippets() }
+                                .testTag("quick_snippets_chip")
+                        ) {
+                            Text(
+                                text = if (isAr) "⚡ قوالب" else "⚡ Snippets",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
                         }
                         if (lastIncoming != null) {
                             quickChips.forEach { chip ->
@@ -1687,12 +1794,12 @@ fun ChatDetailScreen(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { reaction ->
+                    reactionPalette.ifEmpty { WorkspaceCodecs.DEFAULT_REACTIONS }.take(6).forEach { reaction ->
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .clickable {
                                     onReact(msg, reaction)
                                     selectedMessage = null
@@ -1751,6 +1858,20 @@ fun ChatDetailScreen(
                         },
                         modifier = Modifier.clickable {
                             onToggleKeepMessage(msg.id, !isKept)
+                            selectedMessage = null
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text(if (isAr) "تحويل إلى مهمة" else "Convert to task") },
+                        leadingContent = {
+                            Icon(
+                                Icons.Outlined.TaskAlt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        modifier = Modifier.clickable {
+                            onAddTaskFromMessage(msg)
                             selectedMessage = null
                         }
                     )
@@ -2095,26 +2216,6 @@ fun ChatDetailScreen(
             isAr = isAr,
             onOpenMediaMessage = { msg -> viewingMediaMessage = msg },
             onDismiss = { showMediaGalleryDialog = false }
-        )
-    }
-
-    if (showNotificationsDialog) {
-        ChatNotificationsDialog(
-            conversationTitle = conversation.title,
-            conversationId = conversation.id,
-            currentPref = chatNotificationPref,
-            isAr = isAr,
-            onSave = onSaveChatNotificationPref,
-            onDismiss = { showNotificationsDialog = false }
-        )
-    }
-
-    if (showExportChatDialog) {
-        ChatExportDialog(
-            conversationTitle = conversation.title,
-            messages = allMessages,
-            isAr = isAr,
-            onDismiss = { showExportChatDialog = false }
         )
     }
 
@@ -2677,6 +2778,8 @@ private fun MessageBubbleItem(
     isStarred: Boolean,
     isKept: Boolean,
     isHighlighted: Boolean = false,
+    isTrustedSender: Boolean = false,
+    compactBubbles: Boolean = false,
     currentUserId: String,
     sentBubbleOverride: Color? = null,
     onVotePoll: (Int) -> Unit,
@@ -2694,8 +2797,8 @@ private fun MessageBubbleItem(
     val bubbleColor = if (isMine) (sentBubbleOverride ?: extras.sentBubble) else extras.receivedBubble
     val textColor = if (isMine) extras.onSentBubble else extras.onReceivedBubble
     val isAr = strings.filterAll == "الكل"
-    val startPad = if (showTail && !isMine) 16.dp else 10.dp
-    val endPad = if (showTail && isMine) 16.dp else 10.dp
+    val startPad = if (showTail && !isMine) (if (compactBubbles) 13.dp else 16.dp) else (if (compactBubbles) 7.dp else 10.dp)
+    val endPad = if (showTail && isMine) (if (compactBubbles) 13.dp else 16.dp) else (if (compactBubbles) 7.dp else 10.dp)
 
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -3099,8 +3202,8 @@ private fun MessageBubbleItem(
                     val extractedUrl = remember(message.body) {
                         Regex("https?://\\S+").find(message.body)?.value
                     }
-                    val safetyResult = remember(message.body, isMine) {
-                        if (!isMine && !message.deletedForAll) {
+                    val safetyResult = remember(message.body, isMine, isTrustedSender) {
+                        if (!isMine && !message.deletedForAll && !isTrustedSender) {
                             SecurityUtils.analyzeMessageSafety(message.body)
                         } else {
                             null

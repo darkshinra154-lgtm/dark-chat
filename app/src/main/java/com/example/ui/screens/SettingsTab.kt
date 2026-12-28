@@ -28,18 +28,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.AccessibilityNew
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.EmojiEmotions
+import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.QrCode2
@@ -169,7 +179,28 @@ fun SettingsTab(
     customListsCount: Int = 0,
     catalogCount: Int = 0,
     broadcastListsCount: Int = 0,
-    scheduledMessagesCount: Int = 0
+    scheduledMessagesCount: Int = 0,
+    onOpenChatTasks: () -> Unit = {},
+    onOpenNotificationCenter: () -> Unit = {},
+    onOpenReactionsEditor: () -> Unit = {},
+    onOpenAvatarStudio: () -> Unit = {},
+    onOpenDataAccessibility: () -> Unit = {},
+    onOpenSecurityAuditLog: () -> Unit = {},
+    onOpenSavedAccounts: () -> Unit = {},
+    activeTasksCount: Int = 0,
+    dndActiveNow: Boolean = false,
+    avatarEmoji: String = "😎",
+    avatarIdentity: com.example.data.AvatarIdentityConfig = com.example.data.AvatarIdentityConfig(),
+    focusMood: com.example.data.FocusMoodConfig = com.example.data.FocusMoodConfig(),
+    dataSaverEnabled: Boolean = false,
+    auditLogCount: Int = 0,
+    savedAccountsCount: Int = 0,
+    notesCount: Int = 0,
+    snippetsCount: Int = 0,
+    onOpenPersonalNotes: () -> Unit = {},
+    onOpenMessageSnippets: () -> Unit = {},
+    onOpenChatInsights: () -> Unit = {},
+    onOpenFocusMood: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -194,7 +225,6 @@ fun SettingsTab(
     var showNotificationsDialog by remember { mutableStateOf(false) }
     var showStorageDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
-    var showDefaultTimerDialog by remember { mutableStateOf(false) }
     var showDefaultTimerDialog by remember { mutableStateOf(false) }
 
     var settingsQuery by remember { mutableStateOf("") }
@@ -232,14 +262,50 @@ fun SettingsTab(
                     .testTag("edit_profile_button"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InitialsAvatar(
-                    name = profile?.displayName ?: strings.appName,
-                    colorHex = profile?.avatarColorHex ?: "#1DAA61",
-                    size = 64.dp,
-                    onlineDot = streamConnected
-                )
+                Box(
+                    modifier = Modifier
+                        .size(66.dp)
+                        .clickable { onOpenAvatarStudio() }
+                ) {
+                    val frameColor = parseHexColor(avatarIdentity.frameHex)
+                    val bgColor = parseHexColor(avatarIdentity.bgHex)
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .border(2.5.dp, frameColor, CircleShape)
+                            .background(bgColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = avatarIdentity.emoji.ifBlank { avatarEmoji },
+                            style = MaterialTheme.typography.headlineMedium
+                        )
+                    }
+                    if (avatarIdentity.badge.isNotBlank()) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, frameColor),
+                            modifier = Modifier.align(Alignment.BottomEnd).size(24.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(avatarIdentity.badge, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    } else if (streamConnected) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(15.dp)
+                                .clip(CircleShape)
+                                .background(extras.onlineDot)
+                                .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+                        )
+                    }
+                }
                 Spacer(Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = profile?.displayName ?: strings.appName,
                         style = MaterialTheme.typography.titleLarge,
@@ -254,14 +320,39 @@ fun SettingsTab(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!profile?.email.isNullOrBlank()) {
-                        Text(
-                            text = profile.email,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { onOpenFocusMood() }
+                                .testTag("settings_focus_mood_pill")
+                        ) {
+                            Text(
+                                text = "${focusMood.activeEmoji()} ${focusMood.activeLabel(isRtl)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        if (dataSaverEnabled) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = if (isRtl) "توفير البيانات" else "Data Saver",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
                 }
                 IconButton(
@@ -273,6 +364,28 @@ fun SettingsTab(
                         contentDescription = if (isRtl) "بطاقة التواصل" else "My Contact Card",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(25.dp)
+                    )
+                }
+            }
+            // Instant 1-tap Theme Mode Switcher Pill Strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    ThemeMode.DARK to (if (isRtl) "🌙 داكن" else "🌙 Dark"),
+                    ThemeMode.LIGHT to (if (isRtl) "☀️ فاتح" else "☀️ Light"),
+                    ThemeMode.SYSTEM to (if (isRtl) "⚙️ النظام" else "⚙️ System")
+                ).forEach { (mode, lbl) ->
+                    val selected = themeMode == mode
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSetThemeMode(mode) },
+                        label = { Text(lbl, style = MaterialTheme.typography.labelMedium, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f).testTag("settings_quick_theme_${mode.name.lowercase()}")
                     )
                 }
             }
@@ -346,6 +459,24 @@ fun SettingsTab(
                         title = if (isRtl) "كلمة المرور والأمان" else "Password & Security",
                         subtitle = if (isRtl) "تغيير كلمة المرور وفحص الحماية" else "Change password & security checkup"
                     ) { showPasswordDialog = true }
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Face,
+                        iconBg = Color(0xFF9333EA),
+                        title = if (isRtl) "استوديو الأفاتار والهوية" else "Avatar Studio",
+                        subtitle = if (isRtl) "تخصيص الرمز التعبيري والإطار والحالة المزاجية" else "Customize avatar emoji, frame & mood",
+                        badge = avatarEmoji,
+                        testTag = "settings_avatar_studio_row",
+                        onClick = onOpenAvatarStudio
+                    )
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.AccountCircle,
+                        iconBg = Color(0xFF0284C7),
+                        title = if (isRtl) "الحسابات المحفوظة والتبديل" else "Saved Accounts & Switch",
+                        subtitle = if (isRtl) "سجل حساباتك السريع للتبديل بينها" else "Manage bookmarked accounts for quick switching",
+                        badge = savedAccountsCount.takeIf { it > 0 }?.toString(),
+                        testTag = "settings_saved_accounts_row",
+                        onClick = onOpenSavedAccounts
+                    )
                 }
                 if (showPrivacy) {
                     ModernSettingsRow(
@@ -377,21 +508,21 @@ fun SettingsTab(
                         onClick = { showDefaultTimerDialog = true }
                     )
                     ModernSettingsRow(
-                        icon = Icons.Outlined.Timer,
-                        iconBg = Color(0xFF0F766E),
-                        title = if (isRtl) "مؤقت الرسائل الافتراضي" else "Default message timer",
-                        subtitle = if (isRtl) "تطبيق الاختفاء التلقائي على الدردشات الجديدة" else "Auto-set timer on new individual chats",
-                        badge = formatDisappearingLabel(defaultDisappearingHours, isRtl),
-                        testTag = "settings_default_timer_row",
-                        onClick = { showDefaultTimerDialog = true }
-                    )
-                    ModernSettingsRow(
                         icon = Icons.Outlined.Block,
                         iconBg = Color(0xFFDC2626),
                         title = strings.blockedUsers,
                         subtitle = if (isRtl) "إدارة قائمة المحظورين" else "Manage blocked contacts",
                         badge = blockedUsers.size.takeIf { it > 0 }?.toString()
                     ) { showBlockedDialog = true }
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.Security,
+                        iconBg = Color(0xFF334155),
+                        title = if (isRtl) "سجل الأمان والنشاط" else "Security Audit Log",
+                        subtitle = if (isRtl) "متابعة آخر تغييرات الخصوصية والحماية محلياً" else "Review recent local privacy & security events",
+                        badge = auditLogCount.takeIf { it > 0 }?.toString(),
+                        testTag = "settings_security_audit_row",
+                        onClick = onOpenSecurityAuditLog
+                    )
                 }
                 if (showDevices) {
                     ModernSettingsRow(
@@ -440,6 +571,14 @@ fun SettingsTab(
                         testTag = "settings_enter_send_toggle",
                         onCheckedChange = onToggleEnterIsSend
                     )
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.EmojiEmotions,
+                        iconBg = Color(0xFFD97706),
+                        title = if (isRtl) "شريط التفاعلات السريعة" else "Quick Reactions Palette",
+                        subtitle = if (isRtl) "اختر الرموز المفضلة للضغط المطوّل على الرسائل" else "Customize emojis for message long-press bar",
+                        testTag = "settings_reactions_editor_row",
+                        onClick = onOpenReactionsEditor
+                    )
                 }
                 if (showNotifs) {
                     ModernSettingsRow(
@@ -449,6 +588,16 @@ fun SettingsTab(
                         subtitle = if (isRtl) "الرسائل، المجموعات، المكالمات، الاهتزاز" else "Messages, groups, calls, vibration",
                         onClick = { showNotificationsDialog = true }
                     )
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.NotificationsActive,
+                        iconBg = Color(0xFF7C3AED),
+                        title = if (isRtl) "مركز الإشعارات والهدوء (DND)" else "Notification Center & DND",
+                        subtitle = if (dndActiveNow) (if (isRtl) "ساعات الهدوء مفعّلة الآن" else "Quiet hours active now")
+                        else (if (isRtl) "ساعات عدم الإزعاج وإخفاء محتوى شاشة القفل" else "Quiet hours schedule & lockscreen privacy"),
+                        badge = if (dndActiveNow) (if (isRtl) "هادئ" else "DND") else null,
+                        testTag = "settings_notification_center_row",
+                        onClick = onOpenNotificationCenter
+                    )
                 }
                 if (showStorage) {
                     ModernSettingsRow(
@@ -457,6 +606,14 @@ fun SettingsTab(
                         title = if (isRtl) "التخزين والبيانات" else "Storage and data",
                         subtitle = if (isRtl) "تنظيف المؤقتة • تنزيل الوسائط: $autoDlLabel" else "Clear cache • Auto-download: $autoDlLabel",
                         onClick = { showStorageDialog = true }
+                    )
+                    ModernSettingsRow(
+                        icon = Icons.Outlined.AccessibilityNew,
+                        iconBg = Color(0xFF0891B2),
+                        title = if (isRtl) "توفير البيانات وإمكانية الوصول" else "Data Saver & Accessibility",
+                        subtitle = if (isRtl) "ضغط الوسائط، جودة HD، التباين وتقليل الحركة" else "Data saver, HD uploads, high contrast & motion",
+                        testTag = "settings_data_accessibility_row",
+                        onClick = onOpenDataAccessibility
                     )
                 }
                 if (showLang) {
@@ -544,6 +701,49 @@ fun SettingsTab(
                     subtitle = if (isRtl) "الوصول السريع للمحادثات والرسائل المميزة" else "Quick access to pinned chats & starred items",
                     testTag = "settings_starred_hub_row",
                     onClick = onOpenStarredHub
+                )
+                ModernSettingsRow(
+                    icon = Icons.Outlined.CheckCircle,
+                    iconBg = Color(0xFF059669),
+                    title = if (isRtl) "مهام المحادثات" else "Chat Tasks",
+                    subtitle = if (isRtl) "إدارة المهام المحوّلة من الرسائل ومتابعتها" else "Track action items converted from chat messages",
+                    badge = activeTasksCount.takeIf { it > 0 }?.toString(),
+                    testTag = "settings_chat_tasks_row",
+                    onClick = onOpenChatTasks
+                )
+                ModernSettingsRow(
+                    icon = Icons.Outlined.EditNote,
+                    iconBg = Color(0xFF0D9488),
+                    title = if (isRtl) "ملاحظاتي الشخصية (راسل نفسك)" else "Personal Notes (Message Yourself)",
+                    subtitle = if (isRtl) "مساحة خاصة بالأفكار والروابط والتذكيرات" else "Private scratchpad for ideas, todos & links",
+                    badge = notesCount.takeIf { it > 0 }?.toString(),
+                    testTag = "settings_personal_notes_row",
+                    onClick = onOpenPersonalNotes
+                )
+                ModernSettingsRow(
+                    icon = Icons.Outlined.Bolt,
+                    iconBg = Color(0xFFEA580C),
+                    title = if (isRtl) "القوالب والردود السريعة" else "Message Snippets & Templates",
+                    subtitle = if (isRtl) "إدراج ردودك الجاهزة بلمسة واحدة داخل المحرر" else "One-tap reusable message templates",
+                    badge = snippetsCount.takeIf { it > 0 }?.toString(),
+                    testTag = "settings_message_snippets_row",
+                    onClick = onOpenMessageSnippets
+                )
+                ModernSettingsRow(
+                    icon = Icons.Outlined.Analytics,
+                    iconBg = Color(0xFF2563EB),
+                    title = if (isRtl) "إحصائيات المحادثات والنشاط" else "Chat Activity Insights",
+                    subtitle = if (isRtl) "تحليلات لحظية من بياناتك الحقيقية فقط" else "Real-time workspace stats from actual chats",
+                    testTag = "settings_chat_insights_row",
+                    onClick = onOpenChatInsights
+                )
+                ModernSettingsRow(
+                    icon = Icons.Outlined.Mood,
+                    iconBg = Color(0xFF7C3AED),
+                    title = if (isRtl) "حالتي ومزاجي السريع" else "Focus & Mood Status",
+                    subtitle = "${focusMood.activeEmoji()} ${focusMood.activeLabel(isRtl)}",
+                    testTag = "settings_focus_mood_row",
+                    onClick = onOpenFocusMood
                 )
                 WhatsAppSectionGap()
             }
